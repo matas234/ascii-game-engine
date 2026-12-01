@@ -1,0 +1,10 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pollster = "1.0.3"
+ttf-parser = "0.25.1"
+wgpu = "30.0.2"
+winit = "0.30.13"
