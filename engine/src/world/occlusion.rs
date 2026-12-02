@@ -1,5 +1,5 @@
-use engine::Camera;
-use engine::glam::{Vec2, Vec3};
+use crate::Camera;
+use glam::{Vec2, Vec3};
 
 /// Where the camera sees a point: x and y across the screen in world units,
 /// and z its distance towards the camera.

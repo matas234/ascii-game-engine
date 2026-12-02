@@ -1,11 +1,11 @@
 use engine::Glyph;
 use engine::glam::{Vec2, Vec3};
 
-use crate::material::{Ripples, hash};
-use crate::model::Model;
-use crate::scatter::{SurfacePoint, posed_points, scatter};
-use crate::shading::{Placement, View, placed_triangles, point_glyphs};
-use crate::water::Water;
+use engine::world::material::{Ripples, hash};
+use engine::world::model::Model;
+use engine::world::scatter::{SurfacePoint, posed_points, scatter};
+use engine::world::shading::{Placement, View, placed_triangles, point_glyphs};
+use engine::world::water::Water;
 
 const RADIUS: f32 = 7.5;
 // Water up to the fox's ankles.

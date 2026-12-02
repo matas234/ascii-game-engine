@@ -12,8 +12,9 @@ them.
 
 ## Layout
 
-- `engine/`: the library. Window, renderer, text, input and timing.
-- `game/`: a game built on `engine`, and the 3D prototypes.
+- `engine/`: the library. Window, renderer, text, input and timing, and in
+  `engine::world` the 3D parts: models, materials, the grid, cloth and water.
+- `game/`: demos built on `engine`.
 - `converter/`: a command-line program that turns images into glyph art.
 - `editor/`: a separate native program for editing glyph art, built with
   `egui`. It uses the engine's built-in features only, not a game's own code.
@@ -392,7 +393,7 @@ that test harness, which also runs accessibility checks each frame:
     with a tiled roof and a dirt path. Done.
 18. 3D in the engine: the surface, material, grid, model, cloth and water
     code moves from `game` into `engine::world`. Demo content (the pond, the
-    cape and flag, the demos) stays in `game`.
+    cape and flag, the demos) stays in `game`. Done.
 19. Materials made once: a material gets everything that changes each frame
     from its sample (the object's turn, the character width, the actors the
     game lists), so a material is a plain value built once.

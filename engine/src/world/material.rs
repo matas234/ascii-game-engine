@@ -1,10 +1,10 @@
 use std::f32::consts::PI;
 
-use engine::Glyph;
-use engine::glam::{Vec2, Vec3};
+use crate::Glyph;
+use glam::{Vec2, Vec3};
 
-use crate::occlusion::ViewAxes;
-use crate::shading::sun;
+use crate::world::occlusion::ViewAxes;
+use crate::world::shading::sun;
 
 // Darkest to brightest, chosen by how much light a point gets.
 const SHADES: [char; 9] = ['.', ':', '-', '=', '+', '*', '#', '%', '@'];
@@ -306,7 +306,7 @@ impl Material for Grass {
 
 #[cfg(test)]
 mod tests {
-    use engine::Camera;
+    use crate::Camera;
 
     use super::*;
 

@@ -1,6 +1,6 @@
-use engine::glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3};
 
-use crate::model::Vertex;
+use crate::world::model::Vertex;
 
 // World units a second. Steps must stay well under one cell per step.
 const WAVE_SPEED: f32 = 5.0;

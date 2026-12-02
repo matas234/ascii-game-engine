@@ -4,14 +4,14 @@ use std::time::Duration;
 use engine::glam::{Vec2, Vec3};
 use engine::{Game, Input, Scene};
 
-use crate::material::{Fur, Grass, Material, Scales};
-use crate::model::Model;
-use crate::occlusion::{DepthMap, ViewAxes};
-use crate::scatter::{SurfacePoint, scatter};
-use crate::shading::{
+use engine::world::material::{Fur, Grass, Material, Scales};
+use engine::world::model::Model;
+use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::scatter::{SurfacePoint, scatter};
+use engine::world::shading::{
     Placement, View, aim_camera, placed_triangles, point_glyphs, push_back_to_front,
 };
-use crate::shapes;
+use engine::world::shapes;
 
 const FOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/Fox.glb");
 const PIXELS_PER_UNIT: f32 = 24.0;

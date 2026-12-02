@@ -7,20 +7,21 @@ use std::time::Duration;
 use engine::glam::{IVec2, Vec2, Vec3};
 use engine::{Game, Glyph, Input, KeyCode, Scene};
 
-use crate::backdrop::{Backdrop, Surface};
 use crate::dressing::Clothes;
 use crate::egg::Egg;
-use crate::material::{Fur, Grass};
-use crate::model::{Model, Vertex};
-use crate::occlusion::{DepthMap, ViewAxes};
-use crate::paint::{Courses, Ground, on_ring};
+use crate::ground::{Ground, on_ring};
 use crate::pond::Pond;
-use crate::scatter::{SurfacePoint, posed_points, scatter};
-use crate::shading::{
+use engine::world::backdrop::{Backdrop, Surface};
+use engine::world::material::{Fur, Grass};
+use engine::world::model::{Model, Vertex};
+use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::paint::Courses;
+use engine::world::scatter::{SurfacePoint, posed_points, scatter};
+use engine::world::shading::{
     Placement, View, aim_camera, placed_points, placed_triangles, point_glyphs,
     push_back_to_front,
 };
-use crate::shapes;
+use engine::world::shapes;
 
 const FOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/Fox.glb");
 const PIXELS_PER_UNIT: f32 = 22.0;

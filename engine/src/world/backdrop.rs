@@ -1,12 +1,12 @@
-use engine::glam::{Vec2, Vec3};
-use engine::image::{Rgba, RgbaImage};
-use engine::{ConvertOptions, Glyph, Matching, colour::linear_to_srgb, convert_image};
+use crate::{ConvertOptions, Glyph, Matching, colour::linear_to_srgb, convert_image};
+use glam::{Vec2, Vec3};
+use image::{Rgba, RgbaImage};
 
-use crate::material::Sample;
-use crate::model::Vertex;
-use crate::occlusion::{ViewAxes, barycentric};
-use crate::paint::Paint;
-use crate::shading::light_at;
+use crate::world::material::Sample;
+use crate::world::model::Vertex;
+use crate::world::occlusion::{ViewAxes, barycentric};
+use crate::world::paint::Paint;
+use crate::world::shading::light_at;
 
 // Image pixels per cell, across and down. More gives the converter finer
 // shapes to match, and costs more to convert.
@@ -250,10 +250,10 @@ fn sample_at(triangle: &[Vertex; 3], weights: Vec3, axes: ViewAxes) -> Sample {
 
 #[cfg(test)]
 mod tests {
-    use engine::Camera;
+    use crate::Camera;
 
     use super::*;
-    use crate::shapes;
+    use crate::world::shapes;
 
     struct Flat;
 

@@ -1,12 +1,12 @@
 use std::f32::consts::PI;
 
-use engine::glam::{Quat, Vec2, Vec3, Vec4};
-use engine::{Glyph, Scene};
+use crate::{Glyph, Scene};
+use glam::{Quat, Vec2, Vec3, Vec4};
 
-use crate::material::{Material, Sample};
-use crate::model::Vertex;
-use crate::occlusion::{DepthMap, ViewAxes};
-use crate::scatter::SurfacePoint;
+use crate::world::material::{Material, Sample};
+use crate::world::model::Vertex;
+use crate::world::occlusion::{DepthMap, ViewAxes};
+use crate::world::scatter::SurfacePoint;
 
 // A fixed top-down view, tilted to look north from the south.
 pub const PITCH: f32 = 50.0 * PI / 180.0;
@@ -162,11 +162,11 @@ pub fn push_back_to_front(scene: &mut Scene, mut glyphs: Vec<Glyph>) {
 
 #[cfg(test)]
 mod tests {
-    use engine::Camera;
+    use crate::Camera;
 
     use super::*;
-    use crate::material::Shaded;
-    use crate::scatter::Anchor;
+    use crate::world::material::Shaded;
+    use crate::world::scatter::Anchor;
 
     fn point(normal: Vec3) -> SurfacePoint {
         SurfacePoint {

@@ -1,9 +1,9 @@
 use std::path::Path;
 
-use engine::colour::srgb_to_linear;
-use engine::glam::{Mat4, Vec2, Vec3};
+use crate::colour::srgb_to_linear;
+use glam::{Mat4, Vec2, Vec3};
 
-use crate::skin::{Animation, Skeleton};
+use crate::world::skin::{Animation, Skeleton};
 
 /// A triangle mesh with one colour texture, in world axes: z is up. A model
 /// from a skinned glTF mesh can also be posed by its animations.
@@ -310,7 +310,8 @@ fn base_colour(
 mod tests {
     use super::*;
 
-    const FOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/Fox.glb");
+    const FOX: &str =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../game/assets/models/Fox.glb");
 
     fn fox() -> Model {
         Model::load(Path::new(FOX), 10.0).unwrap()

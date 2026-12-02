@@ -938,6 +938,7 @@ dependencies = [
  "fdsm",
  "fdsm-ttf-parser",
  "glam 0.34.3",
+ "gltf",
  "image",
  "nalgebra",
  "pollster",
@@ -1232,7 +1233,6 @@ name = "game"
 version = "0.1.0"
 dependencies = [
  "engine",
- "gltf",
 ]
 
 [[package]]

@@ -1,11 +1,11 @@
 use engine::Glyph;
 use engine::glam::{Vec2, Vec3, Vec4};
 
-use crate::cloth::Cloth;
-use crate::material::Fabric;
-use crate::model::Model;
-use crate::scatter::{SurfacePoint, posed_points, scatter};
-use crate::shading::{Placement, View, placed_triangles, point_glyphs};
+use engine::world::cloth::Cloth;
+use engine::world::material::Fabric;
+use engine::world::model::Model;
+use engine::world::scatter::{SurfacePoint, posed_points, scatter};
+use engine::world::shading::{Placement, View, placed_triangles, point_glyphs};
 
 const SPACING: f32 = 0.45;
 // The cape, in the fox's own axes at its size: it faces along -y and its
