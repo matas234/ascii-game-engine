@@ -5,8 +5,8 @@ use engine::Matching;
 pub const USAGE: &str = "\
 usage: converter <image.png> <art.json> [options]
 
-  --columns N         width of the art in characters (default: image width / 8,
-                      at most 120)
+  --columns N         width of the art in characters (default: image width / 4,
+                      at most 320)
   --characters TEXT   characters to choose from (default: printable ASCII)
   --brighten AMOUNT   0 to 1: 0 keeps dark colours dark, 1 draws every glyph
                       at full brightness (default: 0)

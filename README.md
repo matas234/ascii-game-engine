@@ -121,7 +121,7 @@ cargo run --release -p converter -- in.png out.json --preview preview.png
 
 | Option | Meaning |
 |---|---|
-| `--columns N` | Width in characters. Default: image width / 8, at most 120 |
+| `--columns N` | Width in characters. Default: image width / 4, at most 320 |
 | `--characters TEXT` | Characters to choose from. Default: printable ASCII |
 | `--brighten AMOUNT` | 0 to 1, see below. Default: 0 |
 | `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
@@ -196,17 +196,20 @@ the image. Detail glyphs are never darker than what they cover: over a game
 scene a darkening glyph would show as black ink. The converter stops early
 when no spot improves enough.
 
-On a 1137 x 1891 image at 120 columns (8,378 base glyphs), release build:
+On a 1137 x 1891 image at the default 284 columns (45,802 base glyphs),
+release build:
 
-| `--detail` | Placed | Time |
-|---|---|---|
-| 0 | 0 | 4.4 s |
-| 1,000 | 1,000 | 5.9 s |
-| 3,000 | 3,000 | 9.5 s |
-| 10,000 | 8,115 | 51 s |
+| `--detail` | Time |
+|---|---|
+| 0 | 3.9 s |
+| 3,000 | 6.0 s |
+| 10,000 | 11.4 s |
 
-Around 1,000 to 3,000 sharpens rings, lines and sparks while the art still
-reads as characters. Past that, mid-tone areas fill with smeared glyphs.
+At 120 columns the same image took 51 s for 10,000 detail glyphs, and the
+search stopped at 8,115 because few spots still helped. With small cells
+the base layer already draws most of the image, so detail sharpens rings,
+lines and sparks without smearing.
+
 Glow from bright base cells shines through detail glyphs, so very bright
 areas show bands.
 

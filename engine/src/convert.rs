@@ -15,8 +15,8 @@ use crate::glyph::Glyph;
 use detail::{Stamps, add_detail};
 use shape::{ShapeMatcher, brightness_grid};
 
-const PIXELS_PER_DEFAULT_COLUMN: u32 = 8;
-const MAX_DEFAULT_COLUMNS: u32 = 120;
+const PIXELS_PER_DEFAULT_COLUMN: u32 = 4;
+const MAX_DEFAULT_COLUMNS: u32 = 320;
 // Each kind of glyph has its own layer, written in this order: a glyph's z is
 // its layer. Layer 1 is kept for edges.
 const BASE_LAYER: f32 = 0.0;
@@ -58,7 +58,7 @@ pub enum Matching {
 }
 
 impl ConvertOptions {
-    /// Printable ASCII, one column per 8 pixels, at most 120 columns.
+    /// Printable ASCII, one column per 4 pixels, at most 320 columns.
     pub fn for_image(image: &RgbaImage) -> Self {
         Self {
             columns: (image.width() / PIXELS_PER_DEFAULT_COLUMN)
