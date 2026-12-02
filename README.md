@@ -11,6 +11,7 @@ later without a rewrite. Features get added when a game needs them.
 
 - `engine/`: the library. Window, renderer, text, input and timing.
 - `game/`: a game built on `engine`, using `rapier2d` for physics.
+- `converter/`: a command-line program that turns images into glyph art.
 - `editor/` (planned): a separate native program for making glyph art, built
   with `egui`. It uses the engine's built-in features only, not a game's own
   code.
@@ -106,11 +107,58 @@ properties, interpolated by the engine, come later.
 }
 ```
 
-A command-line converter turns images into glyph art. It picks each character
-by how much of the cell it covers and samples the colour.
-
 JSON is the format for now. A compiled binary format can follow if load times
 or file sizes call for it.
+
+## Converting images
+
+```sh
+cargo run --release -p converter -- in.png out.json --preview preview.png
+```
+
+| Option | Meaning |
+|---|---|
+| `--columns N` | Width in characters. Default: image width / 8, at most 120 |
+| `--characters TEXT` | Characters to choose from. Default: printable ASCII |
+| `--brighten AMOUNT` | 0 to 1, see below. Default: 0 |
+| `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
+| `--preview PATH` | Also render the art to a PNG |
+
+The converter writes the base layer: one glyph per cell of a grid shaped like
+the font's character box, at z = 0. For each cell it:
+
+- averages the colour of the cell's visible pixels, in linear light, and the
+  alpha of all its pixels,
+- picks the character whose ink covers the share of the character box closest
+  to how bright the cell is. Coverage is measured from the font atlas, so the
+  ranking matches what the engine draws. Brightness is the cell's strongest
+  colour channel, so saturated colours such as pure blue get dense
+  characters too,
+- gives the glyph the average colour and alpha, so half-transparent areas
+  draw as translucent glyphs,
+- makes cells above 60% brightness glow, more the brighter they are.
+
+A dark cell gets a sparse character in a dark colour, so it is dimmed twice:
+a brown cell at 20% draws at about 20% of 20%. That gives strong contrast,
+with dark areas fading out and bright ones standing forward. `--brighten`
+trades that contrast for detail in the dark areas. At 1 every glyph is drawn
+at full brightness and only the character shows how dark a cell is, so a cell
+at 20% draws at 20%. Values in between keep part of the darkness.
+
+Glow above about 1 turns large bright areas into white blobs, because the
+bloom of neighbouring glyphs adds up.
+
+Cells that are almost fully transparent, or match a space, get no glyph. Ids
+count from 1, row by row from the top left. The pivot is the bottom centre of
+the image, so a character drawn at the ground's y stands on it. The engine
+call is `engine::convert_image`, so the editor can use it too.
+
+`--characters " ░▒▓█"` gives smooth block shading. The engine draws light ink
+on a dark background, so a dark subject on a bright background comes out as
+sparse characters.
+
+A release build converts a 120-column image in about 1.8 s, most of it
+building the font atlas.
 
 ## Rendering
 
@@ -139,8 +187,14 @@ or file sizes call for it.
 2. Bloom glow pass. Done.
 3. Fixed timestep and keyboard and mouse input. Done.
 4. JSON asset format, loading and flipbook playback. Done.
-5. Image-to-glyph converter.
-6. Editor.
+5. Image-to-glyph converter: the base layer, matched by ink coverage. Done.
+6. Shape matching: compare each cell with every character's ink with SSIM, so
+   edges become `/`, `|` or `_` instead of density shading. A
+   `--match shape` option.
+7. Detail layers: free glyphs on z = 1, 2, ... placed off the grid where the
+   drawn result differs most from the image. Measure how many layers help
+   before choosing a default.
+8. Editor.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -180,6 +234,9 @@ These wait until a game needs them.
   coverage, plus colour, glow and spacing.
 - **3D models** come from glTF. A depth pre-pass hides glyphs on the far side
   of a mesh.
+- **Converter layers**: add an image as another layer of an existing asset,
+  with its own z and offset.
+- **Converter input**: JPEG, and animated GIF frames as flipbook frames.
 - **Web**: the engine can be ported to WebGPU. It is not needed while the
   editor is native.
 

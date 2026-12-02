@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use crate::font_atlas::{ATLAS_COLUMNS, DISTANCE_RANGE, FontAtlas};
+use crate::font_atlas::{ATLAS_COLUMNS, BUNDLED_FONT, DISTANCE_RANGE, FontAtlas};
 use crate::glyph::Glyph;
 use crate::gpu::{
     ADDITIVE_BLENDING, layout_entry, linear_sampler, sampler_binding, texture_binding,
@@ -10,7 +10,6 @@ use crate::scene::Scene;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const EMISSIVE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const FONT: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 const INITIAL_INSTANCE_CAPACITY: usize = 1024;
 const QUAD_VERTEX_COUNT: u32 = 6;
 
@@ -67,7 +66,7 @@ impl GlyphPass {
         queue: &wgpu::Queue,
         surface_format: wgpu::TextureFormat,
     ) -> Self {
-        let atlas = FontAtlas::build(FONT);
+        let atlas = FontAtlas::build(BUNDLED_FONT);
         let atlas_view = upload_atlas(device, queue, &atlas);
         let globals_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glyph globals"),

@@ -3,9 +3,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use glam::{Vec2, Vec3, Vec4};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::colour::parse_hex;
+use crate::colour::{parse_hex, to_hex};
 use crate::glyph::Glyph;
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -64,9 +64,55 @@ impl GlyphArt {
         Ok(Self { frames })
     }
 
+    /// Builds art in code. It follows the same rules as a loaded file, and frames
+    /// last whole milliseconds because the file stores milliseconds.
+    pub fn from_frames(frames: Vec<ArtFrame>) -> Result<Self, AssetError> {
+        if frames.is_empty() {
+            return Err(AssetError::NoFrames);
+        }
+        let too_short = |frame: &ArtFrame| frame.duration < Duration::from_millis(1);
+        if let Some(frame) = frames.iter().position(too_short) {
+            return Err(AssetError::ZeroDuration { frame });
+        }
+        Ok(Self { frames })
+    }
+
     pub fn frames(&self) -> &[ArtFrame] {
         &self.frames
     }
+
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), AssetError> {
+        std::fs::write(path, self.to_json())?;
+        Ok(())
+    }
+
+    /// The asset as JSON, one glyph per line so files stay readable and diff well.
+    /// The pivot is left at the origin, since positions are already relative to it.
+    pub fn to_json(&self) -> String {
+        let frames: Vec<String> = self.frames.iter().map(frame_json).collect();
+        format!(
+            "{{\n  \"version\": {FORMAT_VERSION},\n  \"frames\": [\n{}\n  ]\n}}\n",
+            frames.join(",\n")
+        )
+    }
+}
+
+fn frame_json(frame: &ArtFrame) -> String {
+    let glyphs: Vec<String> = frame
+        .glyphs
+        .iter()
+        .map(|art_glyph| format!("      {}", glyph_json(art_glyph)))
+        .collect();
+    format!(
+        "    {{ \"duration_ms\": {}, \"glyphs\": [\n{}\n    ]}}",
+        frame.duration.as_millis(),
+        glyphs.join(",\n")
+    )
+}
+
+fn glyph_json(art_glyph: &ArtGlyph) -> String {
+    serde_json::to_string(&GlyphFile::from_art_glyph(art_glyph))
+        .expect("a glyph always serialises")
 }
 
 #[derive(Deserialize)]
@@ -94,25 +140,36 @@ struct FrameFile {
 }
 
 /// One glyph as written in the file. Colours are sRGB hex and rotation is in degrees.
-#[derive(Deserialize)]
+/// Fields left at their defaults are not written.
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct GlyphFile {
     id: u32,
     char: char,
     pos: [f32; 3],
-    #[serde(default = "unit_scale")]
+    #[serde(default = "unit_scale", skip_serializing_if = "is_unit")]
     scale: f32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     rotation: f32,
     colour: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     glow: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     glow_colour: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<String>,
 }
 
 fn unit_scale() -> f32 {
     1.0
+}
+
+fn is_unit(value: &f32) -> bool {
+    *value == 1.0
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 impl FrameFile {
@@ -133,6 +190,24 @@ impl FrameFile {
 }
 
 impl GlyphFile {
+    fn from_art_glyph(art_glyph: &ArtGlyph) -> Self {
+        let glyph = &art_glyph.glyph;
+        let custom_glow_colour = glyph.glow_colour != glyph.colour.truncate();
+        let has_background = glyph.background != Vec4::ZERO;
+        Self {
+            id: art_glyph.id,
+            char: glyph.character,
+            pos: glyph.position.to_array(),
+            scale: glyph.scale,
+            rotation: glyph.rotation.to_degrees(),
+            colour: to_hex(glyph.colour),
+            glow: glyph.glow,
+            glow_colour: custom_glow_colour
+                .then(|| to_hex(glyph.glow_colour.extend(1.0))),
+            background: has_background.then(|| to_hex(glyph.background)),
+        }
+    }
+
     fn into_art_glyph(self, pivot: Vec2) -> Result<ArtGlyph, AssetError> {
         let colour = colour_from(&self.colour)?;
         let position = Vec3::from(self.pos) - pivot.extend(0.0);
@@ -248,6 +323,46 @@ mod tests {
         assert!((glyph.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert_eq!(glyph.background, Vec4::ZERO);
         assert_eq!(glyph.glow_colour, Vec3::ONE);
+    }
+
+    #[test]
+    fn saved_json_loads_back_the_same() {
+        let json = with_glyph(
+            r##""colour": "#ff8000c0", "scale": 2, "glow": 1.5,
+                "glow_colour": "#00ff00", "background": "#102030""##,
+        );
+        let art = GlyphArt::parse(&json).unwrap();
+        assert_eq!(GlyphArt::parse(&art.to_json()).unwrap(), art);
+        let readme = GlyphArt::parse(README_EXAMPLE).unwrap();
+        assert_eq!(GlyphArt::parse(&readme.to_json()).unwrap(), readme);
+    }
+
+    #[test]
+    fn saving_leaves_out_default_fields() {
+        let art = GlyphArt::parse(&with_glyph(r##""colour": "#ffffff""##)).unwrap();
+        let saved = art.to_json();
+        for field in ["scale", "rotation", "glow", "background", "pivot"] {
+            assert!(!saved.contains(field), "{field} in {saved}");
+        }
+    }
+
+    #[test]
+    fn from_frames_follows_the_file_rules() {
+        let frame = |duration| ArtFrame {
+            duration,
+            glyphs: Vec::new(),
+        };
+        let too_short = vec![frame(Duration::from_micros(500))];
+        assert!(matches!(
+            GlyphArt::from_frames(too_short),
+            Err(AssetError::ZeroDuration { frame: 0 })
+        ));
+        assert!(matches!(
+            GlyphArt::from_frames(Vec::new()),
+            Err(AssetError::NoFrames)
+        ));
+        let one_millisecond = vec![frame(Duration::from_millis(1))];
+        assert!(GlyphArt::from_frames(one_millisecond).is_ok());
     }
 
     #[test]

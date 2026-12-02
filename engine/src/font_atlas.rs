@@ -11,6 +11,8 @@ use image::Rgba32FImage;
 use nalgebra::{Affine2, Similarity2, Vector2};
 use ttf_parser::{Face, Rect};
 
+pub const BUNDLED_FONT: &[u8] =
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 pub const DISTANCE_RANGE: f64 = 4.0;
 pub const ATLAS_COLUMNS: u32 = 32;
 const TEXELS_PER_UNIT: f64 = 48.0;
@@ -79,6 +81,30 @@ impl FontAtlas {
     #[cfg(test)]
     pub fn contains(&self, character: char) -> bool {
         self.indices.contains_key(&character)
+    }
+
+    /// The fraction of the character box that the character's ink covers, or
+    /// `None` if the font lacks the character.
+    pub fn ink_coverage(&self, character: char) -> Option<f32> {
+        let index = *self.indices.get(&character)?;
+        let [width, height] = self.cell_texels.map(|texels| texels as f32);
+        let [left, bottom, right, top] = self.character_box();
+        let columns = (left * width) as u32..(right * width) as u32;
+        let rows = (bottom * height) as u32..(top * height) as u32;
+        let texel_count = columns.len() * rows.len();
+        let inked = rows
+            .flat_map(|row| columns.clone().map(move |column| (column, row)))
+            .filter(|&(column, row)| self.is_inked(index, column, row))
+            .count();
+        Some(inked as f32 / texel_count as f32)
+    }
+
+    /// Alpha holds the true distance, and 0.5 is the outline.
+    fn is_inked(&self, index: u32, column: u32, row: u32) -> bool {
+        let [width, height] = self.cell_texels;
+        let x = (index % ATLAS_COLUMNS) * width + column;
+        let y = (index / ATLAS_COLUMNS) * height + row;
+        self.pixels[((y * self.width + x) * 4 + 3) as usize] >= 128
     }
 
     /// Size of one cell in world units.
@@ -249,7 +275,7 @@ fn copy_cell(pixels: &mut [u8], atlas_width: u32, cell: &Rgba32FImage, index: u3
 mod tests {
     use super::*;
 
-    const FONT: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
+    const FONT: &[u8] = BUNDLED_FONT;
 
     #[test]
     fn covers_the_characters_the_readme_promises() {
@@ -257,6 +283,18 @@ mod tests {
         for character in "Az09~─│┌┐░▒▓█▀▄≈·•".chars() {
             assert!(atlas.contains(character), "missing {character:?}");
         }
+    }
+
+    #[test]
+    fn denser_characters_cover_more_ink() {
+        let atlas = FontAtlas::build(FONT);
+        let coverage = |character| atlas.ink_coverage(character).unwrap();
+        assert_eq!(coverage(' '), 0.0);
+        assert!(coverage('.') < coverage(':'));
+        assert!(coverage(':') < coverage('@'));
+        assert!(coverage('░') < coverage('▓'));
+        assert!(coverage('█') > 0.9);
+        assert_eq!(atlas.ink_coverage('\u{1f600}'), None);
     }
 
     #[test]
