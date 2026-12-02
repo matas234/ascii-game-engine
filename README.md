@@ -146,6 +146,11 @@ every empty as a marker.
   `add_grid` or `add`. The other properties are the kind's fields; a name it
   does not have is a load error. Colours are `#rrggbb` or three linear
   numbers. `spacing` sets how far apart free glyphs are.
+- **Water**: faces called `water` (or `kind = water`) must be flat. They fill
+  with water at their height, which ripples where actors wade and, with
+  `raindrops_per_second`, in the rain. A behaviour like this draws its own
+  surface in place of the faces; a game adds its own as part of a kind's
+  look.
 - **Export**: glTF Binary, with Include > Custom Properties ticked. Without
   it the properties are dropped.
 
@@ -441,7 +446,7 @@ that test harness, which also runs accessibility checks each frame:
     points, and a behaviour, in any mix. Unknown names and misspelt
     properties are load errors that name the object and material. Done.
 23. Behaviours: water fills any patch of faces named for it, with its shore
-    at the patch's edge.
+    at the patch's edge. Done.
 24. Walking: the height of the ground under a point, from the level's
     surfaces, so the player walks over hills and up ramps.
 25. The walk demo as a level built in Blender, with the timings of a level

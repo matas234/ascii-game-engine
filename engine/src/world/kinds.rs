@@ -7,6 +7,7 @@ use serde::de::{DeserializeOwned, Deserializer, Error as _};
 use serde_json::Value;
 
 use crate::colour::parse_hex;
+use crate::world::behaviour::{Behaviour, Pool};
 use crate::world::level::Part;
 use crate::world::material::{
     Fabric, Fur, Grass, Material, Scales, Shaded, StirredGrass,
@@ -19,6 +20,8 @@ use crate::world::paint::{Courses, Dirt, Paint, Turf};
 pub struct Look {
     pub grid: Option<Box<dyn Paint>>,
     pub free: Option<Free>,
+    /// Draws the part itself, in place of its faces, and moves it each step.
+    pub behaviour: Option<Box<dyn Behaviour>>,
 }
 
 /// Free glyphs: a material drawn on points scattered `spacing` apart.
@@ -74,7 +77,8 @@ impl Kinds {
     }
 
     /// `shaded`, `fur`, `scales`, `fabric` and `grass` as free glyphs;
-    /// `dirt` and `courses` on the grid; `turf` on the grid with blades.
+    /// `dirt` and `courses` on the grid; `turf` on the grid with blades; and
+    /// `water`, a pool that ripples.
     pub fn with_builtins() -> Self {
         let mut kinds = Self::empty();
         kinds.add_free::<Fur>("fur", SPACING);
@@ -88,6 +92,7 @@ impl Kinds {
             Ok(free(Shaded, SPACING))
         });
         kinds.add("turf", turf);
+        kinds.add("water", water);
         kinds
     }
 
@@ -116,7 +121,7 @@ impl Kinds {
         self.add(kind, |part| {
             Ok(Look {
                 grid: Some(Box::new(settings::<P>(part)?)),
-                free: None,
+                ..Look::default()
             })
         });
     }
@@ -159,12 +164,21 @@ fn kind_of(part: &Part) -> &str {
 
 fn free(material: impl Material + 'static, spacing: f32) -> Look {
     Look {
-        grid: None,
         free: Some(Free {
             material: Box::new(material),
             spacing,
         }),
+        ..Look::default()
     }
+}
+
+fn water(part: &Part) -> Result<Look, String> {
+    let pool = Pool::new(&part.triangles, part.colour, settings(part)?)
+        .ok_or("water needs a flat patch of faces")?;
+    Ok(Look {
+        behaviour: Some(Box::new(pool)),
+        ..Look::default()
+    })
 }
 
 #[derive(Deserialize)]
@@ -195,6 +209,7 @@ fn turf(part: &Part) -> Result<Look, String> {
             material: Box::new(StirredGrass(grass)),
             spacing: GRASS_SPACING,
         }),
+        behaviour: None,
     })
 }
 
@@ -304,9 +319,11 @@ mod tests {
         let level =
             crate::world::level::Level::load(std::path::Path::new(path)).unwrap();
         let kinds = Kinds::with_builtins();
-        for part in level.parts.iter().filter(|part| part.material != "water") {
+        for part in &level.parts {
             kinds.look(part).unwrap();
         }
+        let pond = level.parts_named("water").next().unwrap();
+        assert!(kinds.look(pond).unwrap().behaviour.is_some());
     }
 
     #[test]
