@@ -1,4 +1,5 @@
 use crate::Camera;
+use crate::world::area::ScreenArea;
 use glam::{Vec2, Vec3};
 
 /// Where the camera sees a point: x and y across the screen in world units,
@@ -58,15 +59,28 @@ pub struct DepthMap {
 impl DepthMap {
     /// `cell` is the side of a cell in world units.
     pub fn new(triangles: &[[Vec3; 3]], axes: ViewAxes, cell: f32) -> Self {
+        Self::within(triangles, axes, cell, ScreenArea::everywhere())
+    }
+
+    /// A map of `area` only, so its cost follows the screen and not the
+    /// world. Points outside the area count as visible.
+    pub fn within(
+        triangles: &[[Vec3; 3]],
+        axes: ViewAxes,
+        cell: f32,
+        area: ScreenArea,
+    ) -> Self {
         let projected: Vec<[Vec3; 3]> = triangles
             .iter()
             .map(|corners| corners.map(|corner| axes.project(corner)))
+            .filter(|seen| overlaps(seen, area))
             .collect();
         let points = projected.iter().flatten().map(|point| point.truncate());
         let (minimum, maximum) = points.fold(
             (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
             |(minimum, maximum), point| (minimum.min(point), maximum.max(point)),
         );
+        let (minimum, maximum) = (minimum.max(area.low), maximum.min(area.high));
         let size = ((maximum - minimum) / cell).ceil().max(Vec2::ONE);
         let (columns, rows) = (size.x as usize + 1, size.y as usize + 1);
         let mut map = Self {
@@ -126,6 +140,12 @@ impl DepthMap {
             *nearest = nearest.max(depth);
         }
     }
+}
+
+fn overlaps([a, b, c]: &[Vec3; 3], area: ScreenArea) -> bool {
+    let low = a.min(*b).min(*c).truncate();
+    let high = a.max(*b).max(*c).truncate();
+    area.overlaps(low, high)
 }
 
 /// The point's weights for the triangle's corners, seen from the camera, or

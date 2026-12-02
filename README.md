@@ -399,7 +399,7 @@ that test harness, which also runs accessibility checks each frame:
     game lists), so a material is a plain value built once. Done.
 20. Only what is on screen: each frame builds the depth map over the visible
     rectangle and skips grid glyphs and objects outside it, so a frame costs
-    the same in a small level and a large one.
+    the same in a small level and a large one. Done.
 21. Levels from Blender: a level is a glTF file. Every object keeps its
     place, turn and scale; 1 Blender metre is 8 characters. Each face's
     material name picks how it is drawn. Empties with custom properties are
@@ -446,6 +446,22 @@ image of 1116x540 pixels, release build):
 The game uses one edge per 25 cells and one detail per 80. The edge and
 detail passes are most of the cost; a larger world would need the backdrop
 converted in chunks, or saved once as an asset.
+
+Frame time of the walk demo, measured offscreen at 1280x720 with
+`--frame-time` (update, draw and render, release build). The larger field is
+twice as wide and deep, four times the area:
+
+| Scene | Whole world | Only what is on screen |
+|---|---|---|
+| `--walk` | 8.0 ms | 5.3 ms |
+| `--showcase` | 9.9 ms | 7.2 ms |
+| `--walk`, field 4x | 27.6 ms | 6.2 ms |
+| `--showcase`, field 4x | 29.5 ms | 8.2 ms |
+
+Drawing the whole world, the depth map covered every surface and every grid
+glyph was filtered and sorted each frame. Now the depth map covers the
+screen, and grid glyphs and grass are kept in squares so a frame looks only
+at the squares on screen.
 
 The debug build is slower because the engine's own code is not optimised.
 Dependencies are, through `[profile.dev.package."*"]`.

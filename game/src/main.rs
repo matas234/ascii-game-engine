@@ -58,6 +58,13 @@ fn run_benchmark(glyph_count: &str) {
     );
 }
 
+/// Times the chosen game's frames offscreen: update, draw and render.
+fn report_frame_time(game: &mut dyn Game) {
+    let frame_time = engine::measure_frame_time(game, SNAPSHOT_SIZE, BENCHMARK_FRAMES);
+    let milliseconds = frame_time.as_secs_f64() * 1000.0;
+    println!("{milliseconds:.2} ms per frame");
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     if let Some(glyph_count) = option_value(&arguments, "--benchmark") {
@@ -68,7 +75,11 @@ fn main() {
         run_stress_test(glyph_count);
         return;
     }
-    let game = chosen_game(&arguments);
+    let mut game = chosen_game(&arguments);
+    if arguments.iter().any(|argument| argument == "--frame-time") {
+        report_frame_time(game.as_mut());
+        return;
+    }
     if let Some(path) = option_value(&arguments, "--snapshot") {
         engine::save_snapshot(game.as_ref(), SNAPSHOT_SIZE, Path::new(path))
             .expect("saved snapshot");

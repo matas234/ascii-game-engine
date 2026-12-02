@@ -2,6 +2,7 @@
 //! surfaces, the grid that still surfaces are drawn on, and simulated cloth
 //! and water. It all ends in a flat list of glyphs for the renderer.
 
+pub mod area;
 pub mod backdrop;
 pub mod cloth;
 pub mod material;

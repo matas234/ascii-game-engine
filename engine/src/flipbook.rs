@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn draws_relative_to_position_and_scale() {
-        let mut scene = Scene::new(0.5);
+        let mut scene = Scene::new(0.5, [640, 480]);
         flipbook().draw(&mut scene, Vec3::new(10.0, 0.0, 1.0), 2.0);
         let glyph = scene.glyphs()[0];
         assert_eq!(glyph.position, Vec3::new(12.0, 4.0, 4.0));

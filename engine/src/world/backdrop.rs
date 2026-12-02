@@ -2,6 +2,7 @@ use crate::{ConvertOptions, Glyph, Matching, colour::linear_to_srgb, convert_ima
 use glam::{Quat, Vec2, Vec3};
 use image::{Rgba, RgbaImage};
 
+use crate::world::area::{Buckets, ScreenArea};
 use crate::world::material::Sample;
 use crate::world::model::Vertex;
 use crate::world::occlusion::{ViewAxes, barycentric};
@@ -23,6 +24,8 @@ const CELLS_PER_DETAIL: u32 = 80;
 const BRIGHTEN: f32 = 0.85;
 // Edge and detail glyphs sit this far in front of the base per layer, so
 // they draw over it.
+// The side of the squares the glyphs are sorted into, in world units.
+const BUCKET_SIZE: f32 = 8.0;
 const LAYER_LIFT: f32 = 0.02;
 
 /// A still surface of the world and the paint for it, in world space.
@@ -36,7 +39,7 @@ pub struct Surface<'a> {
 /// fine image, and the image converter picks the base glyph of each cell,
 /// then adds edge and detail glyphs off the grid, as it does for pictures.
 pub struct Backdrop {
-    glyphs: Vec<Glyph>,
+    glyphs: Buckets<Glyph>,
 }
 
 /// Which surface is nearest the camera at one pixel, and where on it.
@@ -124,12 +127,24 @@ impl Backdrop {
             .glyphs
             .iter()
             .filter_map(|art| placed(art.glyph, axes, &lattice, &hits, character_width))
-            .collect();
-        Self { glyphs }
+            .collect::<Vec<_>>();
+        let seen = |glyph: &Glyph| axes.project(glyph.position).truncate();
+        Self {
+            glyphs: Buckets::new(glyphs, seen, BUCKET_SIZE),
+        }
     }
 
-    pub fn glyphs(&self) -> &[Glyph] {
-        &self.glyphs
+    /// The glyphs in `area` of the screen plane, and a few just outside it.
+    pub fn glyphs_within(&self, area: ScreenArea) -> impl Iterator<Item = &Glyph> {
+        self.glyphs.within(area)
+    }
+
+    pub fn len(&self) -> usize {
+        self.glyphs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.glyphs.is_empty()
     }
 }
 
@@ -297,8 +312,9 @@ mod tests {
         }];
         let axes = ViewAxes::of(&Camera::default());
         let backdrop = Backdrop::new(&surfaces, axes, 0.6);
-        assert!(backdrop.glyphs().len() > 50, "{}", backdrop.glyphs().len());
-        let on_ground = backdrop.glyphs().iter().all(|glyph| {
+        assert!(backdrop.len() > 50, "{}", backdrop.len());
+        let mut glyphs = backdrop.glyphs_within(ScreenArea::everywhere());
+        let on_ground = glyphs.all(|glyph| {
             glyph.position.z.abs() < 0.1
                 && glyph.position.truncate().abs().max_element() <= 3.5
         });

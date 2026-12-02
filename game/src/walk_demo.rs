@@ -11,6 +11,8 @@ use crate::dressing::Clothes;
 use crate::egg::Egg;
 use crate::ground::{Ground, on_ring};
 use crate::pond::Pond;
+use engine::Camera;
+use engine::world::area::{Buckets, ScreenArea};
 use engine::world::backdrop::{Backdrop, Surface};
 use engine::world::material::{Fur, Grass};
 use engine::world::model::{Model, Vertex};
@@ -18,7 +20,7 @@ use engine::world::occlusion::{DepthMap, ViewAxes};
 use engine::world::paint::Courses;
 use engine::world::scatter::{SurfacePoint, posed_points, scatter};
 use engine::world::shading::{
-    Placement, View, aim_camera, placed_points, placed_triangles, point_glyphs,
+    PITCH, Placement, View, aim_camera, placed_points, placed_triangles, point_glyphs,
     push_back_to_front,
 };
 use engine::world::shapes;
@@ -30,6 +32,11 @@ const SPACING: f32 = 0.45;
 const FIELD_SIZE: f32 = 84.0;
 const GRASS_SPACING: f32 = 0.9;
 const DEPTH_CELL: f32 = 0.1;
+// World units past the screen's edge that still count as on screen, for the
+// far half of a glyph at the edge.
+const SCREEN_MARGIN: f32 = 2.0;
+// The side of the squares grass is sorted into, in world units.
+const GRASS_BUCKET: f32 = 8.0;
 // How far behind the nearest surface a grid glyph may be and still show.
 const DEPTH_BIAS: f32 = 0.3;
 const PATH_RADIUS: f32 = 11.0;
@@ -68,7 +75,7 @@ pub struct WalkDemo {
     fox: Model,
     points: Vec<SurfacePoint>,
     field: Model,
-    grass: Vec<SurfacePoint>,
+    grass: Buckets<SurfacePoint>,
     walk: usize,
     run: usize,
     /// Radians around the path.
@@ -93,12 +100,15 @@ impl WalkDemo {
             fox.animation(name)
                 .unwrap_or_else(|| panic!("{FOX} has no {name} animation"))
         };
-        let grass = scatter(&field, GRASS_SPACING)
-            .into_iter()
-            .filter(|point| {
-                !on_ring(point.position.truncate(), PATH_RADIUS, PATH_WIDTH)
-            })
-            .collect();
+        let grass = scatter(&field, GRASS_SPACING).into_iter().filter(|point| {
+            !on_ring(point.position.truncate(), PATH_RADIUS, PATH_WIDTH)
+        });
+        let axes = ViewAxes::of(&Camera {
+            pitch: PITCH,
+            ..Camera::default()
+        });
+        let seen = move |point: &SurfacePoint| axes.project(point.position).truncate();
+        let grass = Buckets::new(grass, seen, GRASS_BUCKET);
         Self {
             walk: clip("Walk"),
             run: clip("Run"),
@@ -239,12 +249,17 @@ impl WalkDemo {
 
     /// The glyphs that move: the fox, its cloth, the water, the egg, and the
     /// grass blades that stand up out of the turf.
-    fn free_glyphs(&self, pose: &[[Vertex; 3]], view: &View) -> Vec<Glyph> {
+    fn free_glyphs(
+        &self,
+        pose: &[[Vertex; 3]],
+        view: &View,
+        area: ScreenArea,
+    ) -> Vec<Glyph> {
         let fur = Fur { combed: COMBING };
         let posed = posed_points(&self.points, pose);
         let fox = point_glyphs(&posed, self.placement(), view, &fur);
         let mut glyphs: Vec<Glyph> = fox.collect();
-        glyphs.extend(self.blades(view));
+        glyphs.extend(self.blades(view, area));
         if let Some(clothes) = &self.clothes {
             glyphs.extend(clothes.glyphs(view));
         }
@@ -259,7 +274,7 @@ impl WalkDemo {
 
     /// Blades pushed aside around the fox and bent where the wind's crest
     /// passes. Elsewhere the turf on the grid stands in for them.
-    fn blades(&self, view: &View) -> Vec<Glyph> {
+    fn blades(&self, view: &View, area: ScreenArea) -> Vec<Glyph> {
         let fox = self.placement().offset.truncate();
         let grass = Grass {
             colour: GRASS_COLOUR,
@@ -267,7 +282,7 @@ impl WalkDemo {
         };
         let stirred: Vec<SurfacePoint> = self
             .grass
-            .iter()
+            .within(area)
             .filter(|point| {
                 let ground = point.position.truncate();
                 let near_fox = ground.distance(fox) < BLADES_NEAR_FOX;
@@ -282,7 +297,7 @@ impl WalkDemo {
 
 /// The grid glyphs that nothing nearer hides and no free glyph covers.
 fn uncovered<'a>(
-    grid: &'a [Glyph],
+    grid: impl Iterator<Item = &'a Glyph> + 'a,
     free: &[Glyph],
     depth: &'a DepthMap,
     axes: ViewAxes,
@@ -293,8 +308,7 @@ fn uncovered<'a>(
         (seen / Vec2::new(character_width, 1.0)).floor().as_ivec2()
     };
     let covered: HashSet<IVec2> = free.iter().map(cell).collect();
-    grid.iter()
-        .filter(move |glyph| depth.is_visible(glyph.position, DEPTH_BIAS))
+    grid.filter(move |glyph| depth.is_visible(glyph.position, DEPTH_BIAS))
         .filter(move |glyph| !covered.contains(&cell(glyph)))
         .copied()
 }
@@ -314,7 +328,9 @@ impl Game for WalkDemo {
             .backdrop
             .get_or_init(|| self.build_backdrop(axes, character_width));
         let (pose, _) = self.posed();
-        let depth = DepthMap::new(&self.solid_triangles(&pose), axes, DEPTH_CELL);
+        let area = ScreenArea::seen(scene, SCREEN_MARGIN);
+        let solid = self.solid_triangles(&pose);
+        let depth = DepthMap::within(&solid, axes, DEPTH_CELL, area);
         let view = View {
             axes,
             depth: Some(&depth),
@@ -322,8 +338,9 @@ impl Game for WalkDemo {
             character_width,
             actors: &[fox],
         };
-        let mut glyphs = self.free_glyphs(&pose, &view);
-        let grid = uncovered(backdrop.glyphs(), &glyphs, &depth, axes, character_width);
+        let mut glyphs = self.free_glyphs(&pose, &view, area);
+        let grid = backdrop.glyphs_within(area);
+        let grid = uncovered(grid, &glyphs, &depth, axes, character_width);
         glyphs.extend(grid.collect::<Vec<_>>());
         push_back_to_front(scene, glyphs);
     }
