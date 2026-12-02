@@ -12,9 +12,8 @@ later without a rewrite. Features get added when a game needs them.
 - `engine/`: the library. Window, renderer, text, input and timing.
 - `game/`: a game built on `engine`, using `rapier2d` for physics.
 - `converter/`: a command-line program that turns images into glyph art.
-- `editor/` (planned): a separate native program for making glyph art, built
-  with `egui`. It uses the engine's built-in features only, not a game's own
-  code.
+- `editor/`: a separate native program for editing glyph art, built with
+  `egui`. It uses the engine's built-in features only, not a game's own code.
 
 ## Requirements
 
@@ -239,6 +238,47 @@ On the same 1137 x 1891 image at 284 columns, release build, no preview:
 
 At 10,000 the converter stopped at 8,007 edges because no other edge helped.
 
+## Editor
+
+```sh
+cargo run --release -p editor -- art.json   # the file is optional
+```
+
+The canvas is the engine's own render, glow included, so art looks as it
+will in a game. Right or middle drag pans and the scroll wheel zooms.
+
+- **Select (V)**: click a glyph to change its character, colour and glow, copy
+  them into the brush, or delete it (Delete). The selection follows the same
+  glyph id across frames.
+- **Brush (B)**: drag to apply it within its radius. Paint changes the
+  character and colour of glyphs under it, Draw fills grid cells on one layer
+  and adds glyphs where cells are empty, and Erase removes glyphs. New glyphs
+  line up with the frame's first glyph, so they fit converted art.
+- **Frames**: duplicate, delete and reorder frames and set their duration.
+  Space plays the animation, and the left and right arrows step through it.
+  A duplicated frame keeps its glyph ids.
+- Ctrl+Z and Ctrl+Y undo and redo, up to 50 steps. One stroke is one step.
+  Ctrl+S saves and Ctrl+O opens.
+
+Changing a glyph's colour also sets its glow colour. The editor checks the
+same rules as the loader when it saves.
+
+The engine renders into a texture through `TextureRenderer`, which the editor
+shows as an image. egui treats texture colours as already gamma-encoded, so
+it samples `encoded_view`, which reads the sRGB bytes without decoding them.
+Sampling the sRGB view showed every colour too dark.
+
+`cargo test -p editor` drives the real UI headlessly with `egui_kittest`. Set
+`EDITOR_SNAPSHOT` to a folder to save what those tests draw as PNGs.
+
+On the 1137 x 1891 portrait converted with 10,000 edges (53,809 glyphs), in
+that test harness, which also runs accessibility checks each frame:
+
+| Build | Open | Frame |
+|---|---|---|
+| Release | 2.3 s | 17 ms |
+| Debug | 5.9 s | 33 ms |
+
 ## Rendering
 
 - Glyphs are MSDF (multi-channel signed distance fields), so they stay sharp
@@ -281,7 +321,8 @@ At 10,000 the converter stopped at 8,007 edges because no other edge helped.
    from the font: `/` and `\` lean about 65 to 70 degrees, `-` sits at
    mid-height and `_` on the baseline. `--edges N` is a budget, default 0.
    Done.
-9. Editor.
+9. Editor: edit characters and colours one glyph at a time, paint, draw and
+   erase with a brush, and edit animation frames. Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame

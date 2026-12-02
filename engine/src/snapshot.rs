@@ -3,13 +3,10 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
-use crate::bloom::Bloom;
-use crate::glyph_pass::GlyphPass;
-use crate::renderer::{FramePasses, create_depth_view};
 use crate::scene::Scene;
+use crate::texture_renderer::TextureRenderer;
 use crate::{Game, Input};
 
-const SNAPSHOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const BYTES_PER_PIXEL: u32 = 4;
 const SIMULATED_FRAME: Duration = Duration::from_micros(16_667);
 const WARM_UP_FRAMES: u32 = 5;
@@ -29,7 +26,7 @@ pub async fn render_snapshot(game: &dyn Game, size: [u32; 2]) -> RgbaImage {
     game.draw(&mut scene);
     let mut encoder = headless.encode_frame(&scene);
     let readback = Readback::new(&headless.device, size);
-    readback.copy_from(&mut encoder, &headless.target);
+    readback.copy_from(&mut encoder, headless.renderer.texture());
     headless.queue.submit(std::iter::once(encoder.finish()));
     readback.read(&headless.device)
 }
@@ -58,55 +55,33 @@ pub fn measure_frame_time(
     run_frames(frames) / frames.max(1)
 }
 
-/// Everything needed to render frames into a texture instead of a window.
+/// A GPU of its own and a renderer that draws into a texture.
 struct Headless {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    glyph_pass: GlyphPass,
-    bloom: Bloom,
-    depth_view: wgpu::TextureView,
-    target: wgpu::Texture,
-    target_view: wgpu::TextureView,
-    size: [u32; 2],
+    renderer: TextureRenderer,
 }
 
 impl Headless {
     async fn new(size: [u32; 2]) -> Self {
         let (device, queue) = headless_gpu().await;
-        let target = create_target(&device, size);
         Self {
-            glyph_pass: GlyphPass::new(&device, &queue, SNAPSHOT_FORMAT),
-            bloom: Bloom::new(&device, SNAPSHOT_FORMAT, size),
-            depth_view: create_depth_view(&device, size),
-            target_view: target.create_view(&wgpu::TextureViewDescriptor::default()),
-            target,
+            renderer: TextureRenderer::new(&device, &queue, size),
             device,
             queue,
-            size,
         }
     }
 
     fn new_scene(&self) -> Scene {
-        Scene::new(self.glyph_pass.character_width())
+        self.renderer.new_scene()
     }
 
     fn encode_frame(&mut self, scene: &Scene) -> wgpu::CommandEncoder {
-        self.glyph_pass.prepare(&self.device, &self.queue, scene);
-        self.glyph_pass.write_globals(&self.queue, scene, self.size);
-        let descriptor = wgpu::CommandEncoderDescriptor::default();
-        let mut encoder = self.device.create_command_encoder(&descriptor);
-        let passes = FramePasses {
-            glyph_pass: &self.glyph_pass,
-            bloom: &self.bloom,
-            depth_view: &self.depth_view,
-        };
-        passes.encode(&mut encoder, &self.target_view);
-        encoder
+        self.renderer.encode(&self.device, &self.queue, scene)
     }
 
     fn render_and_wait(&mut self, scene: &Scene) {
-        let encoder = self.encode_frame(scene);
-        self.queue.submit(std::iter::once(encoder.finish()));
+        self.renderer.render(&self.device, &self.queue, scene);
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("GPU finished the frame");
@@ -123,23 +98,6 @@ async fn headless_gpu() -> (wgpu::Device, wgpu::Queue) {
         .request_device(&wgpu::DeviceDescriptor::default())
         .await
         .expect("failed to create device")
-}
-
-fn create_target(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("snapshot"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: SNAPSHOT_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
 }
 
 /// A buffer the GPU copies the frame into. Rows are padded to the copy alignment.

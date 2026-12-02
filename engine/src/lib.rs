@@ -12,6 +12,7 @@ mod input;
 mod renderer;
 mod scene;
 mod snapshot;
+mod texture_renderer;
 mod timing;
 mod window;
 
@@ -27,6 +28,8 @@ pub use image;
 pub use input::{Input, KeyCode, MouseButton};
 pub use scene::Scene;
 pub use snapshot::{measure_frame_time, render_snapshot, save_snapshot};
+pub use texture_renderer::TextureRenderer;
+pub use wgpu;
 
 /// A game drives the engine: it advances its state, then describes the frame.
 pub trait Game {
