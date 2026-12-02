@@ -1,3 +1,4 @@
+mod backdrop;
 mod cloth;
 mod demo;
 mod dressing;
@@ -7,6 +8,7 @@ mod material;
 mod materials_demo;
 mod model;
 mod occlusion;
+mod paint;
 mod pond;
 mod scatter;
 mod shading;

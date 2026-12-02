@@ -382,6 +382,14 @@ that test harness, which also runs accessibility checks each frame:
     raindrops land on it. `Ripples` draws flat water as `-`, sloping water as
     `~` and `≈`, crests as foam and the sun's reflection as a glint. The
     water's triangles hide the legs and grass under it (`--water`). Done.
+17. Grid materials: still surfaces (ground, paths, buildings) are drawn on a
+    grid of character cells fixed to the world, so the camera can follow the
+    fox while the grid stays put. A paint colours each surface into a fine
+    image on that grid, and the image converter draws it with its base,
+    edge and detail passes. Moving things stay free glyphs and clear the
+    cells they cover. Grass is turf on the grid, with free blades only where
+    the fox pushes them aside or a gust passes. The showcase adds a stone hut
+    with a tiled roof and a dirt path. Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -400,6 +408,19 @@ frame. RTX 2070 Super, Ryzen 7 3700X.
 | 1,000 | 0.5 ms | |
 | 30,000 | 2.0 ms | 12.5 ms |
 | 100,000 | 5.6 ms | |
+
+Converting the walk scene's backdrop at the first frame (10,044 cells, an
+image of 1116x540 pixels, release build):
+
+| Passes | Time |
+|---|---|
+| Base only | 1.8 s |
+| Base, one edge per 6 cells, one detail per 10 | 9.2 s |
+| Base, one edge per 25 cells, one detail per 40 | 2.2 s |
+
+The game uses one edge per 25 cells and one detail per 80. The edge and
+detail passes are most of the cost; a larger world would need the backdrop
+converted in chunks, or saved once as an asset.
 
 The debug build is slower because the engine's own code is not optimised.
 Dependencies are, through `[profile.dev.package."*"]`.
@@ -457,6 +478,13 @@ updates is still seen. Losing window focus releases every held key.
   holds the point's world position and normal, its uv, its colour, its light,
   the time and the camera's axes, so a material can draw strokes that follow
   the surface as seen on screen.
+- The grid is a lattice on the screen plane, anchored to the world's origin.
+  The camera only slides, at a fixed pitch, so the lattice moves with the
+  world and never swims. A camera that turns or zooms would need the grid
+  rebuilt.
+- The backdrop is converted once, at the first frame. The converter draws
+  with symbols only: letters match brick corners too well, and `$&@` read as
+  noise in grass.
 - Cloth is simulated on the CPU at the fixed update rate. It is kept off a
   model by the model's own surface points: a particle closer than the cloth's
   thickness to the nearest point is pushed out along that point's normal.

@@ -244,6 +244,33 @@ pub struct Grass {
     pub colour: Vec3,
     /// The wind's direction on the ground.
     pub wind: Vec2,
+    /// Where something walks through the grass, pushing blades aside.
+    pub trampled_at: Option<Vec2>,
+}
+
+// How far from what tramples it grass is pushed aside, and how hard.
+const TRAMPLE_REACH: f32 = 4.0;
+const TRAMPLE_PUSH: f32 = 1.5;
+
+impl Grass {
+    /// The wind on the ground at `time`: -1 to 1, its crests travelling with
+    /// the wind across the field.
+    pub fn gust(&self, ground: Vec2, time: f32) -> f32 {
+        let travel = ground.dot(self.wind.normalize_or_zero()) * GUST_WAVES;
+        (travel - time * GUST_SPEED + hash(ground)).sin()
+    }
+
+    /// Which way a blade leans and how far, from the wind and from what
+    /// tramples it.
+    fn lean(&self, ground: Vec2, time: f32) -> Vec2 {
+        let wind = self.wind.normalize_or_zero() * self.gust(ground, time);
+        let Some(trampler) = self.trampled_at else {
+            return wind;
+        };
+        let away = ground - trampler;
+        let closeness = (1.0 - away.length() / TRAMPLE_REACH).max(0.0);
+        wind + away.normalize_or_zero() * closeness * TRAMPLE_PUSH
+    }
 }
 
 const GUST_SPEED: f32 = 1.6;
@@ -257,18 +284,16 @@ impl Material for Grass {
     fn glyph(&self, sample: &Sample) -> Option<Glyph> {
         let ground = sample.position.truncate();
         let variety = hash(ground);
-        let travel = ground.dot(self.wind.normalize_or_zero()) * GUST_WAVES;
-        let gust = (travel - sample.time * GUST_SPEED + variety).sin();
+        let lean = self.lean(ground, sample.time);
         let shade = 0.65 + 0.35 * hash(ground + Vec2::splat(7.0));
         let blade = Sample {
             colour: self.colour * shade,
             ..*sample
         };
         if variety < SHORT_BLADES {
-            let tick = if gust > 0.0 { '\'' } else { ',' };
+            let tick = if lean.dot(self.wind) > 0.0 { '\'' } else { ',' };
             return Some(lit(tick, &blade));
         }
-        let lean = self.wind.normalize_or_zero() * gust;
         let upright = sample.axes.on_screen(Vec3::Z);
         let leaning = upright + sample.axes.on_screen(lean.extend(0.0));
         let character = match lean.length() > LEAN_TO_SLANT {
@@ -379,10 +404,23 @@ mod tests {
     }
 
     #[test]
+    fn trampled_grass_leans_away() {
+        let grass = Grass {
+            colour: Vec3::Y,
+            wind: Vec2::ZERO,
+            trampled_at: Some(Vec2::ZERO),
+        };
+        let lean = grass.lean(Vec2::new(1.0, 0.0), 0.0);
+        assert!(lean.x > 1.0 && lean.y.abs() < 1e-6, "{lean}");
+        assert_eq!(grass.lean(Vec2::new(9.0, 0.0), 0.0), Vec2::ZERO);
+    }
+
+    #[test]
     fn grass_points_keep_their_blade_from_frame_to_frame() {
         let grass = Grass {
             colour: Vec3::Y,
             wind: Vec2::X,
+            trampled_at: None,
         };
         let mut blade = sample(Vec3::Z, Vec2::ZERO, 0.8);
         blade.position = Vec3::new(3.0, 4.0, 0.0);

@@ -119,6 +119,7 @@ impl Game for MaterialsDemo {
         let grass = Grass {
             colour: GRASS_COLOUR,
             wind: WIND,
+            trampled_at: None,
         };
         let materials: [&dyn Material; 3] = [&fur, &scales, &grass];
         let glyphs = self
