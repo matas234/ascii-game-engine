@@ -16,7 +16,6 @@ const BASE_LAYER: f32 = 0.0;
 // Cells more transparent than this count as empty.
 const MIN_VISIBLE_ALPHA: f32 = 0.05;
 const STILL_FRAME: Duration = Duration::from_secs(1);
-const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
 pub struct ConvertOptions {
     /// Width of the art in characters.
@@ -45,8 +44,10 @@ pub enum ConvertError {
 /// Turns an image into one frame of glyph art: a base layer of glyphs centred on a
 /// grid of character cells, with the pivot at the image's bottom centre.
 ///
-/// A cell's brightness picks the character whose ink covers a matching share of
-/// the character box. The glyph takes the cell's average colour and alpha.
+/// The glyph's colour is the cell's average colour scaled up to full brightness,
+/// and its ink coverage makes up the rest: a cell at 20% gets a character that
+/// inks about 20% of its box. Together they draw the cell's colour. The glyph
+/// also takes the cell's average alpha.
 pub fn convert_image(
     image: &RgbaImage,
     options: &ConvertOptions,
@@ -146,8 +147,9 @@ impl CellGrid {
         if sample.alpha < MIN_VISIBLE_ALPHA {
             return None;
         }
-        let character = ramp.closest(sample.colour.dot(LUMINANCE))?;
-        let colour = sample.colour.extend(sample.alpha);
+        let peak = sample.colour.max_element();
+        let character = ramp.closest(peak)?;
+        let colour = (sample.colour / peak).extend(sample.alpha);
         Some(Glyph::new(character, self.position(column, row), colour))
     }
 
@@ -248,6 +250,17 @@ mod tests {
         assert_eq!(characters, ['█', '░']);
         assert_eq!(glyphs[0].glyph.position, Vec3::new(0.0, 1.5, 0.0));
         assert_eq!(glyphs[1].glyph.position, Vec3::new(0.0, 0.5, 0.0));
+    }
+
+    #[test]
+    fn colour_is_full_brightness_and_ink_carries_the_darkness() {
+        let dark_blue = Rgba([0, 0, 128, 255]);
+        let bright_blue = Rgba([0, 0, 255, 255]);
+        let glyphs = convert(&two_cells(dark_blue, bright_blue), 1, "░▒▓█");
+        assert_eq!(glyphs[0].glyph.character, '░');
+        assert_eq!(glyphs[1].glyph.character, '█');
+        let blue = Vec4::new(0.0, 0.0, 1.0, 1.0);
+        assert!(glyphs.iter().all(|glyph| glyph.glyph.colour == blue));
     }
 
     #[test]

@@ -127,20 +127,28 @@ the font's character box, at z = 0. For each cell it:
 
 - averages the colour of the cell's visible pixels, in linear light, and the
   alpha of all its pixels,
+- scales that colour up to full brightness for the glyph, keeping its hue,
 - picks the character whose ink covers the share of the character box closest
-  to the cell's brightness. Coverage is measured from the font atlas, so the
+  to how bright the cell was. Coverage is measured from the font atlas, so the
   ranking matches what the engine draws,
-- gives the glyph the average colour and alpha, so half-transparent areas draw
-  as translucent glyphs.
+- gives the glyph the average alpha, so half-transparent areas draw as
+  translucent glyphs.
+
+The colour says what colour a cell is and the ink says how bright it is. A
+brown cell at 20% brightness becomes a character that inks about 20% of its
+box, in full-brightness brown. If the glyph kept the dark colour as well, the
+cell would draw at 20% of 20%, and mid-tones would almost vanish. Brightness
+here is the cell's strongest colour channel, so saturated colours such as
+pure blue come out right too.
 
 Cells that are almost fully transparent, or match a space, get no glyph. Ids
 count from 1, row by row from the top left. The pivot is the bottom centre of
 the image, so a character drawn at the ground's y stands on it. The engine
 call is `engine::convert_image`, so the editor can use it too.
 
-`--characters " ░▒▓█"` gives smooth block shading. Dark colours come out as
-sparse characters in a dark colour, so dim areas of an image look dimmer than
-in the original.
+`--characters " ░▒▓█"` gives smooth block shading. The engine draws light ink
+on a dark background, so a dark subject on a bright background comes out as
+sparse characters.
 
 A release build converts a 120-column image in about 1.8 s, most of it
 building the font atlas.
@@ -219,8 +227,6 @@ These wait until a game needs them.
   coverage, plus colour, glow and spacing.
 - **3D models** come from glTF. A depth pre-pass hides glyphs on the far side
   of a mesh.
-- **Converter brightness**: scale glyph colours to full brightness so that
-  only character density shows how dark a cell is.
 - **Converter layers**: add an image as another layer of an existing asset,
   with its own z and offset.
 - **Converter input**: JPEG, and animated GIF frames as flipbook frames.
