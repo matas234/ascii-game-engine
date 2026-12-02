@@ -14,26 +14,13 @@ pub fn glyph_at(frame: &ArtFrame, point: Vec2, character_width: f32) -> Option<u
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use engine::glam::{Vec3, Vec4};
-    use engine::{ArtGlyph, Glyph};
+    use engine::glam::Vec3;
 
     use super::*;
 
     fn frame(positions: &[Vec3]) -> ArtFrame {
-        let glyphs = positions
-            .iter()
-            .zip(1..)
-            .map(|(&position, id)| ArtGlyph {
-                id,
-                glyph: Glyph::new('a', position, Vec4::ONE),
-            })
-            .collect();
-        ArtFrame {
-            duration: Duration::from_millis(100),
-            glyphs,
-        }
+        let glyphs: Vec<(char, Vec3)> = positions.iter().map(|&at| ('a', at)).collect();
+        crate::test_frames::frame(&glyphs)
     }
 
     #[test]

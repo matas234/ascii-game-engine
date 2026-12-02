@@ -6,6 +6,8 @@ mod history;
 mod mirror;
 mod panels;
 mod picking;
+#[cfg(test)]
+mod test_frames;
 mod transform;
 
 use std::path::PathBuf;

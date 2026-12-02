@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Color32, Key, KeyboardShortcut, Modifiers, PointerButton, Stroke,
 };
 use engine::glam::Vec2;
-use engine::{ArtFrame, Glyph};
+use engine::{ArtFrame, Glyph, centre_bounds};
 
 use crate::brush::{Brush, CellGrid};
 use crate::canvas::{Canvas, CanvasView};
@@ -284,19 +284,14 @@ impl EditorApp {
 
     fn frame_art(&mut self, size: egui::Vec2) {
         self.needs_framing = false;
-        let centres = self
+        let glyphs = self
             .document
             .frames()
             .iter()
             .flat_map(|frame| &frame.glyphs);
-        let points: Vec<Vec2> = centres
-            .map(|glyph| glyph.glyph.position.truncate())
-            .collect();
-        if points.is_empty() {
+        let Some((minimum, maximum)) = centre_bounds(glyphs) else {
             return;
-        }
-        let minimum = points.iter().copied().fold(Vec2::MAX, Vec2::min);
-        let maximum = points.iter().copied().fold(Vec2::MIN, Vec2::max);
+        };
         let margin = Vec2::splat(FRAMING_MARGIN);
         self.canvas
             .frame_bounds(minimum - margin, maximum + margin, size);
@@ -405,7 +400,7 @@ impl EditorApp {
 
     fn handle_plain_keys(&mut self, context: &egui::Context) {
         let pressed = |key| context.input(|input| input.key_pressed(key));
-        let last = self.document.frames().len() - 1;
+        let count = self.document.frames().len();
         let tools = [
             (Key::V, Tool::Select),
             (Key::B, Tool::Brush),
@@ -430,14 +425,10 @@ impl EditorApp {
             self.toggle_playback();
         }
         if pressed(Key::ArrowLeft) {
-            self.frame = self.frame.checked_sub(1).unwrap_or(last);
+            self.frame = (self.frame + count - 1) % count;
         }
         if pressed(Key::ArrowRight) {
-            self.frame = if self.frame == last {
-                0
-            } else {
-                self.frame + 1
-            };
+            self.frame = (self.frame + 1) % count;
         }
     }
 

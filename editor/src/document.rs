@@ -72,10 +72,24 @@ impl Document {
         centre: Vec2,
         character_width: f32,
     ) {
+        self.edit_on_grid(gesture, frame, character_width, |frame, grid, next_id| {
+            brush.apply(frame, centre, grid, next_id);
+        });
+    }
+
+    /// Records a step of `gesture`, then edits one frame on its character
+    /// grid. New glyphs take ids from the counter it is given.
+    fn edit_on_grid(
+        &mut self,
+        gesture: u32,
+        frame: usize,
+        character_width: f32,
+        edit: impl FnOnce(&mut ArtFrame, CellGrid, &mut u32),
+    ) {
         self.record(EditKey::Gesture(gesture));
         let frame = &mut self.frames[frame];
         let grid = CellGrid::for_frame(frame, character_width);
-        brush.apply(frame, centre, grid, &mut self.next_id);
+        edit(frame, grid, &mut self.next_id);
     }
 
     pub fn set_glyph(&mut self, frame: usize, index: usize, glyph: Glyph) {
@@ -145,10 +159,9 @@ impl Document {
         cell: Vec2,
         character_width: f32,
     ) {
-        self.record(EditKey::Gesture(gesture));
-        let frame = &mut self.frames[frame];
-        let grid = CellGrid::for_frame(frame, character_width);
-        brush.fill_cell(frame, grid, cell, &mut self.next_id);
+        self.edit_on_grid(gesture, frame, character_width, |frame, grid, next_id| {
+            brush.fill_cell(frame, grid, cell, next_id);
+        });
     }
 
     pub fn clear_cell(
@@ -159,10 +172,9 @@ impl Document {
         layer: f32,
         character_width: f32,
     ) {
-        self.record(EditKey::Gesture(gesture));
-        let frame = &mut self.frames[frame];
-        let grid = CellGrid::for_frame(frame, character_width);
-        clear_cell(frame, grid, cell, layer);
+        self.edit_on_grid(gesture, frame, character_width, |frame, grid, _| {
+            clear_cell(frame, grid, cell, layer);
+        });
     }
 
     /// Inserts a copy of the frame after it and returns the copy's index. The

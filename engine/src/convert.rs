@@ -6,11 +6,11 @@ use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
 
-use glam::{Vec3, Vec4};
+use glam::Vec3;
 use image::RgbaImage;
 
 use crate::asset::{ArtFrame, ArtGlyph, GlyphArt};
-use crate::colour::srgb_to_linear;
+use crate::colour::linear_rgba;
 use crate::font_atlas::{BUNDLED_FONT, FontAtlas};
 use crate::glyph::Glyph;
 use detail::{Stamps, add_detail, base_canvas};
@@ -101,29 +101,44 @@ pub fn convert_image(
     let candidates = candidates(&atlas, &options.characters)?;
     let matcher = Matcher::new(&atlas, options.matching, &candidates);
     let grid = CellGrid::new(image, options, atlas.character_width);
-    let base: Vec<BaseGlyph> = grid
-        .cells()
+    let base = base_layer(image, &grid, &matcher);
+    let (edges, detail) =
+        upper_layers(image, &grid, &atlas, &candidates, &base, options);
+    let base = base.into_iter().map(|base_glyph| base_glyph.glyph);
+    Ok(still_art(base.chain(edges).chain(detail)))
+}
+
+fn base_layer(image: &RgbaImage, grid: &CellGrid, matcher: &Matcher) -> Vec<BaseGlyph> {
+    grid.cells()
         .filter_map(|(column, row)| {
-            let glyph = grid.glyph(image, &matcher, column, row)?;
+            let glyph = grid.glyph(image, matcher, column, row)?;
             Some(BaseGlyph { column, row, glyph })
         })
-        .collect();
-    let (edges, detail) = match (options.edges, options.detail) {
-        (0, 0) => (Vec::new(), Vec::new()),
-        (edge_budget, detail_budget) => {
-            let stamps = Stamps::new(&atlas, &candidates, grid.stamp_size());
-            let mut canvas = base_canvas(image, &grid, &stamps, &base);
-            let edges =
-                add_edges(image, &mut canvas, &grid, &stamps, &atlas, edge_budget);
-            let detail = add_detail(&mut canvas, &grid, &stamps, detail_budget);
-            (edges, detail)
-        }
-    };
-    let glyphs = base
-        .into_iter()
-        .map(|base_glyph| base_glyph.glyph)
-        .chain(edges)
-        .chain(detail)
+        .collect()
+}
+
+/// The edge and detail layers, fitted to what the base layer draws.
+fn upper_layers(
+    image: &RgbaImage,
+    grid: &CellGrid,
+    atlas: &FontAtlas,
+    candidates: &[char],
+    base: &[BaseGlyph],
+    options: &ConvertOptions,
+) -> (Vec<Glyph>, Vec<Glyph>) {
+    if options.edges == 0 && options.detail == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let stamps = Stamps::new(atlas, candidates, grid.stamp_size());
+    let mut canvas = base_canvas(image, grid, &stamps, base);
+    let edges = add_edges(image, &mut canvas, grid, &stamps, atlas, options.edges);
+    let detail = add_detail(&mut canvas, grid, &stamps, options.detail);
+    (edges, detail)
+}
+
+/// One still frame of the glyphs, with ids counting from 1.
+fn still_art(glyphs: impl Iterator<Item = Glyph>) -> GlyphArt {
+    let glyphs = glyphs
         .zip(1..)
         .map(|(glyph, id)| ArtGlyph { id, glyph })
         .collect();
@@ -131,7 +146,7 @@ pub fn convert_image(
         duration: STILL_FRAME,
         glyphs,
     };
-    Ok(GlyphArt::from_frames(vec![frame]).expect("one frame longer than zero"))
+    GlyphArt::from_frames(vec![frame]).expect("one frame longer than zero")
 }
 
 /// A glyph of the base layer and the cell it fills.
@@ -266,8 +281,8 @@ impl CellGrid {
         }
         let peak = sample.colour.max_element();
         let character = matcher.pick(image, &pixels, &sample)?;
-        let kept_darkness = peak.powf(1.0 - self.brighten.clamp(0.0, 1.0));
-        let colour = (sample.colour / peak * kept_darkness).extend(sample.alpha);
+        let kept = kept_darkness(peak, self.brighten);
+        let colour = (sample.colour / peak * kept).extend(sample.alpha);
         let mut glyph = Glyph::new(character, self.position(column, row), colour);
         glyph.glow = glow_for(peak, self.glow);
         Some(glyph)
@@ -329,9 +344,7 @@ impl CellSample {
     fn average(image: &RgbaImage, pixels: &CellPixels) -> Self {
         let CellPixels { xs, ys } = pixels;
         let pixel_count = (xs.len() * ys.len()) as f32;
-        let (weighted_colour, total_alpha) = ys
-            .clone()
-            .flat_map(|y| xs.clone().map(move |x| (x, y)))
+        let (weighted_colour, total_alpha) = points(xs.clone(), ys.clone())
             .map(|(x, y)| linear_rgba(image.get_pixel(x, y).0))
             .fold((Vec3::ZERO, 0.0), |(colour, alpha), pixel| {
                 (colour + pixel.truncate() * pixel.w, alpha + pixel.w)
@@ -348,13 +361,15 @@ impl CellSample {
     }
 }
 
-fn linear_rgba([red, green, blue, alpha]: [u8; 4]) -> Vec4 {
-    Vec4::new(
-        srgb_to_linear(red),
-        srgb_to_linear(green),
-        srgb_to_linear(blue),
-        f32::from(alpha) / 255.0,
-    )
+/// Every (x, y) in the box, row by row.
+fn points(xs: Range<u32>, ys: Range<u32>) -> impl Iterator<Item = (u32, u32)> {
+    ys.flat_map(move |y| xs.clone().map(move |x| (x, y)))
+}
+
+/// How much of a colour's darkness its glyph keeps, for a colour whose
+/// brightest channel is `peak`. See `ConvertOptions::brighten`.
+fn kept_darkness(peak: f32, brighten: f32) -> f32 {
+    peak.powf(1.0 - brighten.clamp(0.0, 1.0))
 }
 
 impl fmt::Display for ConvertError {
@@ -372,6 +387,7 @@ impl std::error::Error for ConvertError {}
 
 #[cfg(test)]
 mod tests {
+    use glam::Vec4;
     use image::Rgba;
 
     use super::*;
@@ -384,16 +400,25 @@ mod tests {
         RgbaImage::from_fn(6, 26, |_, y| if y < 13 { top } else { bottom })
     }
 
-    fn convert(image: &RgbaImage, columns: u32, characters: &str) -> Vec<ArtGlyph> {
-        let options = ConvertOptions {
+    /// Density matching with no glow and no layers above the base.
+    fn density_options(
+        columns: u32,
+        characters: &str,
+        brighten: f32,
+    ) -> ConvertOptions {
+        ConvertOptions {
             columns,
             characters: characters.to_owned(),
-            brighten: 1.0,
+            brighten,
             glow: 0.0,
             matching: Matching::Density,
             detail: 0,
             edges: 0,
-        };
+        }
+    }
+
+    fn convert(image: &RgbaImage, columns: u32, characters: &str) -> Vec<ArtGlyph> {
+        let options = density_options(columns, characters, 1.0);
         let art = convert_image(image, &options).unwrap();
         art.frames()[0].glyphs.clone()
     }
@@ -422,18 +447,10 @@ mod tests {
     #[test]
     fn brighten_zero_keeps_the_cell_colour() {
         let dark_blue = Rgba([0, 0, 128, 255]);
-        let options = ConvertOptions {
-            columns: 1,
-            characters: "░▒▓█".to_owned(),
-            brighten: 0.0,
-            glow: 0.0,
-            matching: Matching::Density,
-            detail: 0,
-            edges: 0,
-        };
+        let options = density_options(1, "░▒▓█", 0.0);
         let art = convert_image(&two_cells(dark_blue, dark_blue), &options).unwrap();
         let colour = art.frames()[0].glyphs[0].glyph.colour;
-        let expected = Vec4::new(0.0, 0.0, srgb_to_linear(128), 1.0);
+        let expected = Vec4::new(0.0, 0.0, crate::colour::srgb_to_linear(128), 1.0);
         assert!((colour - expected).length() < 1e-6, "{colour}");
     }
 
@@ -596,15 +613,7 @@ mod tests {
 
     #[test]
     fn rejects_characters_the_font_lacks() {
-        let options = ConvertOptions {
-            columns: 1,
-            characters: "a\u{1f600}".to_owned(),
-            brighten: 1.0,
-            glow: 0.0,
-            matching: Matching::Density,
-            detail: 0,
-            edges: 0,
-        };
+        let options = density_options(1, "a\u{1f600}", 1.0);
         let result = convert_image(&two_cells(WHITE, WHITE), &options);
         assert_eq!(
             result.err(),

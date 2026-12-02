@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use engine::glam::{Vec2, Vec3};
-use engine::{ArtFrame, ArtGlyph, Glyph};
+use engine::{ArtFrame, ArtGlyph, Glyph, centre_bounds};
 
 use crate::mirror::mirror_horizontal;
 
@@ -9,6 +9,16 @@ use crate::mirror::mirror_horizontal;
 pub type Selection = BTreeSet<u32>;
 
 fn selected<'a>(
+    frame: &'a ArtFrame,
+    ids: &'a Selection,
+) -> impl Iterator<Item = &'a ArtGlyph> {
+    frame
+        .glyphs
+        .iter()
+        .filter(|art_glyph| ids.contains(&art_glyph.id))
+}
+
+fn selected_mut<'a>(
     frame: &'a mut ArtFrame,
     ids: &'a Selection,
 ) -> impl Iterator<Item = &'a mut ArtGlyph> {
@@ -20,7 +30,7 @@ fn selected<'a>(
 
 /// Moves glyphs across the canvas. z stays, so the frame keeps its layer order.
 pub fn move_glyphs(frame: &mut ArtFrame, ids: &Selection, delta: Vec2) {
-    for art_glyph in selected(frame, ids) {
+    for art_glyph in selected_mut(frame, ids) {
         art_glyph.glyph.position += delta.extend(0.0);
     }
 }
@@ -33,7 +43,7 @@ pub fn shift_all(frame: &mut ArtFrame, delta: Vec2) {
 
 /// Mirrors glyphs left to right around the vertical line at `axis_x`.
 pub fn flip_glyphs(frame: &mut ArtFrame, ids: &Selection, axis_x: f32) {
-    for art_glyph in selected(frame, ids) {
+    for art_glyph in selected_mut(frame, ids) {
         flip_glyph(&mut art_glyph.glyph, axis_x);
     }
 }
@@ -66,24 +76,13 @@ pub fn ids_in_box(frame: &ArtFrame, corner: Vec2, other_corner: Vec2) -> Selecti
 
 /// The box around the selected glyphs' centres.
 pub fn bounds(frame: &ArtFrame, ids: &Selection) -> Option<(Vec2, Vec2)> {
-    let centres = frame
-        .glyphs
-        .iter()
-        .filter(|art_glyph| ids.contains(&art_glyph.id))
-        .map(|art_glyph| art_glyph.glyph.position.truncate());
-    centres.fold(None, |found, centre| match found {
-        None => Some((centre, centre)),
-        Some((minimum, maximum)) => Some((minimum.min(centre), maximum.max(centre))),
-    })
+    centre_bounds(selected(frame, ids))
 }
 
 /// Copies of the selected glyphs in frame order, placed relative to the first
 /// one, so pasting at a grid cell keeps them on the grid.
 pub fn copy_glyphs(frame: &ArtFrame, ids: &Selection) -> Vec<Glyph> {
-    let glyphs: Vec<Glyph> = frame
-        .glyphs
-        .iter()
-        .filter(|art_glyph| ids.contains(&art_glyph.id))
+    let glyphs: Vec<Glyph> = selected(frame, ids)
         .map(|art_glyph| art_glyph.glyph)
         .collect();
     let Some(anchor) = glyphs.first().map(|glyph| glyph.position) else {
@@ -101,26 +100,8 @@ pub fn copy_glyphs(frame: &ArtFrame, ids: &Selection) -> Vec<Glyph> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use engine::glam::Vec4;
-
     use super::*;
-
-    fn frame(glyphs: &[(char, [f32; 3])]) -> ArtFrame {
-        let glyphs = glyphs
-            .iter()
-            .zip(1..)
-            .map(|(&(character, position), id)| ArtGlyph {
-                id,
-                glyph: Glyph::new(character, Vec3::from(position), Vec4::ONE),
-            })
-            .collect();
-        ArtFrame {
-            duration: Duration::from_millis(100),
-            glyphs,
-        }
-    }
+    use crate::test_frames::frame;
 
     fn ids(list: &[u32]) -> Selection {
         list.iter().copied().collect()
@@ -128,7 +109,10 @@ mod tests {
 
     #[test]
     fn moving_changes_only_selected_glyphs_and_keeps_z() {
-        let mut frame = frame(&[('a', [0.0, 0.0, 1.0]), ('b', [5.0, 0.0, 1.0])]);
+        let mut frame = frame(&[
+            ('a', Vec3::new(0.0, 0.0, 1.0)),
+            ('b', Vec3::new(5.0, 0.0, 1.0)),
+        ]);
         move_glyphs(&mut frame, &ids(&[1]), Vec2::new(1.0, 2.0));
         assert_eq!(frame.glyphs[0].glyph.position, Vec3::new(1.0, 2.0, 1.0));
         assert_eq!(frame.glyphs[1].glyph.position, Vec3::new(5.0, 0.0, 1.0));
@@ -136,7 +120,7 @@ mod tests {
 
     #[test]
     fn flipping_mirrors_position_character_and_rotation() {
-        let mut frame = frame(&[('/', [1.0, 3.0, 0.0])]);
+        let mut frame = frame(&[('/', Vec3::new(1.0, 3.0, 0.0))]);
         frame.glyphs[0].glyph.rotation = 0.5;
         flip_glyphs(&mut frame, &ids(&[1]), 2.0);
         let glyph = frame.glyphs[0].glyph;
@@ -147,7 +131,10 @@ mod tests {
 
     #[test]
     fn a_box_selects_the_glyphs_centred_inside_it() {
-        let frame = frame(&[('a', [0.0, 0.0, 0.0]), ('b', [2.0, 2.0, 0.0])]);
+        let frame = frame(&[
+            ('a', Vec3::new(0.0, 0.0, 0.0)),
+            ('b', Vec3::new(2.0, 2.0, 0.0)),
+        ]);
         let picked = ids_in_box(&frame, Vec2::new(1.0, 3.0), Vec2::new(-1.0, -1.0));
         assert_eq!(picked, ids(&[1]));
         assert_eq!(
@@ -159,7 +146,10 @@ mod tests {
 
     #[test]
     fn copies_are_placed_relative_to_the_first_glyph() {
-        let frame = frame(&[('a', [1.0, 1.0, 0.0]), ('b', [2.0, 1.0, 2.0])]);
+        let frame = frame(&[
+            ('a', Vec3::new(1.0, 1.0, 0.0)),
+            ('b', Vec3::new(2.0, 1.0, 2.0)),
+        ]);
         let copies = copy_glyphs(&frame, &ids(&[1, 2]));
         assert_eq!(copies[0].position, Vec3::ZERO);
         assert_eq!(copies[1].position, Vec3::new(1.0, 0.0, 2.0));

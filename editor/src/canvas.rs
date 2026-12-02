@@ -44,7 +44,7 @@ impl Canvas {
 
     /// Width of one character at scale 1, in world units.
     pub fn character_width(&self) -> f32 {
-        self.renderer.new_scene().character_width()
+        self.renderer.character_width()
     }
 
     /// Centres the camera on `minimum`..`maximum` and zooms to fit them.

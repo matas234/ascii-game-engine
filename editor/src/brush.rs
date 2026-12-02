@@ -189,31 +189,15 @@ pub fn insert_in_layer_order(frame: &mut ArtFrame, art_glyph: ArtGlyph) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use engine::glam::Vec3;
 
     use super::*;
+    use crate::test_frames::frame;
 
     const GRID: CellGrid = CellGrid {
         origin: Vec2::ZERO,
         cell_size: Vec2::new(0.5, 1.0),
     };
-
-    fn frame(glyphs: &[(char, Vec3)]) -> ArtFrame {
-        let glyphs = glyphs
-            .iter()
-            .zip(1..)
-            .map(|(&(character, position), id)| ArtGlyph {
-                id,
-                glyph: Glyph::new(character, position, Vec4::ONE),
-            })
-            .collect();
-        ArtFrame {
-            duration: Duration::from_millis(100),
-            glyphs,
-        }
-    }
 
     fn brush(mode: BrushMode, radius: f32) -> Brush {
         Brush {

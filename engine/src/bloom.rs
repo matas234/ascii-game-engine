@@ -1,6 +1,7 @@
 use crate::glyph_pass::EMISSIVE_FORMAT;
 use crate::gpu::{
-    ADDITIVE_BLENDING, layout_entry, linear_sampler, sampler_binding, texture_binding,
+    ADDITIVE_BLENDING, colour_attachment, create_texture, layout_entry, linear_sampler,
+    sampler_binding, texture_binding,
 };
 
 const LEVEL_COUNT: u32 = 6;
@@ -91,15 +92,7 @@ fn run_pass(
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("bloom"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
-            },
-            depth_slice: None,
-        })],
+        color_attachments: &[Some(colour_attachment(target, load))],
         depth_stencil_attachment: None,
         timestamp_writes: None,
         occlusion_query_set: None,
@@ -126,23 +119,12 @@ fn create_level(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
-    [width, height]: [u32; 2],
+    size: [u32; 2],
 ) -> Level {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("bloom level"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: EMISSIVE_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
+    let usage =
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let texture =
+        create_texture(device, "bloom level", size, EMISSIVE_FORMAT, usage, &[]);
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let sampled_by = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bloom level"),

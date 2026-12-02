@@ -5,6 +5,7 @@ use crate::font_atlas::{ATLAS_COLUMNS, BUNDLED_FONT, DISTANCE_RANGE, FontAtlas};
 use crate::glyph::Glyph;
 use crate::gpu::{
     ADDITIVE_BLENDING, layout_entry, linear_sampler, sampler_binding, texture_binding,
+    texture_descriptor,
 };
 use crate::scene::Scene;
 
@@ -173,20 +174,10 @@ fn upload_atlas(
     queue: &wgpu::Queue,
     atlas: &FontAtlas,
 ) -> wgpu::TextureView {
-    let descriptor = wgpu::TextureDescriptor {
-        label: Some("font atlas"),
-        size: wgpu::Extent3d {
-            width: atlas.width,
-            height: atlas.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    };
+    let size = [atlas.width, atlas.height];
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let descriptor = texture_descriptor("font atlas", size, format, usage, &[]);
     let order = wgpu::util::TextureDataOrder::LayerMajor;
     let texture =
         device.create_texture_with_data(queue, &descriptor, order, &atlas.pixels);

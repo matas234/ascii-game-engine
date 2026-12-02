@@ -1,10 +1,11 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use image::RgbaImage;
 
-use super::detail::{Canvas, MIN_GAIN_PER_PIXEL, Placement, Rect, Stamps, styled};
-use super::{CellGrid, EDGE_LAYER, linear_rgba};
+use super::detail::{Canvas, Placement, Rect, Stamps, styled};
+use super::{CellGrid, EDGE_LAYER, points};
+use crate::colour::linear_rgba;
 use crate::font_atlas::FontAtlas;
 use crate::glyph::Glyph;
 
@@ -299,8 +300,7 @@ fn best_line<'a>(
     lines: &'a [Line],
     edge: &Edge,
 ) -> Option<(&'a Line, Placement)> {
-    let [width, height] = stamps.size;
-    let min_gain = MIN_GAIN_PER_PIXEL * (width * height) as f32;
+    let min_gain = stamps.min_gain();
     let off_angle = |line: &Line| angle_between(line.angle, edge.angle);
     let closest = lines.iter().map(off_angle).fold(f32::INFINITY, f32::min);
     let limit = ANGLE_TOLERANCE.min(closest + ANGLE_MARGIN);
@@ -351,27 +351,23 @@ impl Claimed {
 
     /// Claims pixels within half a cell's width of `line`'s stroke on `edge`.
     fn claim(&mut self, line: &Line, edge: &Edge) {
-        let [cell_width, cell_height] = self.stamp_size.map(|size| size as f32);
-        let radius = (cell_width / 2.0).max(1.0);
-        let half_length = line.length * cell_height / 2.0;
-        let centre = [edge.x as f32 + 0.5, edge.y as f32 + 0.5];
-        let direction = [line.angle.cos(), line.angle.sin()];
+        let radius = (self.stamp_size[0] as f32 / 2.0).max(1.0);
+        let half_length = line.length * self.stamp_size[1] as f32 / 2.0;
         let reach = (half_length + radius).ceil() as i32;
-        let clamp = |value: i32, limit: u32| value.clamp(0, limit as i32 - 1) as u32;
-        let (x_signed, y_signed) = (edge.x as i32, edge.y as i32);
-        for y in
-            clamp(y_signed - reach, self.height)..=clamp(y_signed + reach, self.height)
-        {
-            for x in clamp(x_signed - reach, self.width)
-                ..=clamp(x_signed + reach, self.width)
-            {
-                let offset = [x as f32 + 0.5 - centre[0], y as f32 + 0.5 - centre[1]];
-                let along = offset[0] * direction[0] + offset[1] * direction[1];
-                let across = offset[0] * direction[1] - offset[1] * direction[0];
-                let beyond = (along.abs() - half_length).max(0.0);
-                if beyond.hypot(across) <= radius {
-                    self.pixels[(y * self.width + x) as usize] = true;
-                }
+        let span = |centre: u32, limit: u32| {
+            let first = (centre as i32 - reach).max(0) as u32;
+            let end = (centre as i32 + reach + 1).min(limit as i32) as u32;
+            first..end
+        };
+        let direction = Vec2::from_angle(line.angle);
+        let centre = Vec2::new(edge.x as f32, edge.y as f32);
+        let xs = span(edge.x, self.width);
+        for (x, y) in points(xs, span(edge.y, self.height)) {
+            let offset = Vec2::new(x as f32, y as f32) - centre;
+            let along = offset.dot(direction);
+            let beyond = (along.abs() - half_length).max(0.0);
+            if beyond.hypot(offset.perp_dot(direction)) <= radius {
+                self.pixels[(y * self.width + x) as usize] = true;
             }
         }
     }

@@ -1,18 +1,14 @@
-use crate::bloom::Bloom;
-use crate::glyph_pass::GlyphPass;
-use crate::renderer::{FramePasses, create_depth_view};
+use crate::frame_renderer::FrameRenderer;
+use crate::gpu::create_texture;
 use crate::scene::Scene;
 
 /// Renders scenes into a texture on a GPU device the caller owns, such as an
 /// editor's, instead of into a window.
 pub struct TextureRenderer {
-    glyph_pass: GlyphPass,
-    bloom: Bloom,
-    depth_view: wgpu::TextureView,
+    frame: FrameRenderer,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     encoded_view: wgpu::TextureView,
-    size: [u32; 2],
 }
 
 impl TextureRenderer {
@@ -22,41 +18,40 @@ impl TextureRenderer {
     pub const ENCODED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) -> Self {
-        let size = size.map(|side| side.max(1));
-        let texture = create_texture(device, size);
+        let frame = FrameRenderer::new(device, queue, Self::FORMAT, size);
+        let texture = create_target(device, frame.size());
         Self {
-            glyph_pass: GlyphPass::new(device, queue, Self::FORMAT),
-            bloom: Bloom::new(device, Self::FORMAT, size),
-            depth_view: create_depth_view(device, size),
             view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
             encoded_view: create_encoded_view(&texture),
             texture,
-            size,
+            frame,
         }
     }
 
     pub fn new_scene(&self) -> Scene {
-        Scene::new(self.glyph_pass.character_width())
+        Scene::new(self.character_width())
+    }
+
+    /// Width of one character at scale 1, in world units.
+    pub fn character_width(&self) -> f32 {
+        self.frame.character_width()
     }
 
     pub fn size(&self) -> [u32; 2] {
-        self.size
+        self.frame.size()
     }
 
     /// Replaces the texture, so a view taken before this call is stale.
     pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
-        let size = size.map(|side| side.max(1));
-        if size == self.size {
+        if size.map(|side| side.max(1)) == self.size() {
             return;
         }
-        self.texture = create_texture(device, size);
+        self.frame.resize(device, size);
+        self.texture = create_target(device, self.frame.size());
         self.view = self
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.encoded_view = create_encoded_view(&self.texture);
-        self.depth_view = create_depth_view(device, size);
-        self.bloom.resize(device, size);
-        self.size = size;
     }
 
     pub fn render(
@@ -90,37 +85,17 @@ impl TextureRenderer {
         queue: &wgpu::Queue,
         scene: &Scene,
     ) -> wgpu::CommandEncoder {
-        self.glyph_pass.prepare(device, queue, scene);
-        self.glyph_pass.write_globals(queue, scene, self.size);
-        let descriptor = wgpu::CommandEncoderDescriptor::default();
-        let mut encoder = device.create_command_encoder(&descriptor);
-        let passes = FramePasses {
-            glyph_pass: &self.glyph_pass,
-            bloom: &self.bloom,
-            depth_view: &self.depth_view,
-        };
-        passes.encode(&mut encoder, &self.view);
-        encoder
+        self.frame.encode(device, queue, scene, &self.view)
     }
 }
 
-fn create_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("rendered scene"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: TextureRenderer::FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[TextureRenderer::ENCODED_FORMAT],
-    })
+fn create_target(device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+        | wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_SRC;
+    let format = TextureRenderer::FORMAT;
+    let view_formats = [TextureRenderer::ENCODED_FORMAT];
+    create_texture(device, "rendered scene", size, format, usage, &view_formats)
 }
 
 fn create_encoded_view(texture: &wgpu::Texture) -> wgpu::TextureView {
