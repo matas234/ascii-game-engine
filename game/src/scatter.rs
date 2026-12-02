@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use engine::glam::{IVec3, Vec3};
+use engine::glam::{IVec3, Vec2, Vec3};
 
 use crate::model::{Model, Vertex};
 
@@ -13,6 +13,8 @@ const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 pub struct SurfacePoint {
     pub position: Vec3,
     pub normal: Vec3,
+    /// Texture coordinates, which patterns on the surface follow.
+    pub uv: Vec2,
     pub colour: Vec3,
 }
 
@@ -80,6 +82,7 @@ fn point_on(model: &Model, triangle: &[Vertex; 3], weights: [f32; 3]) -> Surface
     SurfacePoint {
         position: blend(|vertex| vertex.position),
         normal: blend(|vertex| vertex.normal).normalize_or(Vec3::Z),
+        uv,
         colour: model.colour_at(uv),
     }
 }

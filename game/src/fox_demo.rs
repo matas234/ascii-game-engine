@@ -2,14 +2,16 @@ use std::f32::consts::TAU;
 use std::path::Path;
 use std::time::Duration;
 
-use engine::glam::{Quat, Vec3};
+use engine::glam::Vec3;
 use engine::{Game, Input, Scene};
 
+use crate::material::Shaded;
 use crate::model::Model;
 use crate::occlusion::{DepthMap, ViewAxes};
 use crate::scatter::{SurfacePoint, scatter};
 use crate::shading::{
-    aim_camera, faces_camera, ground_glyphs, lit_glyph, push_back_to_front,
+    Placement, View, aim_camera, ground_glyphs, placed_triangles, point_glyphs,
+    push_back_to_front,
 };
 
 const FOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/Fox.glb");
@@ -22,8 +24,6 @@ const SPACING: f32 = 0.5;
 const SPIN_SPEED: f32 = 0.35;
 // Side of a depth map cell, in world units.
 const DEPTH_CELL: f32 = 0.1;
-// How far behind the nearest surface a point may be and still show.
-const DEPTH_BIAS: f32 = 0.3;
 
 /// The Fox sample model as glyphs fixed to its surface, turning slowly under
 /// a fixed, tilted camera. Parts of the fox hide the points behind them.
@@ -59,23 +59,16 @@ impl Game for FoxDemo {
 
     fn draw(&self, scene: &mut Scene) {
         aim_camera(scene, PIXELS_PER_UNIT, Vec3::new(0.0, 0.0, SIZE / 5.0));
-        let rotation = Quat::from_rotation_z(self.spin);
-        let triangles: Vec<[Vec3; 3]> = self
-            .model
-            .triangles
-            .iter()
-            .map(|triangle| triangle.map(|vertex| rotation * vertex.position))
-            .collect();
+        let placement = Placement::turned(self.spin, Vec3::ZERO);
+        let triangles = placed_triangles(&self.model, placement);
         let axes = ViewAxes::of(&scene.camera);
         let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
-        let towards = scene.camera.towards_camera();
-        let fox = self.points.iter().filter_map(|point| {
-            let normal = rotation * point.normal;
-            let position = rotation * point.position;
-            let shown =
-                faces_camera(normal, towards) && depth.is_visible(position, DEPTH_BIAS);
-            shown.then(|| lit_glyph(position, normal, point.colour))
-        });
+        let view = View {
+            axes,
+            depth: Some(&depth),
+            time: 0.0,
+        };
+        let fox = point_glyphs(&self.points, placement, &view, &Shaded);
         let glyphs = ground_glyphs().chain(fox).collect();
         push_back_to_front(scene, glyphs);
     }

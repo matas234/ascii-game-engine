@@ -1,9 +1,12 @@
 mod demo;
 mod fox_demo;
+mod material;
+mod materials_demo;
 mod model;
 mod occlusion;
 mod scatter;
 mod shading;
+mod shapes;
 mod sphere_demo;
 mod stress;
 
@@ -13,6 +16,7 @@ use engine::{Game, Settings};
 
 use crate::demo::Demo;
 use crate::fox_demo::FoxDemo;
+use crate::materials_demo::MaterialsDemo;
 use crate::sphere_demo::SphereDemo;
 use crate::stress::Stress;
 
@@ -72,6 +76,9 @@ fn main() {
 
 fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
     let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--materials") {
+        return Box::new(MaterialsDemo::new());
+    }
     if given("--fox") {
         return Box::new(FoxDemo::new().turned(FOX_START_TURN));
     }
