@@ -36,6 +36,13 @@ impl Camera {
             DEPTH_RANGE,
         )
     }
+
+    /// Converts a window position in pixels (origin top left, y down) to world
+    /// units.
+    pub fn screen_to_world(&self, pixel: Vec2, [width, height]: [u32; 2]) -> Vec2 {
+        let from_middle = pixel - Vec2::new(width as f32, height as f32) / 2.0;
+        self.centre + Vec2::new(from_middle.x, -from_middle.y) / self.pixels_per_unit
+    }
 }
 
 #[cfg(test)]
@@ -62,5 +69,19 @@ mod tests {
             .view_projection(800, 600)
             .project_point3(Vec3::new(3.0, -2.0, 0.0));
         assert!(point.truncate().length() < 1e-6);
+    }
+
+    #[test]
+    fn screen_to_world_matches_the_projection() {
+        let camera = Camera {
+            centre: Vec2::new(3.0, -2.0),
+            pixels_per_unit: 10.0,
+        };
+        let world = camera.screen_to_world(Vec2::new(600.0, 100.0), [800, 600]);
+        assert_eq!(world, Vec2::new(23.0, 18.0));
+        let clip = camera
+            .view_projection(800, 600)
+            .project_point3(world.extend(0.0));
+        assert!((clip.truncate() - Vec2::new(0.5, 2.0 / 3.0)).length() < 1e-6);
     }
 }

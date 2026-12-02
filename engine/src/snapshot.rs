@@ -3,11 +3,11 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
-use crate::Game;
 use crate::bloom::Bloom;
 use crate::glyph_pass::GlyphPass;
 use crate::renderer::{FramePasses, create_depth_view};
 use crate::scene::Scene;
+use crate::{Game, Input};
 
 const SNAPSHOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const BYTES_PER_PIXEL: u32 = 4;
@@ -43,10 +43,11 @@ pub fn measure_frame_time(
 ) -> Duration {
     let mut headless = pollster::block_on(Headless::new(size));
     let mut scene = headless.new_scene();
+    let input = Input::default();
     let mut run_frames = |count: u32| {
         let start = Instant::now();
         for _ in 0..count {
-            game.update(SIMULATED_FRAME);
+            game.update(SIMULATED_FRAME, &input);
             scene.clear();
             game.draw(&mut scene);
             headless.render_and_wait(&scene);
