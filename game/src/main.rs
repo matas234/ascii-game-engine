@@ -1,17 +1,25 @@
 mod demo;
+mod fox_demo;
+mod model;
+mod occlusion;
+mod scatter;
+mod shading;
 mod sphere_demo;
 mod stress;
 
 use std::path::Path;
 
-use engine::Settings;
+use engine::{Game, Settings};
 
 use crate::demo::Demo;
+use crate::fox_demo::FoxDemo;
 use crate::sphere_demo::SphereDemo;
 use crate::stress::Stress;
 
 const SNAPSHOT_SIZE: [u32; 2] = [1280, 720];
 const BENCHMARK_FRAMES: u32 = 200;
+// Radians: a three-quarter view, so the legs and tail overlap the body.
+const FOX_START_TURN: f32 = 1.1;
 
 fn option_value<'a>(arguments: &'a [String], name: &str) -> Option<&'a str> {
     let position = arguments.iter().position(|argument| argument == name)?;
@@ -53,23 +61,22 @@ fn main() {
         run_stress_test(glyph_count);
         return;
     }
-    let sphere = arguments.iter().any(|argument| argument == "--sphere");
+    let game = chosen_game(&arguments);
     if let Some(path) = option_value(&arguments, "--snapshot") {
-        save_snapshot(sphere, Path::new(path));
+        engine::save_snapshot(game.as_ref(), SNAPSHOT_SIZE, Path::new(path))
+            .expect("saved snapshot");
         return;
     }
-    if sphere {
-        engine::run(Settings::default(), SphereDemo::new());
-        return;
-    }
-    engine::run(Settings::default(), Demo::new());
+    engine::run(Settings::default(), game);
 }
 
-fn save_snapshot(sphere: bool, path: &Path) {
-    let saved = if sphere {
-        engine::save_snapshot(&SphereDemo::new(), SNAPSHOT_SIZE, path)
-    } else {
-        engine::save_snapshot(&Demo::new(), SNAPSHOT_SIZE, path)
-    };
-    saved.expect("saved snapshot");
+fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
+    let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--fox") {
+        return Box::new(FoxDemo::new().turned(FOX_START_TURN));
+    }
+    if given("--sphere") {
+        return Box::new(SphereDemo::new());
+    }
+    Box::new(Demo::new())
 }

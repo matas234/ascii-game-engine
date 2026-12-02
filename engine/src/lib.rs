@@ -42,6 +42,16 @@ pub trait Game {
     fn draw(&self, scene: &mut Scene);
 }
 
+impl<G: Game + ?Sized> Game for Box<G> {
+    fn update(&mut self, step: Duration, input: &Input) {
+        (**self).update(step, input);
+    }
+
+    fn draw(&self, scene: &mut Scene) {
+        (**self).draw(scene);
+    }
+}
+
 pub struct Settings {
     pub title: String,
     pub vsync: bool,

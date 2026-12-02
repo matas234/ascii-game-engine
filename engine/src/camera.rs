@@ -49,7 +49,7 @@ impl Camera {
 
     /// The world directions of the screen's right and up, which glyphs are
     /// drawn along so they always face the camera.
-    pub(crate) fn screen_axes(&self) -> (Vec3, Vec3) {
+    pub fn screen_axes(&self) -> (Vec3, Vec3) {
         let up = Vec3::new(0.0, self.pitch.cos(), self.pitch.sin());
         (Vec3::X, up)
     }

@@ -23,20 +23,23 @@ and forcing focus interrupts the user.
 
 ## Scope
 
-- Build 2D only. Follow the plan in README.md in order and do not start a later
-  step early.
-- Do not build glyph fields, materials, rules, glTF, 3D or web support until a
-  game needs them. They are recorded in README.md under "Later".
+- Games are 3D models under a fixed, tilted orthographic camera, drawn as
+  glyphs fixed to their surfaces. 2D glyph art is for UI, text and hand-drawn
+  details.
+- Follow the plan in README.md in order and do not start a later step early.
+- Do not build the items under "Later" in README.md, such as a perspective
+  camera or web support, until a game needs them.
 
-## Keep 3D possible
+## Rendering rules
 
-These choices are cheap now and avoid a rewrite later. Do not trade them away
-for a 2D shortcut.
+Do not trade these away for a shortcut.
 
 - The renderer takes a flat list of glyph instances and nothing else.
-- Glyph positions are x, y, z. In 2D, z is the drawing layer.
+- Glyph positions are x, y, z, with z up. In 2D art, z is the drawing
+  layer.
 - Rotation is a single angle.
-- The glyph shader takes a camera matrix. 2D uses an orthographic camera.
+- The glyph shader takes a camera matrix. The camera is orthographic, and
+  its pitch tilts it from looking straight down.
 - A depth buffer exists from the start.
 
 ## Fixed decisions
@@ -45,8 +48,9 @@ for a 2D shortcut.
   the engine's renderer and is never part of a public API.
 - Asset files are JSON, with a top-level `version` and a stable `id` per glyph.
   A glyph stores its Unicode character, never a font index.
-- World units: 1 unit is one character tall, y points up, and each asset has a
-  pivot.
+- World units: 1 unit is one character tall, z is up, and each asset has a
+  pivot. 2D art is the world seen from straight above, so its y points up the
+  screen.
 - Glyphs use premultiplied alpha and are not sorted. Glow is one bloom pass
   over the frame, never a per-glyph halo.
 - The editor is a separate native `egui` program. It is not a web app and is
