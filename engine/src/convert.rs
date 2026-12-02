@@ -1,3 +1,4 @@
+mod detail;
 mod shape;
 
 use std::fmt;
@@ -11,11 +12,15 @@ use crate::asset::{ArtFrame, ArtGlyph, GlyphArt};
 use crate::colour::srgb_to_linear;
 use crate::font_atlas::{BUNDLED_FONT, FontAtlas};
 use crate::glyph::Glyph;
+use detail::{Stamps, add_detail};
 use shape::{ShapeMatcher, brightness_grid};
 
-const PIXELS_PER_DEFAULT_COLUMN: u32 = 8;
-const MAX_DEFAULT_COLUMNS: u32 = 120;
+const PIXELS_PER_DEFAULT_COLUMN: u32 = 4;
+const MAX_DEFAULT_COLUMNS: u32 = 320;
+// Each kind of glyph has its own layer, written in this order: a glyph's z is
+// its layer. Layer 1 is kept for edges.
 const BASE_LAYER: f32 = 0.0;
+const DETAIL_LAYER: f32 = 2.0;
 // Cells more transparent than this count as empty.
 const MIN_VISIBLE_ALPHA: f32 = 0.05;
 const STILL_FRAME: Duration = Duration::from_secs(1);
@@ -37,6 +42,9 @@ pub struct ConvertOptions {
     /// glow. 0 turns glow off.
     pub glow: f32,
     pub matching: Matching,
+    /// The most glyphs to add off the grid, on layers above the base, where
+    /// the base layer misses detail. 0 adds none.
+    pub detail: u32,
 }
 
 /// How a cell's character is chosen.
@@ -50,7 +58,7 @@ pub enum Matching {
 }
 
 impl ConvertOptions {
-    /// Printable ASCII, one column per 8 pixels, at most 120 columns.
+    /// Printable ASCII, one column per 4 pixels, at most 320 columns.
     pub fn for_image(image: &RgbaImage) -> Self {
         Self {
             columns: (image.width() / PIXELS_PER_DEFAULT_COLUMN)
@@ -59,6 +67,7 @@ impl ConvertOptions {
             brighten: 0.0,
             glow: DEFAULT_GLOW,
             matching: Matching::Density,
+            detail: 0,
         }
     }
 }
@@ -83,11 +92,27 @@ pub fn convert_image(
         return Err(ConvertError::EmptyImage);
     }
     let atlas = FontAtlas::build(BUNDLED_FONT);
-    let matcher = Matcher::new(&atlas, options)?;
+    let candidates = candidates(&atlas, &options.characters)?;
+    let matcher = Matcher::new(&atlas, options.matching, &candidates);
     let grid = CellGrid::new(image, options, atlas.character_width);
-    let glyphs = grid
+    let base: Vec<BaseGlyph> = grid
         .cells()
-        .filter_map(|(column, row)| grid.glyph(image, &matcher, column, row))
+        .filter_map(|(column, row)| {
+            let glyph = grid.glyph(image, &matcher, column, row)?;
+            Some(BaseGlyph { column, row, glyph })
+        })
+        .collect();
+    let detail = match options.detail {
+        0 => Vec::new(),
+        budget => {
+            let stamps = Stamps::new(&atlas, &candidates, grid.stamp_size());
+            add_detail(image, &grid, &stamps, &base, budget)
+        }
+    };
+    let glyphs = base
+        .into_iter()
+        .map(|base_glyph| base_glyph.glyph)
+        .chain(detail)
         .zip(1..)
         .map(|(glyph, id)| ArtGlyph { id, glyph })
         .collect();
@@ -98,18 +123,24 @@ pub fn convert_image(
     Ok(GlyphArt::from_frames(vec![frame]).expect("one frame longer than zero"))
 }
 
+/// A glyph of the base layer and the cell it fills.
+struct BaseGlyph {
+    column: u32,
+    row: u32,
+    glyph: Glyph,
+}
+
 enum Matcher {
     Density(CharacterRamp),
     Shape(ShapeMatcher),
 }
 
 impl Matcher {
-    fn new(atlas: &FontAtlas, options: &ConvertOptions) -> Result<Self, ConvertError> {
-        let candidates = candidates(atlas, &options.characters)?;
-        Ok(match options.matching {
-            Matching::Density => Self::Density(CharacterRamp::new(atlas, &candidates)),
-            Matching::Shape => Self::Shape(ShapeMatcher::new(atlas, &candidates)),
-        })
+    fn new(atlas: &FontAtlas, matching: Matching, candidates: &[char]) -> Self {
+        match matching {
+            Matching::Density => Self::Density(CharacterRamp::new(atlas, candidates)),
+            Matching::Shape => Self::Shape(ShapeMatcher::new(atlas, candidates)),
+        }
     }
 
     fn pick(
@@ -231,13 +262,31 @@ impl CellGrid {
         Some(glyph)
     }
 
-    /// The cell's centre in world units, relative to the bottom-centre pivot. The
-    /// image's rows run downwards and world y runs upwards, so this flips y.
+    /// The cell's centre in world units.
     fn position(&self, column: u32, row: u32) -> Vec3 {
-        let x =
-            (column as f32 + 0.5 - self.columns as f32 / 2.0) * self.character_width;
-        let y = (self.rows - row) as f32 - 0.5;
-        Vec3::new(x, y, BASE_LAYER)
+        let x = (column as f32 + 0.5) * self.cell_width;
+        let y = (row as f32 + 0.5) * self.cell_height;
+        self.pixel_to_world(x, y, BASE_LAYER)
+    }
+
+    /// A point in image pixels in world units, relative to the bottom-centre
+    /// pivot. The image's rows run downwards and world y runs upwards, so this
+    /// flips y.
+    fn pixel_to_world(&self, x: f32, y: f32, z: f32) -> Vec3 {
+        let column = x / self.cell_width - self.columns as f32 / 2.0;
+        let row = y / self.cell_height;
+        Vec3::new(column * self.character_width, self.rows as f32 - row, z)
+    }
+
+    fn cell_top_left(&self, column: u32, row: u32) -> [i32; 2] {
+        let x = (column as f32 * self.cell_width).round() as i32;
+        let y = (row as f32 * self.cell_height).round() as i32;
+        [x, y]
+    }
+
+    /// A cell's size in whole pixels, for drawing glyphs on the image.
+    fn stamp_size(&self) -> [u32; 2] {
+        [self.cell_width, self.cell_height].map(|size| (size.round() as u32).max(1))
     }
 }
 
@@ -331,6 +380,7 @@ mod tests {
             brighten: 1.0,
             glow: 0.0,
             matching: Matching::Density,
+            detail: 0,
         };
         let art = convert_image(image, &options).unwrap();
         art.frames()[0].glyphs.clone()
@@ -366,6 +416,7 @@ mod tests {
             brighten: 0.0,
             glow: 0.0,
             matching: Matching::Density,
+            detail: 0,
         };
         let art = convert_image(&two_cells(dark_blue, dark_blue), &options).unwrap();
         let colour = art.frames()[0].glyphs[0].glyph.colour;
@@ -451,6 +502,60 @@ mod tests {
     }
 
     #[test]
+    fn detail_glyphs_go_above_the_base_within_the_budget() {
+        let image = RgbaImage::from_fn(36, 40, |x, y| {
+            if x.abs_diff(y * 36 / 40) <= 1 {
+                WHITE
+            } else {
+                Rgba([0, 0, 0, 255])
+            }
+        });
+        let mut options = ConvertOptions::for_image(&image);
+        options.columns = 4;
+        let base = convert_image(&image, &options).unwrap().frames()[0]
+            .glyphs
+            .len();
+        options.detail = 3;
+        let art = convert_image(&image, &options).unwrap();
+        let glyphs = &art.frames()[0].glyphs;
+        let detail = &glyphs[base..];
+        assert!(
+            !detail.is_empty() && detail.len() <= 3,
+            "{} detail",
+            detail.len()
+        );
+        assert!(
+            detail
+                .iter()
+                .all(|glyph| glyph.glyph.position.z == DETAIL_LAYER)
+        );
+        assert!(
+            glyphs[..base]
+                .iter()
+                .all(|glyph| glyph.glyph.position.z == 0.0)
+        );
+    }
+
+    #[test]
+    fn a_cell_drawn_on_the_canvas_lands_where_its_glyph_is() {
+        let image = RgbaImage::from_pixel(37, 53, WHITE);
+        let mut options = ConvertOptions::for_image(&image);
+        options.columns = 4;
+        let grid = CellGrid::new(&image, &options, 0.45);
+        let [width, height] = grid.stamp_size();
+        for (column, row) in grid.cells() {
+            let [left, top] = grid.cell_top_left(column, row);
+            let centre_x = left as f32 + width as f32 / 2.0;
+            let centre_y = top as f32 + height as f32 / 2.0;
+            let drawn = grid.pixel_to_world(centre_x, centre_y, BASE_LAYER);
+            let offset = drawn - grid.position(column, row);
+            // Within one pixel, in world units.
+            assert!(offset.x.abs() <= 0.45 / grid.cell_width, "{offset}");
+            assert!(offset.y.abs() <= 1.0 / grid.cell_height, "{offset}");
+        }
+    }
+
+    #[test]
     fn rejects_characters_the_font_lacks() {
         let options = ConvertOptions {
             columns: 1,
@@ -458,6 +563,7 @@ mod tests {
             brighten: 1.0,
             glow: 0.0,
             matching: Matching::Density,
+            detail: 0,
         };
         let result = convert_image(&two_cells(WHITE, WHITE), &options);
         assert_eq!(
