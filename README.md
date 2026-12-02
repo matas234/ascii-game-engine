@@ -122,6 +122,7 @@ cargo run --release -p converter -- in.png out.json --preview preview.png
 | `--characters TEXT` | Characters to choose from. Default: printable ASCII |
 | `--brighten AMOUNT` | 0 to 1, see below. Default: 0 |
 | `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
+| `--match METHOD` | `density` or `shape`, see below. Default: `density` |
 | `--preview PATH` | Also render the art to a PNG |
 
 The converter writes the base layer: one glyph per cell of a grid shaped like
@@ -157,8 +158,20 @@ call is `engine::convert_image`, so the editor can use it too.
 on a dark background, so a dark subject on a bright background comes out as
 sparse characters.
 
-A release build converts a 120-column image in about 1.8 s, most of it
-building the font atlas.
+`--match shape` picks characters by shape as well as ink, so edges become
+`/`, `|`, `_` or `L` instead of shading. The converter splits each cell and
+each character's ink into an 8 x 18 grid and picks the character with the
+highest SSIM score. Both grids are blurred slightly first, so a line that
+misses a character's stroke by a little still matches it. The score leaves
+out SSIM's contrast term: ink is scaled up so the densest character matches a
+white cell, which gives thin characters more contrast than any cell has.
+Flat cells still get characters of the right density.
+
+Characters sit on the font's baseline, so a line along the very bottom of a
+cell matches nothing well: `_` is drawn above the descenders.
+
+A release build converts a 120-column image in about 1.8 s with density
+matching, most of it building the font atlas, and 5 s with shape matching.
 
 ## Rendering
 
@@ -189,8 +202,8 @@ building the font atlas.
 4. JSON asset format, loading and flipbook playback. Done.
 5. Image-to-glyph converter: the base layer, matched by ink coverage. Done.
 6. Shape matching: compare each cell with every character's ink with SSIM, so
-   edges become `/`, `|` or `_` instead of density shading. A
-   `--match shape` option.
+   edges become `/`, `|` or `_` instead of density shading. `--match shape`.
+   Done.
 7. Detail layers: free glyphs on z = 1, 2, ... placed off the grid where the
    drawn result differs most from the image. Measure how many layers help
    before choosing a default.

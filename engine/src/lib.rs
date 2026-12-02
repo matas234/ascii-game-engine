@@ -19,7 +19,7 @@ use std::time::Duration;
 
 pub use asset::{ArtFrame, ArtGlyph, AssetError, FORMAT_VERSION, GlyphArt};
 pub use camera::Camera;
-pub use convert::{ConvertError, ConvertOptions, convert_image};
+pub use convert::{ConvertError, ConvertOptions, Matching, convert_image};
 pub use flipbook::Flipbook;
 pub use glam;
 pub use glyph::Glyph;
