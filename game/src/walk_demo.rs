@@ -6,6 +6,7 @@ use engine::glam::{Vec2, Vec3};
 use engine::{Game, Input, KeyCode, Scene};
 
 use crate::dressing::Clothes;
+use crate::egg::Egg;
 use crate::material::{Fur, Grass};
 use crate::model::{Model, Vertex};
 use crate::occlusion::{DepthMap, ViewAxes};
@@ -34,6 +35,8 @@ const COMBING: Vec3 = Vec3::new(0.0, 1.0, -0.6);
 const GRASS_COLOUR: Vec3 = Vec3::new(0.12, 0.42, 0.1);
 const WIND: Vec2 = Vec2::new(1.0, 0.4);
 const RUN_KEYS: [KeyCode; 2] = [KeyCode::ShiftLeft, KeyCode::ShiftRight];
+// Outside the path, on the camera's left.
+const EGG_AT: Vec2 = Vec2::new(-16.0, 5.0);
 // Snapshots step the cloth at the game's own update rate.
 const SNAPSHOT_STEP: f32 = 1.0 / 60.0;
 
@@ -54,6 +57,7 @@ pub struct WalkDemo {
     time: f32,
     clothes: Option<Clothes>,
     pond: Option<Pond>,
+    egg: Option<Egg>,
 }
 
 impl WalkDemo {
@@ -78,6 +82,7 @@ impl WalkDemo {
             time: 0.0,
             clothes: None,
             pond: None,
+            egg: None,
         }
     }
 
@@ -92,6 +97,14 @@ impl WalkDemo {
     pub fn with_pond(mut self) -> Self {
         self.pond = Some(Pond::new(Vec2::new(0.0, -PATH_RADIUS)));
         self
+    }
+
+    /// Every feature at once: the cape and flag, the pond and a scaled egg
+    /// beside the path.
+    pub fn showcase() -> Self {
+        let mut demo = Self::new().dressed().with_pond();
+        demo.egg = Some(Egg::new(EGG_AT));
+        demo
     }
 
     /// Moves the fox `seconds` along in update-sized steps, for snapshots.
@@ -155,6 +168,9 @@ impl Game for WalkDemo {
         if let Some(pond) = &self.pond {
             triangles.extend(pond.triangles());
         }
+        if let Some(egg) = &self.egg {
+            triangles.extend(egg.triangles());
+        }
         let axes = ViewAxes::of(&scene.camera);
         let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
         let view = View {
@@ -176,6 +192,9 @@ impl Game for WalkDemo {
         }
         if let Some(pond) = &self.pond {
             glyphs.extend(pond.glyphs(&view));
+        }
+        if let Some(egg) = &self.egg {
+            glyphs.extend(egg.glyphs(&view));
         }
         push_back_to_front(scene, glyphs);
     }

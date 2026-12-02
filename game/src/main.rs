@@ -1,6 +1,7 @@
 mod cloth;
 mod demo;
 mod dressing;
+mod egg;
 mod fox_demo;
 mod material;
 mod materials_demo;
@@ -86,6 +87,9 @@ fn main() {
 
 fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
     let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--showcase") {
+        return Box::new(WalkDemo::showcase().after(WALK_SNAPSHOT_TIME));
+    }
     if given("--water") {
         return Box::new(WalkDemo::new().with_pond().after(WALK_SNAPSHOT_TIME));
     }

@@ -48,6 +48,7 @@ cargo run -p game -- --materials  # fur, scales and grass in the wind
 cargo run -p game -- --walk     # the Fox walking through grass; Shift runs
 cargo run -p game -- --cloth    # the same, with a cape and a flag in the wind
 cargo run -p game -- --water    # the same, wading through a pond in the rain
+cargo run -p game -- --showcase # all of it: cape, flag, pond, scaled egg, grass
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
