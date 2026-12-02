@@ -47,6 +47,7 @@ cargo run -p game -- --fox      # the Fox sample model, the same way
 cargo run -p game -- --materials  # fur, scales and grass in the wind
 cargo run -p game -- --walk     # the Fox walking through grass; Shift runs
 cargo run -p game -- --cloth    # the same, with a cape and a flag in the wind
+cargo run -p game -- --water    # the same, wading through a pond in the rain
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
@@ -375,7 +376,11 @@ that test harness, which also runs accessibility checks each frame:
     move, pushed by wind and kept off surfaces. Its triangles stay the same
     from frame to frame, so its surface points ride on it as they do on a
     skinned model. The Fox wears a cape and circles a flag (`--cloth`). Done.
-16. Water: a surface moved by waves, with the same surface points.
+16. Water: a round pond whose surface moves by the wave equation over a grid
+    of heights, still at the shore. Legs below the surface push it down and
+    raindrops land on it. `Ripples` draws flat water as `-`, sloping water as
+    `~` and `≈`, crests as foam and the sun's reflection as a glint. The
+    water's triangles hide the legs and grass under it (`--water`). Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame

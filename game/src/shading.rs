@@ -130,7 +130,7 @@ fn sample(point: &SurfacePoint, placement: Placement, view: &View) -> Sample {
     }
 }
 
-fn sun() -> Vec3 {
+pub fn sun() -> Vec3 {
     Vec3::new(-0.75, 0.35, 0.55).normalize()
 }
 

@@ -6,6 +6,7 @@ mod material;
 mod materials_demo;
 mod model;
 mod occlusion;
+mod pond;
 mod scatter;
 mod shading;
 mod shapes;
@@ -13,6 +14,7 @@ mod skin;
 mod sphere_demo;
 mod stress;
 mod walk_demo;
+mod water;
 
 use std::path::Path;
 
@@ -84,6 +86,9 @@ fn main() {
 
 fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
     let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--water") {
+        return Box::new(WalkDemo::new().with_pond().after(WALK_SNAPSHOT_TIME));
+    }
     if given("--cloth") {
         return Box::new(WalkDemo::new().dressed().after(WALK_SNAPSHOT_TIME));
     }
