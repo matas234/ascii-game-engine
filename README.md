@@ -390,6 +390,30 @@ that test harness, which also runs accessibility checks each frame:
     cells they cover. Grass is turf on the grid, with free blades only where
     the fox pushes them aside or a gust passes. The showcase adds a stone hut
     with a tiled roof and a dirt path. Done.
+18. 3D in the engine: the surface, material, grid, model, cloth and water
+    code moves from `game` into `engine::world`. Demo content (the pond, the
+    cape and flag, the demos) stays in `game`.
+19. Materials made once: a material gets everything that changes each frame
+    from its sample (the object's turn, the character width, the actors the
+    game lists), so a material is a plain value built once.
+20. Only what is on screen: each frame builds the depth map over the visible
+    rectangle and skips grid glyphs and objects outside it, so a frame costs
+    the same in a small level and a large one.
+21. Levels from Blender: a level is a glTF file. Every object keeps its
+    place, turn and scale; 1 Blender metre is 8 characters. Each face's
+    material name picks how it is drawn. Empties with custom properties are
+    markers the game reads, such as where the player starts.
+22. Material kinds: a game registers kinds by name, such as `scales` or
+    `beach`, each a Rust type read from the material's custom properties in
+    Blender. A surface can have a grid paint, free glyphs on scattered
+    points, and a behaviour, in any mix. Unknown names and misspelt
+    properties are load errors that name the object and material.
+23. Behaviours: water fills any patch of faces named for it, with its shore
+    at the patch's edge.
+24. Walking: the height of the ground under a point, from the level's
+    surfaces, so the player walks over hills and up ramps.
+25. The walk demo as a level built in Blender, with the timings of a level
+    of its size written down here.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -432,10 +456,11 @@ These wait until a game needs them.
 - **Point density by distance**: with a perspective camera, points fade in by
   priority as the camera gets closer, so glyphs do not slide across surfaces.
   The fixed orthographic camera does not need it.
-- **Rules** are Rust: a trait with built-in presets such as wave and sway, plus
-  custom rules registered by a game. They run on the CPU first, and static
-  fields are computed once. A preset can move to the GPU inside the engine
-  without changing assets.
+- **Behaviours on the GPU**: behaviours and materials run on the CPU. One can
+  move to the GPU inside the engine without changing levels.
+- **Chunked grids**: the grid is converted whole when a level loads. A large
+  level would convert it in chunks with overlapping margins, or save it next
+  to the level file.
 - **Named animations** for 2D assets: several, such as idle and walk, in
   format version 2, with onion skinning and in-betweens.
 - **2D scenes**: a scene file that places 2D asset instances.
