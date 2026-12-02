@@ -24,6 +24,8 @@ struct Globals {
     atlas_columns: u32,
     distance_range: f32,
     character_box: [f32; 4],
+    screen_right: [f32; 4],
+    screen_up: [f32; 4],
 }
 
 #[repr(C)]
@@ -143,6 +145,7 @@ fn to_instance(atlas: &FontAtlas, glyph: &Glyph) -> GlyphInstance {
 fn globals(atlas: &FontAtlas, scene: &Scene, [width, height]: [u32; 2]) -> Globals {
     let [cell_width, cell_height] = atlas.cell_texels.map(|texels| texels as f32);
     let range = DISTANCE_RANGE as f32;
+    let (right, up) = scene.camera.screen_axes();
     Globals {
         view_projection: scene
             .camera
@@ -157,6 +160,8 @@ fn globals(atlas: &FontAtlas, scene: &Scene, [width, height]: [u32; 2]) -> Globa
         atlas_columns: ATLAS_COLUMNS,
         distance_range: range,
         character_box: atlas.character_box(),
+        screen_right: right.extend(0.0).to_array(),
+        screen_up: up.extend(0.0).to_array(),
     }
 }
 
