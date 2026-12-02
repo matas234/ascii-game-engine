@@ -63,6 +63,9 @@ fn options_for(
     if let Some(matching) = arguments.matching {
         options.matching = matching;
     }
+    if let Some(detail) = arguments.detail {
+        options.detail = detail;
+    }
     options
 }
 
