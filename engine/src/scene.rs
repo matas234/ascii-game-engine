@@ -1,0 +1,55 @@
+use glam::{Vec3, Vec4};
+
+use crate::camera::Camera;
+use crate::glyph::Glyph;
+
+/// What to draw this frame. The engine clears the glyphs before each draw.
+pub struct Scene {
+    pub camera: Camera,
+    glyphs: Vec<Glyph>,
+    character_width: f32,
+}
+
+impl Scene {
+    pub(crate) fn new(character_width: f32) -> Self {
+        Self {
+            camera: Camera::default(),
+            glyphs: Vec::new(),
+            character_width,
+        }
+    }
+
+    pub fn push(&mut self, glyph: Glyph) {
+        self.glyphs.push(glyph);
+    }
+
+    /// Lays text out left to right. `start` is the centre of the first character.
+    pub fn push_text(&mut self, text: &str, start: Vec3, scale: f32, colour: Vec4) {
+        let step = Vec3::X * self.character_width * scale;
+        for (column, character) in text.chars().enumerate() {
+            let position = start + step * column as f32;
+            let mut glyph = Glyph::new(character, position, colour);
+            glyph.scale = scale;
+            self.push_visible(glyph);
+        }
+    }
+
+    /// Width of one character at scale 1, in world units.
+    pub fn character_width(&self) -> f32 {
+        self.character_width
+    }
+
+    pub(crate) fn glyphs(&self) -> &[Glyph] {
+        &self.glyphs
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.glyphs.clear();
+    }
+
+    fn push_visible(&mut self, glyph: Glyph) {
+        if !glyph.character.is_whitespace() {
+            self.glyphs.push(glyph);
+        }
+    }
+}
