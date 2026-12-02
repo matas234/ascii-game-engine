@@ -11,7 +11,7 @@ use crate::glyph::Glyph;
 
 // A detail glyph must cut the squared error by this much per pixel of its box,
 // or it is not worth adding.
-const MIN_GAIN_PER_PIXEL: f32 = 0.0005;
+pub(super) const MIN_GAIN_PER_PIXEL: f32 = 0.0005;
 // Offsets in pixels tried around each spot, across and down.
 const NUDGES: [i32; 3] = [-2, 0, 2];
 // Error is measured on square blocks about a sixth of a cell tall: roughly a
@@ -19,39 +19,50 @@ const NUDGES: [i32; 3] = [-2, 0, 2];
 // count as error, so glyphs are not stacked to fill them.
 const BLOCKS_PER_CELL_HEIGHT: u32 = 6;
 
-/// Adds up to `budget` glyphs off the grid, each where the drawn result differs
-/// most from the image. They are listed in the order they were placed, so each
-/// draws over the ones it was fitted on top of.
-pub(super) fn add_detail(
+/// A canvas with the base layer drawn on it.
+pub(super) fn base_canvas(
     image: &RgbaImage,
     grid: &CellGrid,
     stamps: &Stamps,
     base: &[BaseGlyph],
-    budget: u32,
-) -> Vec<Glyph> {
+) -> Canvas {
     let mut canvas = Canvas::new(image, grid.brighten, stamps.densest, stamps.block());
     for glyph in base {
         let [left, top] = grid.cell_top_left(glyph.column, glyph.row);
         let rect = Rect::new(left, top, stamps.size);
         canvas.stamp(stamps.ink(glyph.glyph.character), rect, glyph.glyph.colour);
     }
-    let mut search = Search::new(&canvas, stamps.size);
+    canvas
+}
+
+/// Adds up to `budget` glyphs off the grid, each where the drawn result differs
+/// most from the image. They are listed in the order they were placed, so each
+/// draws over the ones it was fitted on top of.
+pub(super) fn add_detail(
+    canvas: &mut Canvas,
+    grid: &CellGrid,
+    stamps: &Stamps,
+    budget: u32,
+) -> Vec<Glyph> {
+    if budget == 0 {
+        return Vec::new();
+    }
+    let mut search = Search::new(canvas, stamps.size);
     let mut detail = Vec::new();
     while detail.len() < budget as usize {
-        let Some(placement) = search.next_placement(&canvas, stamps) else {
+        let Some(placement) = search.next_placement(canvas, stamps) else {
             break;
         };
-        let ink = stamps.ink(placement.character);
-        canvas.stamp(ink, placement.rect, placement.colour.extend(1.0));
-        search.refresh(&canvas, placement.rect);
-        detail.push(placement.glyph(grid));
+        placement.draw(canvas, stamps);
+        search.refresh(canvas, placement.rect);
+        detail.push(placement.glyph(grid, DETAIL_LAYER));
     }
     detail
 }
 
 /// Each candidate character's ink, sampled at the size of a cell in pixels.
 pub(super) struct Stamps {
-    size: [u32; 2],
+    pub(super) size: [u32; 2],
     densest: f32,
     inks: Vec<(char, Vec<f32>)>,
 }
@@ -82,7 +93,7 @@ impl Stamps {
             .max(1.0) as u32
     }
 
-    fn ink(&self, character: char) -> &[f32] {
+    pub(super) fn ink(&self, character: char) -> &[f32] {
         let (_, ink) = self
             .inks
             .iter()
@@ -92,7 +103,7 @@ impl Stamps {
     }
 
     /// Characters with ink. Space cannot add detail.
-    fn inked(&self) -> impl Iterator<Item = &(char, Vec<f32>)> {
+    pub(super) fn inked(&self) -> impl Iterator<Item = &(char, Vec<f32>)> {
         self.inks
             .iter()
             .filter(|(_, ink)| ink.iter().any(|&value| value > 0.0))
@@ -100,7 +111,7 @@ impl Stamps {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Rect {
+pub(super) struct Rect {
     left: i32,
     top: i32,
     width: u32,
@@ -108,7 +119,7 @@ struct Rect {
 }
 
 impl Rect {
-    fn new(left: i32, top: i32, [width, height]: [u32; 2]) -> Self {
+    pub(super) fn new(left: i32, top: i32, [width, height]: [u32; 2]) -> Self {
         Self {
             left,
             top,
@@ -135,7 +146,7 @@ impl Rect {
 
 /// What the glyphs placed so far draw, in linear colour over black, and the
 /// image as the chosen style would draw it. Error compares block sums.
-struct Canvas {
+pub(super) struct Canvas {
     width: u32,
     height: u32,
     block: u32,
@@ -266,7 +277,7 @@ impl Canvas {
     /// The best colour for `ink` at `rect`, and how much it would cut the error.
     /// The colour is never darker than what the ink covers, so detail glyphs
     /// only add light: over a game scene a darkening glyph shows as black ink.
-    fn fit(&self, ink: &[f32], rect: Rect) -> (Vec3, f32) {
+    pub(super) fn fit(&self, ink: &[f32], rect: Rect) -> (Vec3, f32) {
         let covers = self.cover(ink, rect);
         let residual = |block: usize, cover: &BlockCover| {
             self.block_target[block] - self.block_drawn[block] + cover.covered
@@ -299,22 +310,28 @@ impl Canvas {
 
 /// A pixel's colour as the base layer would draw it: dimmed by its own
 /// brightness, as much as `brighten` leaves, and by its alpha.
-fn styled(pixel: Vec4, brighten: f32) -> Vec3 {
+pub(super) fn styled(pixel: Vec4, brighten: f32) -> Vec3 {
     let colour = pixel.truncate();
     let kept_darkness = colour.max_element().powf(1.0 - brighten.clamp(0.0, 1.0));
     colour * kept_darkness * pixel.w
 }
 
-struct Placement {
-    character: char,
-    rect: Rect,
-    colour: Vec3,
+/// A character, where its box goes on the canvas, and its colour.
+pub(super) struct Placement {
+    pub(super) character: char,
+    pub(super) rect: Rect,
+    pub(super) colour: Vec3,
 }
 
 impl Placement {
-    fn glyph(&self, grid: &CellGrid) -> Glyph {
+    pub(super) fn draw(&self, canvas: &mut Canvas, stamps: &Stamps) {
+        let ink = stamps.ink(self.character);
+        canvas.stamp(ink, self.rect, self.colour.extend(1.0));
+    }
+
+    pub(super) fn glyph(&self, grid: &CellGrid, layer: f32) -> Glyph {
         let [x, y] = self.rect.centre();
-        let position = grid.pixel_to_world(x, y, DETAIL_LAYER);
+        let position = grid.pixel_to_world(x, y, layer);
         Glyph::new(self.character, position, self.colour.extend(1.0))
     }
 }

@@ -12,9 +12,8 @@ later without a rewrite. Features get added when a game needs them.
 - `engine/`: the library. Window, renderer, text, input and timing.
 - `game/`: a game built on `engine`, using `rapier2d` for physics.
 - `converter/`: a command-line program that turns images into glyph art.
-- `editor/` (planned): a separate native program for making glyph art, built
-  with `egui`. It uses the engine's built-in features only, not a game's own
-  code.
+- `editor/`: a separate native program for editing glyph art, built with
+  `egui`. It uses the engine's built-in features only, not a game's own code.
 
 ## Requirements
 
@@ -127,6 +126,7 @@ cargo run --release -p converter -- in.png out.json --preview preview.png
 | `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
 | `--match METHOD` | `density` or `shape`, see below. Default: `density` |
 | `--detail N` | Add up to N glyphs off the grid, see below. Default: 0 |
+| `--edges N` | Add up to N line characters along edges, see below. Default: 0 |
 | `--preview PATH` | Also render the art to a PNG |
 
 The converter writes the base layer: one glyph per cell of a grid shaped like
@@ -180,7 +180,7 @@ matching, most of it building the font atlas, and 5 s with shape matching.
 ### Detail
 
 `--detail N` adds up to N glyphs at free positions, on z = 2, over the base
-layer. z = 1 is kept for edges. The converter draws the base layer on a
+layer and edges. The converter draws the base layer on a
 canvas at the image's resolution and compares it with the image, styled the
 way the base draws it. Then it repeats:
 
@@ -212,6 +212,72 @@ lines and sparks without smearing.
 
 Glow from bright base cells shines through detail glyphs, so very bright
 areas show bands.
+
+### Edges
+
+`--edges N` adds up to N line characters on z = 1, between the base layer and
+detail. The converter finds edges with a Sobel gradient on all colour
+channels, thinned to one pixel, and walks them strongest first. On each edge
+it tries the line characters closest to the edge's direction, with the
+stroke's centre on the edge, and keeps the one that cuts the difference from
+the image most, if it cuts it enough. Edge pixels near a placed stroke are
+skipped, so glyphs follow an edge one stroke length apart. Detail is placed
+after edges, on the same canvas.
+
+A line character is one whose ink is at least 3 times longer than wide and
+straight: `| / \ - _ ! [ ] : ;` and similar. Braces and parentheses are long
+but bent, so they are left out.
+
+On the same 1137 x 1891 image at 284 columns, release build, no preview:
+
+| `--edges` | Time |
+|---|---|
+| 0 | 1.8 s |
+| 3,000 | 2.1 s |
+| 10,000 | 2.1 s |
+
+At 10,000 the converter stopped at 8,007 edges because no other edge helped.
+
+## Editor
+
+```sh
+cargo run --release -p editor -- art.json   # the file is optional
+```
+
+The canvas is the engine's own render, glow included, so art looks as it
+will in a game. Right or middle drag pans and the scroll wheel zooms.
+
+- **Select (V)**: click a glyph to change its character, colour and glow, copy
+  them into the brush, or delete it (Delete). The selection follows the same
+  glyph id across frames.
+- **Brush (B)**: drag to apply it within its radius. Paint changes the
+  character and colour of glyphs under it, Draw fills grid cells on one layer
+  and adds glyphs where cells are empty, and Erase removes glyphs. New glyphs
+  line up with the frame's first glyph, so they fit converted art.
+- **Frames**: duplicate, delete and reorder frames and set their duration.
+  Space plays the animation, and the left and right arrows step through it.
+  A duplicated frame keeps its glyph ids.
+- Ctrl+Z and Ctrl+Y undo and redo, up to 50 steps. One stroke is one step.
+  Ctrl+S saves and Ctrl+O opens.
+
+Changing a glyph's colour also sets its glow colour. The editor checks the
+same rules as the loader when it saves.
+
+The engine renders into a texture through `TextureRenderer`, which the editor
+shows as an image. egui treats texture colours as already gamma-encoded, so
+it samples `encoded_view`, which reads the sRGB bytes without decoding them.
+Sampling the sRGB view showed every colour too dark.
+
+`cargo test -p editor` drives the real UI headlessly with `egui_kittest`. Set
+`EDITOR_SNAPSHOT` to a folder to save what those tests draw as PNGs.
+
+On the 1137 x 1891 portrait converted with 10,000 edges (53,809 glyphs), in
+that test harness, which also runs accessibility checks each frame:
+
+| Build | Open | Frame |
+|---|---|---|
+| Release | 2.3 s | 17 ms |
+| Debug | 5.9 s | 33 ms |
 
 ## Rendering
 
@@ -254,7 +320,9 @@ areas show bands.
    not rotated. Each character's stroke angle, centre and length are measured
    from the font: `/` and `\` lean about 65 to 70 degrees, `-` sits at
    mid-height and `_` on the baseline. `--edges N` is a budget, default 0.
-9. Editor.
+   Done.
+9. Editor: edit characters and colours one glyph at a time, paint, draw and
+   erase with a brush, and edit animation frames. Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame

@@ -66,6 +66,9 @@ fn options_for(
     if let Some(detail) = arguments.detail {
         options.detail = detail;
     }
+    if let Some(edges) = arguments.edges {
+        options.edges = edges;
+    }
     options
 }
 
