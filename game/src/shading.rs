@@ -4,7 +4,7 @@ use engine::glam::{Quat, Vec2, Vec3, Vec4};
 use engine::{Glyph, Scene};
 
 use crate::material::{Material, Sample};
-use crate::model::{Model, Vertex};
+use crate::model::Vertex;
 use crate::occlusion::{DepthMap, ViewAxes};
 use crate::scatter::SurfacePoint;
 
@@ -51,11 +51,13 @@ impl Placement {
     }
 }
 
-/// The model's triangles where the placement puts them.
-pub fn placed_triangles(model: &Model, placement: Placement) -> Vec<[Vec3; 3]> {
+/// Triangles where the placement puts them.
+pub fn placed_triangles(
+    triangles: &[[Vertex; 3]],
+    placement: Placement,
+) -> Vec<[Vec3; 3]> {
     let place = |vertex: Vertex| placement.apply(vertex.position);
-    model
-        .triangles
+    triangles
         .iter()
         .map(|triangle| triangle.map(place))
         .collect()
@@ -139,6 +141,7 @@ mod tests {
 
     use super::*;
     use crate::material::Shaded;
+    use crate::scatter::Anchor;
 
     fn point(normal: Vec3) -> SurfacePoint {
         SurfacePoint {
@@ -146,6 +149,7 @@ mod tests {
             normal,
             uv: Vec2::ZERO,
             colour: Vec3::ONE,
+            anchor: Anchor::default(),
         }
     }
 

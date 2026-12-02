@@ -45,6 +45,7 @@ Other modes:
 cargo run -p game -- --sphere   # a turning sphere made of surface glyphs
 cargo run -p game -- --fox      # the Fox sample model, the same way
 cargo run -p game -- --materials  # fur, scales and grass in the wind
+cargo run -p game -- --walk     # the Fox walking through grass; Shift runs
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
@@ -366,8 +367,9 @@ that test harness, which also runs accessibility checks each frame:
     density by light, `Fur` draws strokes along a combing direction, `Scales`
     draws overlapping rims in offset rows of uv, and `Grass` leans blades in
     waves of wind (`--materials`). Done.
-14. Animated models: glTF skinning, so the Fox walks and runs with its points
-    fixed to the moving surface.
+14. Animated models: glTF skins and animations. Each surface point remembers
+    its triangle and its weights there, so it follows the triangle as the
+    skeleton poses the mesh (`--walk`, hold Shift to run). Done.
 15. Simulation: cloth and water as moving meshes that use the same surface
     points.
 
@@ -445,6 +447,9 @@ updates is still seen. Losing window focus releases every held key.
   holds the point's world position and normal, its uv, its colour, its light,
   the time and the camera's axes, so a material can draw strokes that follow
   the surface as seen on screen.
+- Skinning runs on the CPU each frame: every corner of the mesh is moved by
+  its joints, then each point is placed by its triangle's corners. Cubic
+  spline animations are drawn as straight lines between their keys.
 - Model points are scattered once, no two closer than a set spacing, so they
   spread evenly without clumps.
 - Dense effects are not capped in the engine. Measure first, then cap.

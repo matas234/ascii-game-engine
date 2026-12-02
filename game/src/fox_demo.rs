@@ -60,7 +60,7 @@ impl Game for FoxDemo {
     fn draw(&self, scene: &mut Scene) {
         aim_camera(scene, PIXELS_PER_UNIT, Vec3::new(0.0, 0.0, SIZE / 5.0));
         let placement = Placement::turned(self.spin, Vec3::ZERO);
-        let triangles = placed_triangles(&self.model, placement);
+        let triangles = placed_triangles(&self.model.triangles, placement);
         let axes = ViewAxes::of(&scene.camera);
         let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
         let view = View {

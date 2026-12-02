@@ -7,8 +7,10 @@ mod occlusion;
 mod scatter;
 mod shading;
 mod shapes;
+mod skin;
 mod sphere_demo;
 mod stress;
+mod walk_demo;
 
 use std::path::Path;
 
@@ -19,11 +21,15 @@ use crate::fox_demo::FoxDemo;
 use crate::materials_demo::MaterialsDemo;
 use crate::sphere_demo::SphereDemo;
 use crate::stress::Stress;
+use crate::walk_demo::WalkDemo;
 
 const SNAPSHOT_SIZE: [u32; 2] = [1280, 720];
 const BENCHMARK_FRAMES: u32 = 200;
 // Radians: a three-quarter view, so the legs and tail overlap the body.
 const FOX_START_TURN: f32 = 1.1;
+// Seconds: by then the walking fox is mid-stride, on the side of its path
+// nearest the camera.
+const WALK_SNAPSHOT_TIME: f32 = 6.6;
 
 fn option_value<'a>(arguments: &'a [String], name: &str) -> Option<&'a str> {
     let position = arguments.iter().position(|argument| argument == name)?;
@@ -76,6 +82,9 @@ fn main() {
 
 fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
     let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--walk") {
+        return Box::new(WalkDemo::new().after(WALK_SNAPSHOT_TIME));
+    }
     if given("--materials") {
         return Box::new(MaterialsDemo::new());
     }

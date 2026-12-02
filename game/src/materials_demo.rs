@@ -98,7 +98,9 @@ impl Game for MaterialsDemo {
         let triangles: Vec<[Vec3; 3]> = self
             .objects()
             .iter()
-            .flat_map(|object| placed_triangles(&object.model, object.placement))
+            .flat_map(|object| {
+                placed_triangles(&object.model.triangles, object.placement)
+            })
             .collect();
         let axes = ViewAxes::of(&scene.camera);
         let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);

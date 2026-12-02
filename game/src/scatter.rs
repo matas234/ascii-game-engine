@@ -16,6 +16,47 @@ pub struct SurfacePoint {
     /// Texture coordinates, which patterns on the surface follow.
     pub uv: Vec2,
     pub colour: Vec3,
+    pub anchor: Anchor,
+}
+
+/// The triangle a point lies on and its weights for the corners, so the point
+/// can follow the triangle when the model is posed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Anchor {
+    pub triangle: usize,
+    pub weights: [f32; 3],
+}
+
+/// The points where `triangles`, a posed copy of the model's triangles in the
+/// same order, put them.
+pub fn posed_points(
+    points: &[SurfacePoint],
+    triangles: &[[Vertex; 3]],
+) -> Vec<SurfacePoint> {
+    points
+        .iter()
+        .map(|point| {
+            let Anchor { triangle, weights } = point.anchor;
+            SurfacePoint {
+                position: blend(&triangles[triangle], weights, |vertex| {
+                    vertex.position
+                }),
+                normal: blend(&triangles[triangle], weights, |vertex| vertex.normal)
+                    .normalize_or(Vec3::Z),
+                ..*point
+            }
+        })
+        .collect()
+}
+
+fn blend(
+    triangle: &[Vertex; 3],
+    weights: [f32; 3],
+    value: fn(&Vertex) -> Vec3,
+) -> Vec3 {
+    (0..3)
+        .map(|corner| value(&triangle[corner]) * weights[corner])
+        .sum()
 }
 
 /// Points spread evenly over the model's surface, no two closer than
@@ -58,32 +99,33 @@ fn has_neighbour(
 fn candidates(model: &Model, spacing: f32, random: &mut Random) -> Vec<SurfacePoint> {
     let per_area = CANDIDATES_PER_POINT / (spacing * spacing);
     let mut candidates = Vec::new();
-    for triangle in &model.triangles {
+    for (index, triangle) in model.triangles.iter().enumerate() {
         let [a, b, c] = triangle.map(|vertex| vertex.position);
         let area = (b - a).cross(c - a).length() / 2.0;
         let count = (area * per_area + random.next()) as usize;
         for _ in 0..count {
             let weights = random.barycentric();
-            candidates.push(point_on(model, triangle, weights));
+            let anchor = Anchor {
+                triangle: index,
+                weights,
+            };
+            candidates.push(point_on(model, triangle, anchor));
         }
     }
     candidates
 }
 
-fn point_on(model: &Model, triangle: &[Vertex; 3], weights: [f32; 3]) -> SurfacePoint {
-    let blend = |value: fn(&Vertex) -> Vec3| {
-        (0..3)
-            .map(|corner| value(&triangle[corner]) * weights[corner])
-            .sum::<Vec3>()
-    };
+fn point_on(model: &Model, triangle: &[Vertex; 3], anchor: Anchor) -> SurfacePoint {
+    let weights = anchor.weights;
     let uv = (0..3)
         .map(|corner| triangle[corner].uv * weights[corner])
         .sum();
     SurfacePoint {
-        position: blend(|vertex| vertex.position),
-        normal: blend(|vertex| vertex.normal).normalize_or(Vec3::Z),
+        position: blend(triangle, weights, |vertex| vertex.position),
+        normal: blend(triangle, weights, |vertex| vertex.normal).normalize_or(Vec3::Z),
         uv,
         colour: model.colour_at(uv),
+        anchor,
     }
 }
 
@@ -135,6 +177,16 @@ mod tests {
                 .map(|(_, other)| other.position.distance(point.position))
                 .fold(f32::MAX, f32::min);
             assert!(closest >= 0.5, "{closest}");
+        }
+    }
+
+    #[test]
+    fn unposed_points_stay_where_they_were_scattered() {
+        let fox = Model::load(Path::new(FOX), 24.0).unwrap();
+        let points = scatter(&fox, 0.5);
+        let posed = posed_points(&points, &fox.triangles);
+        for (point, again) in points.iter().zip(&posed) {
+            assert!(point.position.distance(again.position) < 1e-4);
         }
     }
 
