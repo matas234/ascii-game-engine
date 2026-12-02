@@ -2,10 +2,11 @@
 const MAX_STEPS: usize = 50;
 
 /// What an edit belongs to. Changes with the same key in a row undo together,
-/// so a whole brush stroke or a colour drag is one step.
+/// so a whole brush stroke, drag or colour change is one step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EditKey {
-    Stroke(u32),
+    /// A brush stroke, a drag that moves glyphs, or a run of typing.
+    Gesture(u32),
     Glyph {
         frame: usize,
         index: usize,
@@ -67,9 +68,9 @@ mod tests {
     #[test]
     fn edits_with_the_same_key_undo_together() {
         let mut history = History::new();
-        history.record(EditKey::Stroke(1), &0);
-        history.record(EditKey::Stroke(1), &1);
-        history.record(EditKey::Stroke(2), &2);
+        history.record(EditKey::Gesture(1), &0);
+        history.record(EditKey::Gesture(1), &1);
+        history.record(EditKey::Gesture(2), &2);
         assert_eq!(history.undo(3), Some(2));
         assert_eq!(history.undo(2), Some(0));
         assert_eq!(history.undo(0), None);

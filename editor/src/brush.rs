@@ -58,7 +58,7 @@ impl CellGrid {
         }
     }
 
-    fn nearest_cell(&self, point: Vec2) -> Vec2 {
+    pub fn nearest_cell(&self, point: Vec2) -> Vec2 {
         let steps = ((point - self.origin) / self.cell_size).round();
         self.origin + steps * self.cell_size
     }
@@ -122,7 +122,8 @@ impl Brush {
         }
     }
 
-    fn fill_cell(
+    /// Paints the glyph in `cell` on the brush's layer, or adds one there.
+    pub fn fill_cell(
         &self,
         frame: &mut ArtFrame,
         grid: CellGrid,
@@ -168,9 +169,17 @@ pub fn set_colour(glyph: &mut Glyph, colour: Vec4) {
     glyph.glow_colour = colour.truncate();
 }
 
+/// Removes the glyphs in `cell` on `layer`.
+pub fn clear_cell(frame: &mut ArtFrame, grid: CellGrid, cell: Vec2, layer: f32) {
+    frame.glyphs.retain(|art_glyph| {
+        let position = art_glyph.glyph.position;
+        position.z != layer || !grid.contains(cell, position.truncate())
+    });
+}
+
 /// Glyphs must not go down in z within a frame, so the new one goes after the
 /// last glyph on its layer.
-fn insert_in_layer_order(frame: &mut ArtFrame, art_glyph: ArtGlyph) {
+pub fn insert_in_layer_order(frame: &mut ArtFrame, art_glyph: ArtGlyph) {
     let z = art_glyph.glyph.position.z;
     let index = frame
         .glyphs
@@ -180,31 +189,15 @@ fn insert_in_layer_order(frame: &mut ArtFrame, art_glyph: ArtGlyph) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use engine::glam::Vec3;
 
     use super::*;
+    use crate::test_frames::frame;
 
     const GRID: CellGrid = CellGrid {
         origin: Vec2::ZERO,
         cell_size: Vec2::new(0.5, 1.0),
     };
-
-    fn frame(glyphs: &[(char, Vec3)]) -> ArtFrame {
-        let glyphs = glyphs
-            .iter()
-            .zip(1..)
-            .map(|(&(character, position), id)| ArtGlyph {
-                id,
-                glyph: Glyph::new(character, position, Vec4::ONE),
-            })
-            .collect();
-        ArtFrame {
-            duration: Duration::from_millis(100),
-            glyphs,
-        }
-    }
 
     fn brush(mode: BrushMode, radius: f32) -> Brush {
         Brush {
@@ -274,6 +267,13 @@ mod tests {
         );
         assert_eq!(frame.glyphs.len(), 1);
         assert_eq!(frame.glyphs[0].glyph.position, Vec3::new(0.5, 0.0, 0.0));
+    }
+
+    #[test]
+    fn clearing_a_cell_removes_only_its_layer() {
+        let mut frame = frame(&[('a', Vec3::ZERO), ('b', Vec3::new(0.1, 0.0, 1.0))]);
+        clear_cell(&mut frame, GRID, Vec2::ZERO, 0.0);
+        assert_eq!(characters(&frame), "b");
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use engine::glam::{Vec2, Vec3};
-use engine::{Flipbook, Game, GlyphArt, Input, Scene};
+use engine::{Flipbook, Game, GlyphArt, Input, Scene, centre_bounds};
 
 const PIXELS_PER_UNIT: f32 = 16.0;
 const MAX_SIZE_PIXELS: f32 = 4096.0;
@@ -53,16 +53,8 @@ impl Game for Preview {
 
 /// The corners of the box around every glyph centre, padded by half a cell.
 fn glyph_bounds(art: &GlyphArt) -> (Vec2, Vec2) {
-    let centres = art.frames()[0]
-        .glyphs
-        .iter()
-        .map(|art_glyph| art_glyph.glyph.position.truncate());
-    let (minimum, maximum) = centres.fold(
-        (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
-        |(minimum, maximum), centre| (minimum.min(centre), maximum.max(centre)),
-    );
-    if minimum.x > maximum.x {
+    let Some((minimum, maximum)) = centre_bounds(&art.frames()[0].glyphs) else {
         return (Vec2::ZERO, Vec2::ZERO);
-    }
+    };
     (minimum - Vec2::splat(0.5), maximum + Vec2::splat(0.5))
 }

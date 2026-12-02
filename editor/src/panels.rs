@@ -14,7 +14,6 @@ const MAX_FRAME_MS: u64 = 10_000;
 #[derive(Default)]
 pub struct InspectorAction {
     pub changed: bool,
-    pub delete: bool,
     pub copy_to_brush: bool,
 }
 
@@ -78,12 +77,26 @@ pub fn brush_settings(ui: &mut egui::Ui, brush: &mut Brush) {
         colour_button(ui, &mut brush.colour);
     });
     if brush.mode == BrushMode::Draw {
-        ui.horizontal(|ui| {
-            let label = ui.label("Layer (z)").id;
-            let layer = egui::DragValue::new(&mut brush.layer).speed(0.1);
-            ui.add(layer).labelled_by(label);
-        });
+        layer_field(ui, &mut brush.layer);
     }
+}
+
+/// The Text tool types in the brush's colour onto the brush's layer.
+pub fn text_settings(ui: &mut egui::Ui, brush: &mut Brush) {
+    ui.label("Click a cell, then type. Enter starts a new line and Esc stops.");
+    ui.horizontal(|ui| {
+        ui.label("Colour");
+        colour_button(ui, &mut brush.colour);
+    });
+    layer_field(ui, &mut brush.layer);
+}
+
+fn layer_field(ui: &mut egui::Ui, layer: &mut f32) {
+    ui.horizontal(|ui| {
+        let label = ui.label("Layer (z)").id;
+        let field = egui::DragValue::new(layer).speed(0.1);
+        ui.add(field).labelled_by(label);
+    });
 }
 
 fn mode_hint(mode: BrushMode) -> &'static str {
@@ -115,10 +128,7 @@ pub fn glyph_inspector(
     });
     let glow = egui::Slider::new(&mut glyph.glow, 0.0..=MAX_GLOW).text("glow");
     action.changed |= ui.add(glow).changed();
-    ui.horizontal(|ui| {
-        action.copy_to_brush = ui.button("Use in brush").clicked();
-        action.delete = ui.button("Delete").clicked();
-    });
+    action.copy_to_brush = ui.button("Use in brush").clicked();
     action
 }
 

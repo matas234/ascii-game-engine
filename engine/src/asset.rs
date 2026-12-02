@@ -65,8 +65,7 @@ impl GlyphArt {
         let frames = file
             .frames
             .into_iter()
-            .enumerate()
-            .map(|(index, frame)| frame.into_frame(index, pivot))
+            .map(|frame| frame.into_frame(pivot))
             .collect::<Result<_, _>>()?;
         Self::from_frames(frames)
     }
@@ -109,6 +108,19 @@ impl GlyphArt {
             frames.join(",\n")
         )
     }
+}
+
+/// The box around the centres of `glyphs`, or `None` if there are none.
+pub fn centre_bounds<'a>(
+    glyphs: impl IntoIterator<Item = &'a ArtGlyph>,
+) -> Option<(Vec2, Vec2)> {
+    let centres = glyphs
+        .into_iter()
+        .map(|art_glyph| art_glyph.glyph.position.truncate());
+    centres.fold(None, |found, centre| match found {
+        None => Some((centre, centre)),
+        Some((minimum, maximum)) => Some((minimum.min(centre), maximum.max(centre))),
+    })
 }
 
 fn check_layer_order(index: usize, frame: &ArtFrame) -> Result<(), AssetError> {
@@ -201,10 +213,8 @@ fn is_zero(value: &f32) -> bool {
 }
 
 impl FrameFile {
-    fn into_frame(self, index: usize, pivot: Vec2) -> Result<ArtFrame, AssetError> {
-        if self.duration_ms == 0 {
-            return Err(AssetError::ZeroDuration { frame: index });
-        }
+    /// `GlyphArt::from_frames` checks the duration afterwards.
+    fn into_frame(self, pivot: Vec2) -> Result<ArtFrame, AssetError> {
         let glyphs = self
             .glyphs
             .into_iter()

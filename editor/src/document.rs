@@ -2,10 +2,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use engine::glam::Vec2;
-use engine::{ArtFrame, AssetError, Glyph, GlyphArt};
+use engine::{ArtFrame, ArtGlyph, AssetError, Glyph, GlyphArt};
 
-use crate::brush::{Brush, CellGrid};
+use crate::brush::{Brush, CellGrid, clear_cell, insert_in_layer_order};
 use crate::history::{EditKey, History};
+use crate::transform::{self, Selection};
 
 const NEW_FRAME_DURATION: Duration = Duration::from_millis(100);
 
@@ -65,16 +66,30 @@ impl Document {
 
     pub fn apply_brush(
         &mut self,
-        stroke: u32,
+        gesture: u32,
         frame: usize,
         brush: &Brush,
         centre: Vec2,
         character_width: f32,
     ) {
-        self.record(EditKey::Stroke(stroke));
+        self.edit_on_grid(gesture, frame, character_width, |frame, grid, next_id| {
+            brush.apply(frame, centre, grid, next_id);
+        });
+    }
+
+    /// Records a step of `gesture`, then edits one frame on its character
+    /// grid. New glyphs take ids from the counter it is given.
+    fn edit_on_grid(
+        &mut self,
+        gesture: u32,
+        frame: usize,
+        character_width: f32,
+        edit: impl FnOnce(&mut ArtFrame, CellGrid, &mut u32),
+    ) {
+        self.record(EditKey::Gesture(gesture));
         let frame = &mut self.frames[frame];
         let grid = CellGrid::for_frame(frame, character_width);
-        brush.apply(frame, centre, grid, &mut self.next_id);
+        edit(frame, grid, &mut self.next_id);
     }
 
     pub fn set_glyph(&mut self, frame: usize, index: usize, glyph: Glyph) {
@@ -82,9 +97,84 @@ impl Document {
         self.frames[frame].glyphs[index].glyph = glyph;
     }
 
-    pub fn remove_glyph(&mut self, frame: usize, index: usize) {
+    pub fn remove_glyphs(&mut self, frame: usize, ids: &Selection) {
         self.record(EditKey::Single);
-        self.frames[frame].glyphs.remove(index);
+        let glyphs = &mut self.frames[frame].glyphs;
+        glyphs.retain(|art_glyph| !ids.contains(&art_glyph.id));
+    }
+
+    pub fn move_glyphs(
+        &mut self,
+        gesture: u32,
+        frame: usize,
+        ids: &Selection,
+        delta: Vec2,
+    ) {
+        self.record(EditKey::Gesture(gesture));
+        transform::move_glyphs(&mut self.frames[frame], ids, delta);
+    }
+
+    /// Adds glyphs with new ids, each after the others on its layer, and
+    /// returns the new ids.
+    pub fn insert_glyphs(&mut self, frame: usize, glyphs: &[Glyph]) -> Selection {
+        self.record(EditKey::Single);
+        let mut ids = Selection::new();
+        for &glyph in glyphs {
+            let id = self.next_id;
+            self.next_id += 1;
+            insert_in_layer_order(&mut self.frames[frame], ArtGlyph { id, glyph });
+            ids.insert(id);
+        }
+        ids
+    }
+
+    pub fn flip_glyphs(&mut self, frame: usize, ids: &Selection, axis_x: f32) {
+        self.record(EditKey::Single);
+        transform::flip_glyphs(&mut self.frames[frame], ids, axis_x);
+    }
+
+    /// Flips every frame around the pivot, so a character faces the other way.
+    pub fn flip_asset(&mut self) {
+        self.record(EditKey::Single);
+        for frame in &mut self.frames {
+            transform::flip_all(frame, 0.0);
+        }
+    }
+
+    /// Makes `point` the pivot. Positions are stored relative to the pivot, so
+    /// every glyph in every frame moves by the opposite amount.
+    pub fn move_pivot(&mut self, point: Vec2) {
+        self.record(EditKey::Single);
+        for frame in &mut self.frames {
+            transform::shift_all(frame, -point);
+        }
+    }
+
+    /// Types `brush.character` into `cell` on the brush's layer.
+    pub fn type_character(
+        &mut self,
+        gesture: u32,
+        frame: usize,
+        brush: &Brush,
+        cell: Vec2,
+        character_width: f32,
+    ) {
+        self.edit_on_grid(gesture, frame, character_width, |frame, grid, next_id| {
+            brush.fill_cell(frame, grid, cell, next_id);
+        });
+    }
+
+    pub fn clear_cell(
+        &mut self,
+        gesture: u32,
+        frame: usize,
+        cell: Vec2,
+        layer: f32,
+        character_width: f32,
+    ) {
+        self.edit_on_grid(gesture, frame, character_width, |frame, grid, _| {
+            clear_cell(frame, grid, cell, layer);
+        });
     }
 
     /// Inserts a copy of the frame after it and returns the copy's index. The
@@ -196,6 +286,63 @@ mod tests {
             .map(|g| g.id)
             .collect();
         assert_eq!(ids, [1, 3]);
+    }
+
+    #[test]
+    fn pasted_glyphs_get_new_ids_and_keep_layer_order() {
+        let mut document = document_with_glyph();
+        let high = Glyph::new('h', Vec2::ZERO.extend(2.0), Vec4::ONE);
+        let low = Glyph::new('l', Vec2::ONE.extend(0.0), Vec4::ONE);
+        let ids = document.insert_glyphs(0, &[high, low]);
+        assert_eq!(ids, [2, 3].into_iter().collect());
+        let order: String = document.frames()[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.glyph.character)
+            .collect();
+        assert_eq!(order, "#lh");
+    }
+
+    #[test]
+    fn moving_the_pivot_moves_every_frame_the_other_way() {
+        let mut document = document_with_glyph();
+        document.duplicate_frame(0);
+        document.move_pivot(Vec2::new(1.0, -2.0));
+        for frame in document.frames() {
+            let position = frame.glyphs[0].glyph.position.truncate();
+            assert_eq!(position, Vec2::new(-1.0, 2.0));
+        }
+    }
+
+    #[test]
+    fn flipping_the_asset_mirrors_every_frame_around_the_pivot() {
+        let mut document = Document::new();
+        let slash = Brush {
+            character: '/',
+            ..draw_brush()
+        };
+        document.apply_brush(1, 0, &slash, Vec2::new(1.0, 0.0), 0.5);
+        document.duplicate_frame(0);
+        document.flip_asset();
+        for frame in document.frames() {
+            let glyph = frame.glyphs[0].glyph;
+            assert_eq!((glyph.character, glyph.position.x), ('\\', -1.0));
+        }
+    }
+
+    #[test]
+    fn typing_and_clearing_a_cell_is_one_undo_step() {
+        let mut document = Document::new();
+        let brush = Brush {
+            character: 'a',
+            ..draw_brush()
+        };
+        document.type_character(4, 0, &brush, Vec2::ZERO, 0.5);
+        document.type_character(4, 0, &brush, Vec2::new(0.5, 0.0), 0.5);
+        document.clear_cell(4, 0, Vec2::ZERO, 0.0, 0.5);
+        assert_eq!(document.frames()[0].glyphs.len(), 1);
+        assert!(document.undo());
+        assert!(document.frames()[0].glyphs.is_empty());
     }
 
     #[test]

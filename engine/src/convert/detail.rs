@@ -5,13 +5,14 @@ use std::ops::Range;
 use glam::{Vec3, Vec4};
 use image::RgbaImage;
 
-use super::{BaseGlyph, CellGrid, DETAIL_LAYER, linear_rgba};
+use super::{BaseGlyph, CellGrid, DETAIL_LAYER, kept_darkness, points};
+use crate::colour::linear_rgba;
 use crate::font_atlas::FontAtlas;
 use crate::glyph::Glyph;
 
 // A detail glyph must cut the squared error by this much per pixel of its box,
 // or it is not worth adding.
-pub(super) const MIN_GAIN_PER_PIXEL: f32 = 0.0005;
+const MIN_GAIN_PER_PIXEL: f32 = 0.0005;
 // Offsets in pixels tried around each spot, across and down.
 const NUDGES: [i32; 3] = [-2, 0, 2];
 // Error is measured on square blocks about a sixth of a cell tall: roughly a
@@ -85,6 +86,12 @@ impl Stamps {
             densest,
             inks,
         }
+    }
+
+    /// The least a glyph must cut the error by to be worth adding.
+    pub(super) fn min_gain(&self) -> f32 {
+        let [width, height] = self.size;
+        MIN_GAIN_PER_PIXEL * (width * height) as f32
     }
 
     fn block(&self) -> u32 {
@@ -239,7 +246,7 @@ impl Canvas {
 
     fn error(&self, rect: Rect) -> f32 {
         let (columns, rows) = self.blocks_under(rect);
-        rows.flat_map(|row| columns.clone().map(move |column| (column, row)))
+        points(columns, rows)
             .map(|(column, row)| {
                 self.block_error((row * self.blocks_across + column) as usize)
             })
@@ -250,16 +257,15 @@ impl Canvas {
     /// would cover there.
     fn cover(&self, ink: &[f32], rect: Rect) -> Vec<(usize, BlockCover)> {
         let (columns, rows) = self.blocks_under(rect);
-        let mut covers: Vec<(usize, BlockCover)> = rows
-            .clone()
-            .flat_map(|row| columns.clone().map(move |column| (column, row)))
-            .map(|(column, row)| {
-                (
-                    (row * self.blocks_across + column) as usize,
-                    BlockCover::default(),
-                )
-            })
-            .collect();
+        let mut covers: Vec<(usize, BlockCover)> =
+            points(columns.clone(), rows.clone())
+                .map(|(column, row)| {
+                    (
+                        (row * self.blocks_across + column) as usize,
+                        BlockCover::default(),
+                    )
+                })
+                .collect();
         let local = |x: u32, y: u32| {
             let column = x / self.block - columns.start;
             let row = y / self.block - rows.start;
@@ -312,8 +318,7 @@ impl Canvas {
 /// brightness, as much as `brighten` leaves, and by its alpha.
 pub(super) fn styled(pixel: Vec4, brighten: f32) -> Vec3 {
     let colour = pixel.truncate();
-    let kept_darkness = colour.max_element().powf(1.0 - brighten.clamp(0.0, 1.0));
-    colour * kept_darkness * pixel.w
+    colour * kept_darkness(colour.max_element(), brighten) * pixel.w
 }
 
 /// A character, where its box goes on the canvas, and its colour.
@@ -449,35 +454,39 @@ fn centred_rect(tile: Rect, [width, height]: [u32; 2]) -> Rect {
 
 /// Tries every inked character at `spot`, nudged a little each way.
 fn best_placement(canvas: &Canvas, stamps: &Stamps, spot: Rect) -> Option<Placement> {
-    let [width, height] = stamps.size;
     let Rect { left, top, .. } = spot;
-    let min_gain = MIN_GAIN_PER_PIXEL * (width * height) as f32;
+    let min_gain = stamps.min_gain();
     // A glyph can at most remove all the error under it.
     let reach = NUDGES[NUDGES.len() - 1];
-    let reach_size = [width, height].map(|size| size + 2 * reach as u32);
+    let reach_size = stamps.size.map(|size| size + 2 * reach as u32);
     if canvas.error(Rect::new(left - reach, top - reach, reach_size)) <= min_gain {
         return None;
     }
-    let mut best: Option<(f32, Placement)> = None;
-    for (character, ink) in stamps.inked() {
-        for (nudge_x, nudge_y) in NUDGES.iter().flat_map(|&x| NUDGES.map(|y| (x, y))) {
-            let rect = Rect::new(left + nudge_x, top + nudge_y, stamps.size);
-            let (colour, gain) = canvas.fit(ink, rect);
-            let is_best = best.as_ref().is_none_or(|(best_gain, _)| gain > *best_gain);
-            if gain > min_gain && is_best {
+    let nudges: Vec<(i32, i32)> = NUDGES
+        .iter()
+        .flat_map(|&x| NUDGES.map(|y| (x, y)))
+        .collect();
+    stamps
+        .inked()
+        .flat_map(|(character, ink)| {
+            nudges.iter().map(move |&(nudge_x, nudge_y)| {
+                let rect = Rect::new(left + nudge_x, top + nudge_y, stamps.size);
+                let (colour, gain) = canvas.fit(ink, rect);
                 let character = *character;
-                best = Some((
+                (
                     gain,
                     Placement {
                         character,
                         rect,
                         colour,
                     },
-                ));
-            }
-        }
-    }
-    best.map(|(_, placement)| placement)
+                )
+            })
+        })
+        .filter(|(gain, _)| *gain > min_gain)
+        // Keeps the first of equal gains, so results do not depend on ties.
+        .reduce(|best, next| if next.0 > best.0 { next } else { best })
+        .map(|(_, placement)| placement)
 }
 
 #[cfg(test)]

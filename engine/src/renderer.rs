@@ -3,8 +3,7 @@ use std::sync::Arc;
 use wgpu::CurrentSurfaceTexture;
 use winit::window::Window;
 
-use crate::bloom::Bloom;
-use crate::glyph_pass::{DEPTH_FORMAT, GlyphPass};
+use crate::frame_renderer::FrameRenderer;
 use crate::scene::Scene;
 
 pub struct Renderer {
@@ -12,9 +11,7 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    depth_view: wgpu::TextureView,
-    glyph_pass: GlyphPass,
-    bloom: Bloom,
+    frame: FrameRenderer,
 }
 
 // 1. Instance is the entry point to wgpu. It finds the graphics backends on the
@@ -50,20 +47,9 @@ impl Renderer {
         let config =
             surface_config(&surface, &adapter, [size.width, size.height], vsync);
         surface.configure(&device, &config);
-        Self::with_gpu(surface, device, queue, config)
-    }
-
-    fn with_gpu(
-        surface: wgpu::Surface<'static>,
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        config: wgpu::SurfaceConfiguration,
-    ) -> Self {
         let size = [config.width, config.height];
         Self {
-            depth_view: create_depth_view(&device, size),
-            glyph_pass: GlyphPass::new(&device, &queue, config.format),
-            bloom: Bloom::new(&device, config.format, size),
+            frame: FrameRenderer::new(&device, &queue, config.format, size),
             surface,
             device,
             queue,
@@ -73,7 +59,7 @@ impl Renderer {
 
     /// Width of one character at scale 1, in world units.
     pub fn character_width(&self) -> f32 {
-        self.glyph_pass.character_width()
+        self.frame.character_width()
     }
 
     // returns early on a zero width or height, because a minimised window reports
@@ -85,8 +71,7 @@ impl Renderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
-        self.depth_view = create_depth_view(&self.device, [width, height]);
-        self.bloom.resize(&self.device, [width, height]);
+        self.frame.resize(&self.device, [width, height]);
     }
 
     pub fn render(&mut self, scene: &Scene) {
@@ -96,18 +81,7 @@ impl Renderer {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let size = [self.config.width, self.config.height];
-        self.glyph_pass.prepare(&self.device, &self.queue, scene);
-        self.glyph_pass.write_globals(&self.queue, scene, size);
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let passes = FramePasses {
-            glyph_pass: &self.glyph_pass,
-            bloom: &self.bloom,
-            depth_view: &self.depth_view,
-        };
-        passes.encode(&mut encoder, &view);
+        let encoder = self.frame.encode(&self.device, &self.queue, scene, &view);
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(frame);
     }
@@ -124,51 +98,6 @@ impl Renderer {
             | CurrentSurfaceTexture::Occluded
             | CurrentSurfaceTexture::Validation => None,
         }
-    }
-}
-
-/// The passes that draw one frame, shared by the window and headless snapshots.
-pub(crate) struct FramePasses<'a> {
-    pub glyph_pass: &'a GlyphPass,
-    pub bloom: &'a Bloom,
-    pub depth_view: &'a wgpu::TextureView,
-}
-
-impl FramePasses<'_> {
-    pub fn encode(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-    ) {
-        self.draw_glyphs(encoder, target);
-        self.bloom.draw(encoder, target);
-    }
-
-    fn draw_glyphs(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-    ) {
-        let emissive = self.bloom.emissive_view();
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("glyphs"),
-            color_attachments: &[
-                Some(cleared_attachment(target, wgpu::Color::BLACK)),
-                Some(cleared_attachment(emissive, wgpu::Color::TRANSPARENT)),
-            ],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: self.depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        self.glyph_pass.draw(&mut pass);
     }
 }
 
@@ -190,40 +119,4 @@ fn surface_config(
         config.present_mode = wgpu::PresentMode::AutoNoVsync;
     }
     config
-}
-
-fn cleared_attachment(
-    view: &wgpu::TextureView,
-    colour: wgpu::Color,
-) -> wgpu::RenderPassColorAttachment<'_> {
-    wgpu::RenderPassColorAttachment {
-        view,
-        resolve_target: None,
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(colour),
-            store: wgpu::StoreOp::Store,
-        },
-        depth_slice: None,
-    }
-}
-
-pub(crate) fn create_depth_view(
-    device: &wgpu::Device,
-    [width, height]: [u32; 2],
-) -> wgpu::TextureView {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("depth"),
-        size: wgpu::Extent3d {
-            width: width.max(1),
-            height: height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }

@@ -5,6 +5,7 @@ pub mod colour;
 mod convert;
 mod flipbook;
 mod font_atlas;
+mod frame_renderer;
 mod glyph;
 mod glyph_pass;
 mod gpu;
@@ -18,7 +19,9 @@ mod window;
 
 use std::time::Duration;
 
-pub use asset::{ArtFrame, ArtGlyph, AssetError, FORMAT_VERSION, GlyphArt};
+pub use asset::{
+    ArtFrame, ArtGlyph, AssetError, FORMAT_VERSION, GlyphArt, centre_bounds,
+};
 pub use camera::Camera;
 pub use convert::{ConvertError, ConvertOptions, Matching, convert_image};
 pub use flipbook::Flipbook;

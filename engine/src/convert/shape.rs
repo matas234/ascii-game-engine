@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use image::RgbaImage;
 
-use super::linear_rgba;
+use super::points;
+use crate::colour::linear_rgba;
 use crate::font_atlas::FontAtlas;
 
 /// Cells and characters are compared as grids of this many columns and rows,
@@ -84,8 +85,7 @@ fn part_span(span: &Range<u32>, index: u32, parts: u32) -> Range<u32> {
 
 fn mean_brightness(image: &RgbaImage, xs: Range<u32>, ys: Range<u32>) -> f32 {
     let pixel_count = (xs.len() * ys.len()) as f32;
-    let total: f32 = ys
-        .flat_map(|y| xs.clone().map(move |x| (x, y)))
+    let total: f32 = points(xs, ys)
         .map(|(x, y)| linear_rgba(image.get_pixel(x, y).0))
         .map(|pixel| pixel.truncate().max_element() * pixel.w)
         .sum();

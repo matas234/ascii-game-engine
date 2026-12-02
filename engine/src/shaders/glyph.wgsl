@@ -6,6 +6,10 @@ struct Globals {
     atlas_columns: u32,
     distance_range: f32,
     character_box: vec4<f32>,
+    // World directions of the screen's right and up. Quads lie along them, so
+    // glyphs face the camera at any pitch.
+    screen_right: vec4<f32>,
+    screen_up: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -63,7 +67,9 @@ fn vertex_main(
     let corner = QUAD_CORNERS[vertex_index];
     let local = (corner * globals.cell_world_size - globals.anchor) * instance.scale;
     let offset = rotate(local, instance.rotation);
-    let world = vec3(instance.position.xy + offset, instance.position.z);
+    let world = instance.position
+        + globals.screen_right.xyz * offset.x
+        + globals.screen_up.xyz * offset.y;
     let cell_origin = atlas_cell_origin(instance.glyph_index);
     var out: Varyings;
     out.clip_position = globals.view_projection * vec4(world, 1.0);

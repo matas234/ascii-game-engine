@@ -1,4 +1,5 @@
 mod demo;
+mod sphere_demo;
 mod stress;
 
 use std::path::Path;
@@ -6,6 +7,7 @@ use std::path::Path;
 use engine::Settings;
 
 use crate::demo::Demo;
+use crate::sphere_demo::SphereDemo;
 use crate::stress::Stress;
 
 const SNAPSHOT_SIZE: [u32; 2] = [1280, 720];
@@ -51,10 +53,23 @@ fn main() {
         run_stress_test(glyph_count);
         return;
     }
+    let sphere = arguments.iter().any(|argument| argument == "--sphere");
     if let Some(path) = option_value(&arguments, "--snapshot") {
-        engine::save_snapshot(&Demo::new(), SNAPSHOT_SIZE, Path::new(path))
-            .expect("saved snapshot");
+        save_snapshot(sphere, Path::new(path));
+        return;
+    }
+    if sphere {
+        engine::run(Settings::default(), SphereDemo::new());
         return;
     }
     engine::run(Settings::default(), Demo::new());
+}
+
+fn save_snapshot(sphere: bool, path: &Path) {
+    let saved = if sphere {
+        engine::save_snapshot(&SphereDemo::new(), SNAPSHOT_SIZE, path)
+    } else {
+        engine::save_snapshot(&Demo::new(), SNAPSHOT_SIZE, path)
+    };
+    saved.expect("saved snapshot");
 }

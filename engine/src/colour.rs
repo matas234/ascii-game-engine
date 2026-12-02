@@ -12,12 +12,18 @@ pub fn parse_hex(text: &str) -> Option<Vec4> {
     } else {
         u8::MAX
     };
-    Some(Vec4::new(
-        srgb_to_linear(channel(0).ok()?),
-        srgb_to_linear(channel(2).ok()?),
-        srgb_to_linear(channel(4).ok()?),
+    let [red, green, blue] = [0, 2, 4].map(channel);
+    Some(linear_rgba([red.ok()?, green.ok()?, blue.ok()?, alpha]))
+}
+
+/// An sRGB pixel with straight alpha, as linear RGBA.
+pub(crate) fn linear_rgba([red, green, blue, alpha]: [u8; 4]) -> Vec4 {
+    Vec4::new(
+        srgb_to_linear(red),
+        srgb_to_linear(green),
+        srgb_to_linear(blue),
         f32::from(alpha) / 255.0,
-    ))
+    )
 }
 
 /// Formats linear RGBA as sRGB hex: `#rrggbb` when opaque, else `#rrggbbaa`.
