@@ -5,3 +5,4 @@ edition.workspace = true
 
 [dependencies]
 engine = { path = "../engine" }
+gltf = "1.4.1"
