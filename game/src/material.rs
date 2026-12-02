@@ -4,6 +4,7 @@ use engine::Glyph;
 use engine::glam::{Vec2, Vec3};
 
 use crate::occlusion::ViewAxes;
+use crate::shading::sun;
 
 // Darkest to brightest, chosen by how much light a point gets.
 const SHADES: [char; 9] = ['.', ':', '-', '=', '+', '*', '#', '%', '@'];
@@ -33,6 +34,12 @@ pub struct Sample {
 /// Decides how a surface looks: the glyph for each point, or none.
 pub trait Material {
     fn glyph(&self, sample: &Sample) -> Option<Glyph>;
+
+    /// Whether both faces show, as on a thin sheet. The sample's normal then
+    /// always faces the camera.
+    fn two_sided(&self) -> bool {
+        false
+    }
 }
 
 /// The character's density shows the light, as the converter shades images.
@@ -145,6 +152,92 @@ impl Material for Scales {
     }
 }
 
+/// Woven cloth in stripes across its uv. Folds show as the character
+/// changes with the light: flat dashes where it is dark, dense marks where
+/// it is lit.
+pub struct Fabric {
+    pub colour: Vec3,
+    pub stripe_colour: Vec3,
+    /// Stripes from one edge of the uv to the other.
+    pub stripes: f32,
+}
+
+const WEAVE: [char; 6] = ['.', '-', '~', '=', '#', '%'];
+
+impl Material for Fabric {
+    fn glyph(&self, sample: &Sample) -> Option<Glyph> {
+        let stripe = (sample.uv.y * self.stripes) as u32 % 2 == 1;
+        let colour = if stripe {
+            self.stripe_colour
+        } else {
+            self.colour
+        };
+        let index = (sample.light * WEAVE.len() as f32) as usize;
+        let woven = Sample { colour, ..*sample };
+        Some(lit(WEAVE[index.min(WEAVE.len() - 1)], &woven))
+    }
+
+    fn two_sided(&self) -> bool {
+        true
+    }
+}
+
+/// Open water: flat water draws as dashes, sloping water as waves, and
+/// where the surface reflects the sun into the camera it glints.
+pub struct Ripples {
+    pub colour: Vec3,
+    pub foam_colour: Vec3,
+    /// The surface's height at rest.
+    pub level: f32,
+}
+
+// How far the surface tilts, as the sideways part of its normal, where
+// dashes turn to waves and waves to double waves.
+const RIPPLE_SLOPE: f32 = 0.06;
+const WAVE_SLOPE: f32 = 0.2;
+// How high above its rest a crest turns to foam.
+const FOAM_HEIGHT: f32 = 0.12;
+// How closely the sun's reflection must point at the camera to glint.
+const GLINT_ALIGNMENT: f32 = 0.995;
+const WATER_GLINT: f32 = 0.8;
+
+impl Material for Ripples {
+    fn glyph(&self, sample: &Sample) -> Option<Glyph> {
+        let reflected = (-sun()).reflect(sample.normal);
+        if reflected.dot(sample.axes.towards()) > GLINT_ALIGNMENT {
+            let mut glint = lit(
+                '*',
+                &Sample {
+                    colour: Vec3::ONE,
+                    ..*sample
+                },
+            );
+            glint.glow = WATER_GLINT;
+            return Some(glint);
+        }
+        if sample.position.z - self.level > FOAM_HEIGHT {
+            return Some(lit(
+                'o',
+                &Sample {
+                    colour: self.foam_colour,
+                    ..*sample
+                },
+            ));
+        }
+        let slope = sample.normal.truncate().length();
+        let character = match slope {
+            slope if slope > WAVE_SLOPE => '≈',
+            slope if slope > RIPPLE_SLOPE => '~',
+            _ => '-',
+        };
+        let water = Sample {
+            colour: self.colour,
+            ..*sample
+        };
+        Some(lit(character, &water))
+    }
+}
+
 /// Blades of grass that lean with a wind blowing across the field in waves.
 /// Short blades show as ticks, tall ones as strokes.
 pub struct Grass {
@@ -253,6 +346,36 @@ mod tests {
         assert_eq!((at(0.25, 0.25), at(0.75, 0.25)), ('(', ')'));
         assert_eq!(at(0.25, 0.75), '.');
         assert_eq!(at(0.25, 1.25), ')', "the next row is half a scale over");
+    }
+
+    #[test]
+    fn fabric_stripes_alternate_down_the_sheet() {
+        let fabric = Fabric {
+            colour: Vec3::X,
+            stripe_colour: Vec3::Y,
+            stripes: 4.0,
+        };
+        let at = |v: f32| fabric.glyph(&sample(Vec3::Z, Vec2::new(0.5, v), 1.0));
+        assert_eq!(at(0.1).unwrap().colour.x, 1.0);
+        assert_eq!(at(0.3).unwrap().colour.y, 1.0);
+        assert!(fabric.two_sided());
+    }
+
+    #[test]
+    fn water_draws_its_slope() {
+        let ripples = Ripples {
+            colour: Vec3::Z,
+            foam_colour: Vec3::ONE,
+            level: 0.0,
+        };
+        let flat = ripples.glyph(&sample(Vec3::Z, Vec2::ZERO, 0.5)).unwrap();
+        assert_eq!(flat.character, '-');
+        let tilted = Vec3::new(0.0, 0.6, 1.0).normalize();
+        let wave = ripples.glyph(&sample(tilted, Vec2::ZERO, 0.5)).unwrap();
+        assert_eq!(wave.character, '≈');
+        let mut crest = sample(Vec3::Z, Vec2::ZERO, 0.5);
+        crest.position.z = 0.5;
+        assert_eq!(ripples.glyph(&crest).unwrap().character, 'o');
     }
 
     #[test]

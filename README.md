@@ -46,6 +46,8 @@ cargo run -p game -- --sphere   # a turning sphere made of surface glyphs
 cargo run -p game -- --fox      # the Fox sample model, the same way
 cargo run -p game -- --materials  # fur, scales and grass in the wind
 cargo run -p game -- --walk     # the Fox walking through grass; Shift runs
+cargo run -p game -- --cloth    # the same, with a cape and a flag in the wind
+cargo run -p game -- --water    # the same, wading through a pond in the rain
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
@@ -370,8 +372,15 @@ that test harness, which also runs accessibility checks each frame:
 14. Animated models: glTF skins and animations. Each surface point remembers
     its triangle and its weights there, so it follows the triangle as the
     skeleton poses the mesh (`--walk`, hold Shift to run). Done.
-15. Simulation: cloth and water as moving meshes that use the same surface
-    points.
+15. Cloth: a Verlet sheet of particles held by links, pinned to points that
+    move, pushed by wind and kept off surfaces. Its triangles stay the same
+    from frame to frame, so its surface points ride on it as they do on a
+    skinned model. The Fox wears a cape and circles a flag (`--cloth`). Done.
+16. Water: a round pond whose surface moves by the wave equation over a grid
+    of heights, still at the shore. Legs below the surface push it down and
+    raindrops land on it. `Ripples` draws flat water as `-`, sloping water as
+    `~` and `≈`, crests as foam and the sun's reflection as a glint. The
+    water's triangles hide the legs and grass under it (`--water`). Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -447,6 +456,10 @@ updates is still seen. Losing window focus releases every held key.
   holds the point's world position and normal, its uv, its colour, its light,
   the time and the camera's axes, so a material can draw strokes that follow
   the surface as seen on screen.
+- Cloth is simulated on the CPU at the fixed update rate. It is kept off a
+  model by the model's own surface points: a particle closer than the cloth's
+  thickness to the nearest point is pushed out along that point's normal.
+  Thin sheets are drawn from both sides, lit by the sun on either face.
 - Skinning runs on the CPU each frame: every corner of the mesh is moved by
   its joints, then each point is placed by its triangle's corners. Cubic
   spline animations are drawn as straight lines between their keys.

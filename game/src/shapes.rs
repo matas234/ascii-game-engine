@@ -38,7 +38,7 @@ pub fn ground(size: f32, cells: u32) -> Model {
 
 /// Two triangles for each cell of a grid of vertices, facing the way the
 /// columns and rows turn.
-fn grid(
+pub fn grid(
     columns: u32,
     rows: u32,
     vertex: impl Fn(u32, u32) -> Vertex,
