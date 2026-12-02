@@ -6,7 +6,7 @@ use engine::{Game, Input, Scene};
 
 use crate::material::Shaded;
 use crate::occlusion::ViewAxes;
-use crate::scatter::SurfacePoint;
+use crate::scatter::{Anchor, SurfacePoint};
 use crate::shading::{
     Placement, View, aim_camera, ground_glyphs, point_glyphs, push_back_to_front,
 };
@@ -44,6 +44,7 @@ impl Game for SphereDemo {
                     normal,
                     uv: Vec2::ZERO,
                     colour: SPHERE_COLOUR,
+                    anchor: Anchor::default(),
                 })
                 .collect();
         let view = View {
