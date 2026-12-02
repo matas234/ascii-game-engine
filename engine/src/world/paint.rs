@@ -52,8 +52,8 @@ const STONE_CHANCE: f32 = 0.12;
 const DIRT_FLOOR: f32 = 0.1;
 const DIRT_VARIETY: f32 = 0.15;
 
-/// How bright turf is at a point, in cells: a tuft is one or two short strokes in the top half of a cell, which
-/// the converter draws as `'` or `"`.
+/// How bright turf is at a point, in cells. A tuft is one or two short
+/// strokes in the top half of a cell, which the converter draws as `'` or `"`.
 pub fn turf_shade(cells: Vec2) -> f32 {
     let site = cells * TUFTS_PER_CELL;
     let inside = site - site.floor();
@@ -70,7 +70,8 @@ pub fn turf_shade(cells: Vec2) -> f32 {
     if in_stroke { 1.0 } else { TURF_FLOOR }
 }
 
-/// How bright dirt is at a point, in cells: packed earth whose shade changes from cell to cell, with a few stones.
+/// How bright dirt is at a point, in cells: packed earth whose shade changes
+/// from cell to cell, with a few stones.
 pub fn dirt_shade(cells: Vec2) -> f32 {
     let floor = DIRT_FLOOR + DIRT_VARIETY * cell_noise(cells + Vec2::splat(7.0));
     let site = cells * STONES_PER_CELL;
