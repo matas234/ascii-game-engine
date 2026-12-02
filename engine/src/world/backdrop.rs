@@ -1,5 +1,5 @@
 use crate::{ConvertOptions, Glyph, Matching, colour::linear_to_srgb, convert_image};
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use image::{Rgba, RgbaImage};
 
 use crate::world::material::Sample;
@@ -107,7 +107,7 @@ impl Backdrop {
             .map(|vertex| axes.project(vertex.position).truncate());
         let lattice = Lattice::around(corners, character_width);
         let hits = nearest_hits(surfaces, axes, &lattice);
-        let image = paint(surfaces, axes, &lattice, &hits);
+        let image = paint(surfaces, axes, &lattice, &hits, character_width);
         let cells = lattice.columns * lattice.rows;
         let options = ConvertOptions {
             columns: lattice.columns,
@@ -213,20 +213,31 @@ fn paint(
     axes: ViewAxes,
     lattice: &Lattice,
     hits: &[Option<Hit>],
+    character_width: f32,
 ) -> RgbaImage {
     RgbaImage::from_fn(lattice.width(), lattice.height(), |x, y| {
         let Some(hit) = hits[(y * lattice.width() + x) as usize] else {
             return Rgba([0, 0, 0, 0]);
         };
         let surface = &surfaces[hit.surface];
-        let sample = sample_at(&surface.triangles[hit.triangle], hit.weights, axes);
+        let sample = sample_at(
+            &surface.triangles[hit.triangle],
+            hit.weights,
+            axes,
+            character_width,
+        );
         let [red, green, blue] =
             surface.paint.colour(&sample).to_array().map(linear_to_srgb);
         Rgba([red, green, blue, u8::MAX])
     })
 }
 
-fn sample_at(triangle: &[Vertex; 3], weights: Vec3, axes: ViewAxes) -> Sample {
+fn sample_at(
+    triangle: &[Vertex; 3],
+    weights: Vec3,
+    axes: ViewAxes,
+    character_width: f32,
+) -> Sample<'static> {
     let weights = weights.to_array();
     let blend = |value: fn(&Vertex) -> Vec3| -> Vec3 {
         (0..3)
@@ -245,6 +256,9 @@ fn sample_at(triangle: &[Vertex; 3], weights: Vec3, axes: ViewAxes) -> Sample {
         light: light_at(normal),
         time: 0.0,
         axes,
+        turn: Quat::IDENTITY,
+        character_width,
+        actors: &[],
     }
 }
 

@@ -9,7 +9,6 @@ pub fn on_ring(ground: Vec2, radius: f32, width: f32) -> bool {
 
 /// Turf with a ring of dirt path through it.
 pub struct Ground {
-    pub character_width: f32,
     pub turf: Vec3,
     pub dirt: Vec3,
     pub path_radius: f32,
@@ -63,7 +62,7 @@ impl Ground {
 
 impl Paint for Ground {
     fn colour(&self, sample: &Sample) -> Vec3 {
-        let cells = in_cells(sample, self.character_width);
+        let cells = in_cells(sample);
         let colour = match self.on_path(sample.position.truncate()) {
             true => self.dirt * self.dirt(cells),
             false => self.turf * self.turf(cells),
@@ -75,11 +74,12 @@ impl Paint for Ground {
 #[cfg(test)]
 mod tests {
     use engine::Camera;
+    use engine::glam::Quat;
     use engine::world::occlusion::ViewAxes;
 
     use super::*;
 
-    fn sample(position: Vec3) -> Sample {
+    fn sample(position: Vec3) -> Sample<'static> {
         Sample {
             position,
             normal: Vec3::Z,
@@ -88,13 +88,15 @@ mod tests {
             light: 1.0,
             time: 0.0,
             axes: ViewAxes::of(&Camera::default()),
+            turn: Quat::IDENTITY,
+            character_width: 0.5,
+            actors: &[],
         }
     }
 
     #[test]
     fn the_path_is_dirt_and_the_rest_is_turf() {
         let ground = Ground {
-            character_width: 0.5,
             turf: Vec3::Y,
             dirt: Vec3::X,
             path_radius: 10.0,

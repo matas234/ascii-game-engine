@@ -51,6 +51,8 @@ impl Game for SphereDemo {
             axes: ViewAxes::of(&scene.camera),
             depth: None,
             time: 0.0,
+            character_width: scene.character_width(),
+            actors: &[],
         };
         let placement = Placement::turned(self.spin, centre);
         let sphere = point_glyphs(&points, placement, &view, &Shaded);

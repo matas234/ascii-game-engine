@@ -108,9 +108,11 @@ impl Game for MaterialsDemo {
             axes,
             depth: Some(&depth),
             time: self.time,
+            character_width: scene.character_width(),
+            actors: &[],
         };
         let fur = Fur {
-            combed: self.fox.placement.rotation * FOX_COMBING,
+            combed: FOX_COMBING,
         };
         let scales = Scales {
             per_uv: EGG_SCALES,
@@ -119,7 +121,6 @@ impl Game for MaterialsDemo {
         let grass = Grass {
             colour: GRASS_COLOUR,
             wind: WIND,
-            trampled_at: None,
         };
         let materials: [&dyn Material; 3] = [&fur, &scales, &grass];
         let glyphs = self

@@ -34,9 +34,9 @@ pub fn lit(colour: Vec3, sample: &Sample) -> Vec3 {
 
 /// Where a point is on screen, in cells: one character wide and one tall.
 /// The cells are fixed to the world, so patterns drawn in them stay put.
-pub fn in_cells(sample: &Sample, character_width: f32) -> Vec2 {
+pub fn in_cells(sample: &Sample) -> Vec2 {
     let seen = sample.axes.on_screen(sample.position);
-    Vec2::new(seen.x / character_width, seen.y)
+    Vec2::new(seen.x / sample.character_width, seen.y)
 }
 
 /// Courses of bricks or tiles that line up with the cells: each course is
@@ -44,7 +44,6 @@ pub fn in_cells(sample: &Sample, character_width: f32) -> Vec2 {
 /// course is shifted by half a brick. The joints are the bright part, so the
 /// converter draws the courses as lines such as `_` and `|`.
 pub struct Courses {
-    pub character_width: f32,
     pub brick: Vec3,
     pub joint: Vec3,
     /// Bricks are this many cells wide.
@@ -56,7 +55,7 @@ const JOINT: f32 = 0.18;
 
 impl Paint for Courses {
     fn colour(&self, sample: &Sample) -> Vec3 {
-        let cells = in_cells(sample, self.character_width);
+        let cells = in_cells(sample);
         let course = cells.y.floor();
         let along = cells.x / self.cells_wide + 0.5 * course.rem_euclid(2.0);
         let in_course = cells.y - course;
@@ -69,11 +68,12 @@ impl Paint for Courses {
 #[cfg(test)]
 mod tests {
     use crate::Camera;
+    use glam::Quat;
 
     use super::*;
     use crate::world::occlusion::ViewAxes;
 
-    fn sample(position: Vec3) -> Sample {
+    fn sample(position: Vec3) -> Sample<'static> {
         Sample {
             position,
             normal: Vec3::Z,
@@ -82,6 +82,9 @@ mod tests {
             light: 1.0,
             time: 0.0,
             axes: ViewAxes::of(&Camera::default()),
+            turn: Quat::IDENTITY,
+            character_width: 0.5,
+            actors: &[],
         }
     }
 
@@ -95,7 +98,6 @@ mod tests {
     #[test]
     fn course_joints_fall_at_the_bottom_of_each_cell() {
         let courses = Courses {
-            character_width: 0.5,
             brick: Vec3::ONE,
             joint: Vec3::ZERO,
             cells_wide: 3.0,

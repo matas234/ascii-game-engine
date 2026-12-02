@@ -396,7 +396,7 @@ that test harness, which also runs accessibility checks each frame:
     cape and flag, the demos) stays in `game`. Done.
 19. Materials made once: a material gets everything that changes each frame
     from its sample (the object's turn, the character width, the actors the
-    game lists), so a material is a plain value built once.
+    game lists), so a material is a plain value built once. Done.
 20. Only what is on screen: each frame builds the depth map over the visible
     rectangle and skips grid glyphs and objects outside it, so a frame costs
     the same in a small level and a large one.

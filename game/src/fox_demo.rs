@@ -67,6 +67,8 @@ impl Game for FoxDemo {
             axes,
             depth: Some(&depth),
             time: 0.0,
+            character_width: scene.character_width(),
+            actors: &[],
         };
         let fox = point_glyphs(&self.points, placement, &view, &Shaded);
         let glyphs = ground_glyphs().chain(fox).collect();

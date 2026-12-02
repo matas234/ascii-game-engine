@@ -184,20 +184,17 @@ impl WalkDemo {
     /// The ground, the path and the hut on the world's grid of cells.
     fn build_backdrop(&self, axes: ViewAxes, character_width: f32) -> Backdrop {
         let ground = Ground {
-            character_width,
             turf: TURF_COLOUR,
             dirt: DIRT_COLOUR,
             path_radius: PATH_RADIUS,
             path_width: PATH_WIDTH,
         };
         let stone = Courses {
-            character_width,
             brick: Vec3::new(0.1, 0.09, 0.08),
             joint: Vec3::new(0.7, 0.65, 0.55),
             cells_wide: 3.0,
         };
         let tiles = Courses {
-            character_width,
             brick: Vec3::new(0.12, 0.04, 0.02),
             joint: Vec3::new(0.85, 0.3, 0.15),
             cells_wide: 2.0,
@@ -242,12 +239,11 @@ impl WalkDemo {
 
     /// The glyphs that move: the fox, its cloth, the water, the egg, and the
     /// grass blades that stand up out of the turf.
-    fn free_glyphs(&self, worn: &[SurfacePoint], view: &View) -> Vec<Glyph> {
-        let still = Placement::turned(0.0, Vec3::ZERO);
-        let fur = Fur {
-            combed: self.placement().rotation * COMBING,
-        };
-        let mut glyphs: Vec<Glyph> = point_glyphs(worn, still, view, &fur).collect();
+    fn free_glyphs(&self, pose: &[[Vertex; 3]], view: &View) -> Vec<Glyph> {
+        let fur = Fur { combed: COMBING };
+        let posed = posed_points(&self.points, pose);
+        let fox = point_glyphs(&posed, self.placement(), view, &fur);
+        let mut glyphs: Vec<Glyph> = fox.collect();
         glyphs.extend(self.blades(view));
         if let Some(clothes) = &self.clothes {
             glyphs.extend(clothes.glyphs(view));
@@ -268,7 +264,6 @@ impl WalkDemo {
         let grass = Grass {
             colour: GRASS_COLOUR,
             wind: WIND,
-            trampled_at: Some(fox),
         };
         let stirred: Vec<SurfacePoint> = self
             .grass
@@ -318,14 +313,16 @@ impl Game for WalkDemo {
         let backdrop = self
             .backdrop
             .get_or_init(|| self.build_backdrop(axes, character_width));
-        let (pose, worn) = self.posed();
+        let (pose, _) = self.posed();
         let depth = DepthMap::new(&self.solid_triangles(&pose), axes, DEPTH_CELL);
         let view = View {
             axes,
             depth: Some(&depth),
             time: self.time,
+            character_width,
+            actors: &[fox],
         };
-        let mut glyphs = self.free_glyphs(&worn, &view);
+        let mut glyphs = self.free_glyphs(&pose, &view);
         let grid = uncovered(backdrop.glyphs(), &glyphs, &depth, axes, character_width);
         glyphs.extend(grid.collect::<Vec<_>>());
         push_back_to_front(scene, glyphs);
