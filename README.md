@@ -20,8 +20,10 @@ later without a rewrite. Features get added when a game needs them.
 - Rust stable, installed with rustup.
 - Windows: the MSVC toolchain with the "Desktop development with C++" build
   tools. The GNU toolchain fails to build the dependencies on this machine
-  because `dlltool` is not on PATH. Use the MSVC toolchain with
-  `cargo +stable-x86_64-pc-windows-msvc`.
+  because `dlltool` is not on PATH. Either prefix every command with
+  `cargo +stable-x86_64-pc-windows-msvc`, or make MSVC the default once with
+  `rustup default stable-x86_64-pc-windows-msvc`. The commands below assume
+  the default.
 
 ## Run
 
@@ -37,9 +39,12 @@ Other modes:
 
 ```sh
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
-cargo run -p game -- --stress 30000         # 30,000 rotating glyphs, frame time printed
-cargo run --release -p game -- --benchmark 30000   # same, offscreen, average time
+cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
+cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
 ```
+
+`--stress` prints the frame time every second. Use `--release` for both
+performance modes; debug builds are several times slower.
 
 ## Development
 
