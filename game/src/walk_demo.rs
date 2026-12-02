@@ -9,6 +9,7 @@ use crate::dressing::Clothes;
 use crate::material::{Fur, Grass};
 use crate::model::{Model, Vertex};
 use crate::occlusion::{DepthMap, ViewAxes};
+use crate::pond::Pond;
 use crate::scatter::{SurfacePoint, posed_points, scatter};
 use crate::shading::{
     Placement, View, aim_camera, placed_points, placed_triangles, point_glyphs,
@@ -52,6 +53,7 @@ pub struct WalkDemo {
     clip_time: f32,
     time: f32,
     clothes: Option<Clothes>,
+    pond: Option<Pond>,
 }
 
 impl WalkDemo {
@@ -75,12 +77,20 @@ impl WalkDemo {
             clip_time: 0.0,
             time: 0.0,
             clothes: None,
+            pond: None,
         }
     }
 
     pub fn dressed(mut self) -> Self {
         let (_, worn) = self.posed();
         self.clothes = Some(Clothes::new(&self.points, &worn, WIND));
+        self
+    }
+
+    /// Adds a pond on the side of the path nearest the camera, which the fox
+    /// wades through.
+    pub fn with_pond(mut self) -> Self {
+        self.pond = Some(Pond::new(Vec2::new(0.0, -PATH_RADIUS)));
         self
     }
 
@@ -97,12 +107,15 @@ impl WalkDemo {
         self.along_path = (self.along_path + speed / PATH_RADIUS * seconds) % TAU;
         self.clip_time += seconds;
         self.time += seconds;
-        if self.clothes.is_none() {
+        if self.clothes.is_none() && self.pond.is_none() {
             return;
         }
         let (_, worn) = self.posed();
         if let Some(clothes) = &mut self.clothes {
             clothes.step(seconds, &worn, WIND, self.time);
+        }
+        if let Some(pond) = &mut self.pond {
+            pond.step(seconds, &worn, self.time);
         }
     }
 
@@ -139,6 +152,9 @@ impl Game for WalkDemo {
         if let Some(clothes) = &self.clothes {
             triangles.extend(clothes.triangles());
         }
+        if let Some(pond) = &self.pond {
+            triangles.extend(pond.triangles());
+        }
         let axes = ViewAxes::of(&scene.camera);
         let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
         let view = View {
@@ -157,6 +173,9 @@ impl Game for WalkDemo {
         glyphs.extend(point_glyphs(&self.grass, still, &view, &grass));
         if let Some(clothes) = &self.clothes {
             glyphs.extend(clothes.glyphs(&view));
+        }
+        if let Some(pond) = &self.pond {
+            glyphs.extend(pond.glyphs(&view));
         }
         push_back_to_front(scene, glyphs);
     }
