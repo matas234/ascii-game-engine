@@ -14,6 +14,8 @@ usage: converter <image.png> <art.json> [options]
                       (default: 0.6)
   --match METHOD      density: shade by how much ink a character has
                       shape: also follow edges with / | _ (default: density)
+  --detail N          add up to N glyphs off the grid where the image has detail
+                      the grid misses (default: 0)
   --preview PATH      also render the art to a PNG";
 
 #[derive(Debug, Default, PartialEq)]
@@ -25,6 +27,7 @@ pub struct Arguments {
     pub brighten: Option<f32>,
     pub glow: Option<f32>,
     pub matching: Option<Matching>,
+    pub detail: Option<u32>,
     pub preview: Option<PathBuf>,
 }
 
@@ -56,6 +59,7 @@ impl Arguments {
             "--brighten" => self.brighten = Some(parse_brighten(&value)?),
             "--glow" => self.glow = Some(parse_glow(&value)?),
             "--match" => self.matching = Some(parse_matching(&value)?),
+            "--detail" => self.detail = Some(parse_detail(&value)?),
             "--preview" => self.preview = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {name}")),
         }
@@ -96,6 +100,12 @@ fn parse_matching(value: &str) -> Result<Matching, String> {
     }
 }
 
+fn parse_detail(value: &str) -> Result<u32, String> {
+    value
+        .parse()
+        .map_err(|_| format!("--detail takes a whole number, not {value:?}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +123,7 @@ mod tests {
         assert_eq!(parse("a b --glow 2").unwrap().glow, Some(2.0));
         let matching = parse("a b --match shape").unwrap().matching;
         assert_eq!(matching, Some(Matching::Shape));
+        assert_eq!(parse("a b --detail 500").unwrap().detail, Some(500));
         assert_eq!(arguments.input, PathBuf::from("in.png"));
         assert_eq!(arguments.output, PathBuf::from("out.json"));
         assert_eq!(arguments.columns, Some(40));
@@ -131,6 +142,7 @@ mod tests {
             "in.png out.json --brighten 2",
             "in.png out.json --glow -1",
             "in.png out.json --match edges",
+            "in.png out.json --detail lots",
         ] {
             assert!(parse(text).is_err(), "{text}");
         }

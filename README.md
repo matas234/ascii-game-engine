@@ -89,7 +89,10 @@ Coordinates:
   on import.
 - Each asset has a pivot. Glyph positions are relative to it, so an NPC with
   its pivot at its feet stands on the ground where it is placed.
-- In 2D, z is the drawing layer.
+- In 2D, z is the drawing layer. Within a frame, list glyphs from the lowest
+  layer up. The renderer draws them in file order and keeps a depth buffer,
+  so a glyph listed after a higher one would be hidden behind that glyph's
+  soft edges. Loading rejects a frame whose z goes down.
 
 Animation is a list of frames, each with its own duration. Keyframed glyph
 properties, interpolated by the engine, come later.
@@ -123,6 +126,7 @@ cargo run --release -p converter -- in.png out.json --preview preview.png
 | `--brighten AMOUNT` | 0 to 1, see below. Default: 0 |
 | `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
 | `--match METHOD` | `density` or `shape`, see below. Default: `density` |
+| `--detail N` | Add up to N glyphs off the grid, see below. Default: 0 |
 | `--preview PATH` | Also render the art to a PNG |
 
 The converter writes the base layer: one glyph per cell of a grid shaped like
@@ -173,6 +177,39 @@ cell matches nothing well: `_` is drawn above the descenders.
 A release build converts a 120-column image in about 1.8 s with density
 matching, most of it building the font atlas, and 5 s with shape matching.
 
+### Detail
+
+`--detail N` adds up to N glyphs at free positions, on z = 2, over the base
+layer. z = 1 is kept for edges. The converter draws the base layer on a
+canvas at the image's resolution and compares it with the image, styled the
+way the base draws it. Then it repeats:
+
+- find the half-cell area that differs most from the image,
+- try every character there, nudged up to 2 px each way, with the colour that
+  fits best,
+- keep the best one if it cuts the difference enough.
+
+It compares squares about a sixth of a cell tall, roughly a stroke and the
+gap beside it, so the gaps inside a glyph do not count as missing detail.
+Comparing single pixels stacked glyphs up to fill those gaps and painted over
+the image. Detail glyphs are never darker than what they cover: over a game
+scene a darkening glyph would show as black ink. The converter stops early
+when no spot improves enough.
+
+On a 1137 x 1891 image at 120 columns (8,378 base glyphs), release build:
+
+| `--detail` | Placed | Time |
+|---|---|---|
+| 0 | 0 | 4.4 s |
+| 1,000 | 1,000 | 5.9 s |
+| 3,000 | 3,000 | 9.5 s |
+| 10,000 | 8,115 | 51 s |
+
+Around 1,000 to 3,000 sharpens rings, lines and sparks while the art still
+reads as characters. Past that, mid-tone areas fill with smeared glyphs.
+Glow from bright base cells shines through detail glyphs, so very bright
+areas show bands.
+
 ## Rendering
 
 - Glyphs are MSDF (multi-channel signed distance fields), so they stay sharp
@@ -204,10 +241,17 @@ matching, most of it building the font atlas, and 5 s with shape matching.
 6. Shape matching: compare each cell with every character's ink with SSIM, so
    edges become `/`, `|` or `_` instead of density shading. `--match shape`.
    Done.
-7. Detail layers: free glyphs on z = 1, 2, ... placed off the grid where the
-   drawn result differs most from the image. Measure how many layers help
-   before choosing a default.
-8. Editor.
+7. Detail layers: free glyphs on z = 2 placed off the grid where the drawn
+   result differs most from the image. `--detail N`, default 0. Done.
+8. Edge layer on z = 1: find edges in the image (gradient on every colour
+   channel, thinned to one pixel), then propose a line character for each
+   edge, strongest first, spaced one stroke length apart. A proposal is kept
+   only if it improves the canvas, as detail glyphs are, so edges the base
+   already draws, and thin lines found as two edges, add nothing. Glyphs are
+   not rotated. Each character's stroke angle, centre and length are measured
+   from the font: `/` and `\` lean about 65 to 70 degrees, `-` sits at
+   mid-height and `_` on the baseline. `--edges N` is a budget, default 0.
+9. Editor.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame

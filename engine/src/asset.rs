@@ -36,7 +36,14 @@ pub enum AssetError {
     Json(serde_json::Error),
     UnsupportedVersion(u32),
     NoFrames,
-    ZeroDuration { frame: usize },
+    ZeroDuration {
+        frame: usize,
+    },
+    /// A glyph has a lower z than the glyph before it in the same frame.
+    LayerOutOfOrder {
+        frame: usize,
+        id: u32,
+    },
     InvalidColour(String),
 }
 
@@ -61,11 +68,15 @@ impl GlyphArt {
             .enumerate()
             .map(|(index, frame)| frame.into_frame(index, pivot))
             .collect::<Result<_, _>>()?;
-        Ok(Self { frames })
+        Self::from_frames(frames)
     }
 
     /// Builds art in code. It follows the same rules as a loaded file, and frames
     /// last whole milliseconds because the file stores milliseconds.
+    ///
+    /// Within a frame, z must never go down. The renderer draws glyphs in order
+    /// and keeps a depth buffer, so a glyph listed after a higher one would be
+    /// hidden behind its soft edges, leaving a dark outline.
     pub fn from_frames(frames: Vec<ArtFrame>) -> Result<Self, AssetError> {
         if frames.is_empty() {
             return Err(AssetError::NoFrames);
@@ -73,6 +84,9 @@ impl GlyphArt {
         let too_short = |frame: &ArtFrame| frame.duration < Duration::from_millis(1);
         if let Some(frame) = frames.iter().position(too_short) {
             return Err(AssetError::ZeroDuration { frame });
+        }
+        for (index, frame) in frames.iter().enumerate() {
+            check_layer_order(index, frame)?;
         }
         Ok(Self { frames })
     }
@@ -94,6 +108,20 @@ impl GlyphArt {
             "{{\n  \"version\": {FORMAT_VERSION},\n  \"frames\": [\n{}\n  ]\n}}\n",
             frames.join(",\n")
         )
+    }
+}
+
+fn check_layer_order(index: usize, frame: &ArtFrame) -> Result<(), AssetError> {
+    let out_of_order = frame
+        .glyphs
+        .windows(2)
+        .find(|pair| pair[1].glyph.position.z < pair[0].glyph.position.z);
+    match out_of_order {
+        Some(pair) => Err(AssetError::LayerOutOfOrder {
+            frame: index,
+            id: pair[1].id,
+        }),
+        None => Ok(()),
     }
 }
 
@@ -243,6 +271,11 @@ impl fmt::Display for AssetError {
             Self::ZeroDuration { frame } => {
                 write!(formatter, "frame {frame} lasts 0 ms")
             }
+            Self::LayerOutOfOrder { frame, id } => write!(
+                formatter,
+                "glyph {id} in frame {frame} has a lower z than the glyph before \
+                 it; list glyphs from the lowest layer up"
+            ),
             Self::InvalidColour(text) => write!(formatter, "invalid colour {text:?}"),
         }
     }
@@ -363,6 +396,22 @@ mod tests {
         ));
         let one_millisecond = vec![frame(Duration::from_millis(1))];
         assert!(GlyphArt::from_frames(one_millisecond).is_ok());
+    }
+
+    #[test]
+    fn rejects_glyphs_listed_below_the_layer_before_them() {
+        let json = r##"{ "version": 1, "frames": [ { "duration_ms": 100, "glyphs": [
+            { "id": 1, "char": "a", "pos": [0, 0, 0], "colour": "#ffffff" },
+            { "id": 2, "char": "b", "pos": [0, 0, 2], "colour": "#ffffff" },
+            { "id": 3, "char": "c", "pos": [0, 0, 2], "colour": "#ffffff" },
+            { "id": 4, "char": "d", "pos": [0, 0, 1], "colour": "#ffffff" }
+        ] } ] }"##;
+        assert!(matches!(
+            GlyphArt::parse(json),
+            Err(AssetError::LayerOutOfOrder { frame: 0, id: 4 })
+        ));
+        let in_order = json.replace("[0, 0, 1]", "[0, 0, 3]");
+        assert!(GlyphArt::parse(&in_order).is_ok());
     }
 
     #[test]
