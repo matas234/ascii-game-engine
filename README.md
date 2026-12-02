@@ -448,7 +448,7 @@ that test harness, which also runs accessibility checks each frame:
 23. Behaviours: water fills any patch of faces named for it, with its shore
     at the patch's edge. Done.
 24. Walking: the height of the ground under a point, from the level's
-    surfaces, so the player walks over hills and up ramps.
+    surfaces, so the player walks over hills and up ramps. Done.
 25. The walk demo as a level built in Blender, with the timings of a level
     of its size written down here.
 
