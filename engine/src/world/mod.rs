@@ -17,4 +17,5 @@ pub mod scatter;
 pub mod shading;
 pub mod shapes;
 pub mod skin;
+pub mod stage;
 pub mod water;

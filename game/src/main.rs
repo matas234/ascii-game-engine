@@ -3,6 +3,7 @@ mod dressing;
 mod egg;
 mod fox_demo;
 mod ground;
+mod level_demo;
 mod materials_demo;
 mod pond;
 mod sphere_demo;
@@ -15,6 +16,7 @@ use engine::{Game, Settings};
 
 use crate::demo::Demo;
 use crate::fox_demo::FoxDemo;
+use crate::level_demo::LevelDemo;
 use crate::materials_demo::MaterialsDemo;
 use crate::sphere_demo::SphereDemo;
 use crate::stress::Stress;
@@ -90,6 +92,9 @@ fn main() {
 
 fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
     let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--meadow") {
+        return Box::new(LevelDemo::new().after(WALK_SNAPSHOT_TIME));
+    }
     if given("--showcase") {
         return Box::new(WalkDemo::showcase().after(WALK_SNAPSHOT_TIME));
     }

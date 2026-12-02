@@ -19,6 +19,10 @@ POND_RADIUS = 0.9375
 POND_LEVEL = 0.175
 EGG_AT = (-2.0, 0.625)
 EGG_RADIUS = 0.4375
+# A low hill the path climbs over, on the east side.
+HILL_AT = (1.375, 0.0)
+HILL_RADIUS = 0.9
+HILL_HEIGHT = 0.2
 HUT_AT = (-0.625, 0.5)
 HUT_SIZE = (0.625, 0.5, 0.4375)
 ROOF_RISE = 0.3125
@@ -56,12 +60,18 @@ def mesh_object(name, vertices, faces, materials, face_materials=None):
     return made
 
 
+def hill(x, y):
+    distance = math.hypot(x - HILL_AT[0], y - HILL_AT[1]) / HILL_RADIUS
+    rise = HILL_HEIGHT * (math.cos(math.pi * distance) + 1) / 2 if distance < 1 else 0
+    return (x, y, rise)
+
+
 def ground(turf, dirt):
     step = FIELD / FIELD_CELLS
     corner = -FIELD / 2
     row = FIELD_CELLS + 1
     vertices = [
-        (corner + x * step, corner + y * step, 0.0)
+        hill(corner + x * step, corner + y * step)
         for y in range(row)
         for x in range(row)
     ]
@@ -142,7 +152,7 @@ def build():
     bpy.context.scene["characters_per_metre"] = 8.0
     turf = material("turf", (0.1, 0.38, 0.08))
     dirt = material("dirt", (0.42, 0.28, 0.14))
-    water = material("water", (0.15, 0.4, 0.85))
+    water = material("water", (0.15, 0.4, 0.85), raindrops_per_second=2.5)
     dragon = material(
         "dragon_egg",
         (0.1, 0.35, 0.4),

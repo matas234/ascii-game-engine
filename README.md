@@ -50,9 +50,11 @@ cargo run -p game -- --walk     # the Fox walking through grass; Shift runs
 cargo run -p game -- --cloth    # the same, with a cape and a flag in the wind
 cargo run -p game -- --water    # the same, wading through a pond in the rain
 cargo run -p game -- --showcase # all of it: cape, flag, pond, scaled egg, grass
+cargo run -p game -- --meadow   # the showcase as a level made in Blender
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
+cargo run --release -p game -- --walk --frame-time  # a scene's frame, offscreen
 ```
 
 `--stress` prints the frame time every second. Use `--release` for both
@@ -450,7 +452,7 @@ that test harness, which also runs accessibility checks each frame:
 24. Walking: the height of the ground under a point, from the level's
     surfaces, so the player walks over hills and up ramps. Done.
 25. The walk demo as a level built in Blender, with the timings of a level
-    of its size written down here.
+    of its size written down here. Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -493,6 +495,11 @@ twice as wide and deep, four times the area:
 | `--showcase` | 9.9 ms | 7.2 ms |
 | `--walk`, field 4x | 27.6 ms | 6.2 ms |
 | `--showcase`, field 4x | 29.5 ms | 8.2 ms |
+
+The same scene as a level from Blender, `--meadow`, takes 10.7 ms. Its ground
+is 56,000 small triangles, so the path's edge follows the faces, and those on
+screen go into the depth map every frame. A coarser ground with the path as
+its own object would cost less.
 
 Drawing the whole world, the depth map covered every surface and every grid
 glyph was filtered and sorted each frame. Now the depth map covers the

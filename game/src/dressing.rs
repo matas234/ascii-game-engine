@@ -59,12 +59,18 @@ pub struct Clothes {
     /// The fox's surface points the cape's top edge is pinned to.
     pins: Vec<usize>,
     flag: Sheet,
+    pole: Vec3,
 }
 
 impl Clothes {
     /// `fox` is the fox's points as scattered, `worn` the same points posed
-    /// and placed in the world.
-    pub fn new(fox: &[SurfacePoint], worn: &[SurfacePoint], wind: Vec2) -> Self {
+    /// and placed in the world. The flag's pole stands at `pole`.
+    pub fn new(
+        fox: &[SurfacePoint],
+        worn: &[SurfacePoint],
+        wind: Vec2,
+        pole: Vec3,
+    ) -> Self {
         let pins = shoulder_points(fox);
         let [first, last] =
             [pins[0], pins[CAPE_COLUMNS - 1]].map(|pin| pin_at(&worn[pin]));
@@ -84,7 +90,8 @@ impl Clothes {
         Self {
             cape: Sheet::new(cape, red),
             pins,
-            flag: Sheet::new(flag(wind), flag_fabric()),
+            flag: Sheet::new(flag(wind, pole), flag_fabric()),
+            pole,
         }
     }
 
@@ -112,7 +119,7 @@ impl Clothes {
     pub fn glyphs(&self, view: &View) -> Vec<Glyph> {
         let mut glyphs = self.cape.glyphs(view);
         glyphs.extend(self.flag.glyphs(view));
-        glyphs.extend(pole());
+        glyphs.extend(pole_glyphs(self.pole));
         glyphs
     }
 }
@@ -141,10 +148,10 @@ fn shoulder_points(fox: &[SurfacePoint]) -> Vec<usize> {
         .collect()
 }
 
-/// A flag on the pole at the origin, pinned along its left edge, hanging out
-/// with the wind.
-fn flag(wind: Vec2) -> Cloth {
-    let top = Vec3::new(0.0, 0.0, POLE_HEIGHT);
+/// A flag on the pole, pinned along its left edge, hanging out with the
+/// wind.
+fn flag(wind: Vec2, pole: Vec3) -> Cloth {
+    let top = pole + Vec3::new(0.0, 0.0, POLE_HEIGHT);
     let out = wind.normalize_or(Vec2::X).extend(0.0) * FLAG_SIZE.x;
     let mut cloth =
         Cloth::new(FLAG_COLUMNS, FLAG_ROWS, top, out, -Vec3::Z * FLAG_SIZE.y);
@@ -163,10 +170,11 @@ fn flag_fabric() -> Fabric {
     }
 }
 
-fn pole() -> impl Iterator<Item = Glyph> {
+fn pole_glyphs(pole: Vec3) -> impl Iterator<Item = Glyph> {
     let marks = POLE_HEIGHT as u32;
     (0..=marks).map(move |mark| {
         let character = if mark == marks { 'o' } else { '|' };
-        Glyph::new(character, Vec3::new(0.0, 0.0, mark as f32), POLE_COLOUR)
+        let at = pole + Vec3::new(0.0, 0.0, mark as f32);
+        Glyph::new(character, at, POLE_COLOUR)
     })
 }

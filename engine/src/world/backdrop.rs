@@ -32,6 +32,8 @@ const LAYER_LIFT: f32 = 0.02;
 pub struct Surface<'a> {
     pub triangles: &'a [[Vertex; 3]],
     pub paint: &'a dyn Paint,
+    /// The surface's own colour, which the paint sees in its samples.
+    pub colour: Vec3,
 }
 
 /// Still surfaces drawn as glyphs on a grid of cells fixed to the world, so
@@ -235,12 +237,13 @@ fn paint(
             return Rgba([0, 0, 0, 0]);
         };
         let surface = &surfaces[hit.surface];
-        let sample = sample_at(
+        let mut sample = sample_at(
             &surface.triangles[hit.triangle],
             hit.weights,
             axes,
             character_width,
         );
+        sample.colour = surface.colour;
         let [red, green, blue] =
             surface.paint.colour(&sample).to_array().map(linear_to_srgb);
         Rgba([red, green, blue, u8::MAX])
@@ -309,6 +312,7 @@ mod tests {
         let surfaces = [Surface {
             triangles: &ground.triangles,
             paint: &Flat,
+            colour: Vec3::ONE,
         }];
         let axes = ViewAxes::of(&Camera::default());
         let backdrop = Backdrop::new(&surfaces, axes, 0.6);

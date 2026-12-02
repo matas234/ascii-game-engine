@@ -130,7 +130,7 @@ impl WalkDemo {
 
     pub fn dressed(mut self) -> Self {
         let (_, worn) = self.posed();
-        self.clothes = Some(Clothes::new(&self.points, &worn, WIND));
+        self.clothes = Some(Clothes::new(&self.points, &worn, WIND, Vec3::ZERO));
         self
     }
 
@@ -212,15 +212,18 @@ impl WalkDemo {
         let mut surfaces = vec![Surface {
             triangles: &self.field.triangles,
             paint: &ground,
+            colour: Vec3::ONE,
         }];
         if let Some((walls, roof)) = &self.hut {
             surfaces.push(Surface {
                 triangles: &walls.triangles,
                 paint: &stone,
+                colour: Vec3::ONE,
             });
             surfaces.push(Surface {
                 triangles: &roof.triangles,
                 paint: &tiles,
+                colour: Vec3::ONE,
             });
         }
         Backdrop::new(&surfaces, axes, character_width)

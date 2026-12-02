@@ -15,6 +15,8 @@ pub const CHARACTERS_PER_METRE: f32 = 8.0;
 pub struct Level {
     pub parts: Vec<Part>,
     pub markers: Vec<Marker>,
+    /// World units to a Blender metre, for lengths in custom properties.
+    pub characters_per_metre: f32,
 }
 
 /// The faces of one object that share a material, in the world.
@@ -83,7 +85,10 @@ impl Level {
             return Ok(Self::empty());
         };
         let scale = characters_per_metre(&scene)?;
-        let mut level = Self::empty();
+        let mut level = Self {
+            characters_per_metre: scale,
+            ..Self::empty()
+        };
         let mut nodes: Vec<(gltf::Node, Mat4)> =
             scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
         while let Some((node, parent)) = nodes.pop() {
@@ -99,6 +104,7 @@ impl Level {
         Self {
             parts: Vec::new(),
             markers: Vec::new(),
+            characters_per_metre: CHARACTERS_PER_METRE,
         }
     }
 
@@ -269,7 +275,8 @@ mod tests {
         let ground = level.parts_named("turf").next().unwrap();
         let reach = positions(ground).map(|point| point.abs().max_element());
         assert!((reach.fold(0.0, f32::max) - 42.0).abs() < 1e-3);
-        assert!(ground.triangles.iter().flatten().all(|v| v.normal.z > 0.99));
+        // The ground faces up, tilting a little on the hill.
+        assert!(ground.triangles.iter().flatten().all(|v| v.normal.z > 0.9));
         let water = level.parts_named("water").next().unwrap();
         assert!(positions(water).all(|point| (point.z - 1.4).abs() < 1e-3));
         let egg = level.parts_named("dragon_egg").next().unwrap();
