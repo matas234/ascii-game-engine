@@ -15,6 +15,8 @@ const AMBIENT: f32 = 0.12;
 // Points this close to edge-on are skipped. They bunch up at the outline,
 // where their glyphs would pile on top of each other.
 const MIN_FACING: f32 = 0.2;
+// The share of sunlight on the far face of a thin sheet that shows through.
+const SHOW_THROUGH: f32 = 0.7;
 // How far behind the nearest surface a point may be and still show.
 const DEPTH_BIAS: f32 = 0.3;
 const GROUND_COLOUR: Vec4 = Vec4::new(0.25, 0.3, 0.35, 1.0);
@@ -63,6 +65,21 @@ pub fn placed_triangles(
         .collect()
 }
 
+/// The points where the placement puts them.
+pub fn placed_points(
+    points: &[SurfacePoint],
+    placement: Placement,
+) -> Vec<SurfacePoint> {
+    points
+        .iter()
+        .map(|point| SurfacePoint {
+            position: placement.apply(point.position),
+            normal: placement.rotation * point.normal,
+            ..*point
+        })
+        .collect()
+}
+
 /// What every point drawn this frame shares: how the camera sees it, what
 /// hides it and the time.
 pub struct View<'a> {
@@ -80,8 +97,16 @@ pub fn point_glyphs<'a>(
     material: &'a dyn Material,
 ) -> impl Iterator<Item = Glyph> + 'a {
     points.iter().filter_map(move |point| {
-        let sample = sample(point, placement, view);
-        let facing = sample.normal.dot(view.axes.towards()) >= MIN_FACING;
+        let mut sample = sample(point, placement, view);
+        let towards = view.axes.towards();
+        if material.two_sided() {
+            if sample.normal.dot(towards) < 0.0 {
+                sample.normal = -sample.normal;
+            }
+            let through = light_at(-sample.normal) * SHOW_THROUGH;
+            sample.light = light_at(sample.normal).max(through);
+        }
+        let facing = sample.normal.dot(towards) >= MIN_FACING;
         let covered = view
             .depth
             .is_some_and(|depth| !depth.is_visible(sample.position, DEPTH_BIAS));

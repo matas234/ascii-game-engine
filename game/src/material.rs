@@ -33,6 +33,12 @@ pub struct Sample {
 /// Decides how a surface looks: the glyph for each point, or none.
 pub trait Material {
     fn glyph(&self, sample: &Sample) -> Option<Glyph>;
+
+    /// Whether both faces show, as on a thin sheet. The sample's normal then
+    /// always faces the camera.
+    fn two_sided(&self) -> bool {
+        false
+    }
 }
 
 /// The character's density shows the light, as the converter shades images.
@@ -145,6 +151,36 @@ impl Material for Scales {
     }
 }
 
+/// Woven cloth in stripes across its uv. Folds show as the character
+/// changes with the light: flat dashes where it is dark, dense marks where
+/// it is lit.
+pub struct Fabric {
+    pub colour: Vec3,
+    pub stripe_colour: Vec3,
+    /// Stripes from one edge of the uv to the other.
+    pub stripes: f32,
+}
+
+const WEAVE: [char; 6] = ['.', '-', '~', '=', '#', '%'];
+
+impl Material for Fabric {
+    fn glyph(&self, sample: &Sample) -> Option<Glyph> {
+        let stripe = (sample.uv.y * self.stripes) as u32 % 2 == 1;
+        let colour = if stripe {
+            self.stripe_colour
+        } else {
+            self.colour
+        };
+        let index = (sample.light * WEAVE.len() as f32) as usize;
+        let woven = Sample { colour, ..*sample };
+        Some(lit(WEAVE[index.min(WEAVE.len() - 1)], &woven))
+    }
+
+    fn two_sided(&self) -> bool {
+        true
+    }
+}
+
 /// Blades of grass that lean with a wind blowing across the field in waves.
 /// Short blades show as ticks, tall ones as strokes.
 pub struct Grass {
@@ -253,6 +289,19 @@ mod tests {
         assert_eq!((at(0.25, 0.25), at(0.75, 0.25)), ('(', ')'));
         assert_eq!(at(0.25, 0.75), '.');
         assert_eq!(at(0.25, 1.25), ')', "the next row is half a scale over");
+    }
+
+    #[test]
+    fn fabric_stripes_alternate_down_the_sheet() {
+        let fabric = Fabric {
+            colour: Vec3::X,
+            stripe_colour: Vec3::Y,
+            stripes: 4.0,
+        };
+        let at = |v: f32| fabric.glyph(&sample(Vec3::Z, Vec2::new(0.5, v), 1.0));
+        assert_eq!(at(0.1).unwrap().colour.x, 1.0);
+        assert_eq!(at(0.3).unwrap().colour.y, 1.0);
+        assert!(fabric.two_sided());
     }
 
     #[test]

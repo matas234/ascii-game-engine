@@ -5,12 +5,14 @@ use std::time::Duration;
 use engine::glam::{Vec2, Vec3};
 use engine::{Game, Input, KeyCode, Scene};
 
+use crate::dressing::Clothes;
 use crate::material::{Fur, Grass};
-use crate::model::Model;
+use crate::model::{Model, Vertex};
 use crate::occlusion::{DepthMap, ViewAxes};
 use crate::scatter::{SurfacePoint, posed_points, scatter};
 use crate::shading::{
-    Placement, View, aim_camera, placed_triangles, point_glyphs, push_back_to_front,
+    Placement, View, aim_camera, placed_points, placed_triangles, point_glyphs,
+    push_back_to_front,
 };
 use crate::shapes;
 
@@ -31,9 +33,12 @@ const COMBING: Vec3 = Vec3::new(0.0, 1.0, -0.6);
 const GRASS_COLOUR: Vec3 = Vec3::new(0.12, 0.42, 0.1);
 const WIND: Vec2 = Vec2::new(1.0, 0.4);
 const RUN_KEYS: [KeyCode; 2] = [KeyCode::ShiftLeft, KeyCode::ShiftRight];
+// Snapshots step the cloth at the game's own update rate.
+const SNAPSHOT_STEP: f32 = 1.0 / 60.0;
 
 /// The Fox walking a circle through grass, its skinned animation moving the
-/// glyphs fixed to its surface. Hold Shift to run.
+/// glyphs fixed to its surface. Hold Shift to run. Dressed, it wears a cape
+/// and circles a flag, both cloth in the wind.
 pub struct WalkDemo {
     fox: Model,
     points: Vec<SurfacePoint>,
@@ -46,6 +51,7 @@ pub struct WalkDemo {
     running: bool,
     clip_time: f32,
     time: f32,
+    clothes: Option<Clothes>,
 }
 
 impl WalkDemo {
@@ -68,12 +74,21 @@ impl WalkDemo {
             running: false,
             clip_time: 0.0,
             time: 0.0,
+            clothes: None,
         }
     }
 
-    /// Moves the fox `seconds` along, for snapshots.
+    pub fn dressed(mut self) -> Self {
+        let (_, worn) = self.posed();
+        self.clothes = Some(Clothes::new(&self.points, &worn, WIND));
+        self
+    }
+
+    /// Moves the fox `seconds` along in update-sized steps, for snapshots.
     pub fn after(mut self, seconds: f32) -> Self {
-        self.advance(seconds);
+        for _ in 0..(seconds / SNAPSHOT_STEP) as u32 {
+            self.advance(SNAPSHOT_STEP);
+        }
         self
     }
 
@@ -82,6 +97,22 @@ impl WalkDemo {
         self.along_path = (self.along_path + speed / PATH_RADIUS * seconds) % TAU;
         self.clip_time += seconds;
         self.time += seconds;
+        if self.clothes.is_none() {
+            return;
+        }
+        let (_, worn) = self.posed();
+        if let Some(clothes) = &mut self.clothes {
+            clothes.step(seconds, &worn, WIND, self.time);
+        }
+    }
+
+    /// The fox's triangles as the clip poses them now, and its surface
+    /// points posed and placed in the world.
+    fn posed(&self) -> (Vec<[Vertex; 3]>, Vec<SurfacePoint>) {
+        let clip = if self.running { self.run } else { self.walk };
+        let pose = self.fox.posed(clip, self.clip_time);
+        let worn = placed_points(&posed_points(&self.points, &pose), self.placement());
+        (pose, worn)
     }
 
     /// On the path, facing along it: the fox's -y turns to the direction of
@@ -100,12 +131,14 @@ impl Game for WalkDemo {
 
     fn draw(&self, scene: &mut Scene) {
         aim_camera(scene, PIXELS_PER_UNIT, Vec3::new(0.0, 0.0, FOX_SIZE / 5.0));
-        let clip = if self.running { self.run } else { self.walk };
-        let pose = self.fox.posed(clip, self.clip_time);
+        let (pose, worn) = self.posed();
         let placement = self.placement();
         let still = Placement::turned(0.0, Vec3::ZERO);
         let mut triangles = placed_triangles(&pose, placement);
         triangles.extend(placed_triangles(&self.field.triangles, still));
+        if let Some(clothes) = &self.clothes {
+            triangles.extend(clothes.triangles());
+        }
         let axes = ViewAxes::of(&scene.camera);
         let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
         let view = View {
@@ -120,9 +153,11 @@ impl Game for WalkDemo {
             colour: GRASS_COLOUR,
             wind: WIND,
         };
-        let points = posed_points(&self.points, &pose);
-        let fox = point_glyphs(&points, placement, &view, &fur);
-        let field = point_glyphs(&self.grass, still, &view, &grass);
-        push_back_to_front(scene, fox.chain(field).collect());
+        let mut glyphs: Vec<_> = point_glyphs(&worn, still, &view, &fur).collect();
+        glyphs.extend(point_glyphs(&self.grass, still, &view, &grass));
+        if let Some(clothes) = &self.clothes {
+            glyphs.extend(clothes.glyphs(&view));
+        }
+        push_back_to_front(scene, glyphs);
     }
 }
