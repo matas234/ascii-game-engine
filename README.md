@@ -120,6 +120,8 @@ cargo run --release -p converter -- in.png out.json --preview preview.png
 |---|---|
 | `--columns N` | Width in characters. Default: image width / 8, at most 120 |
 | `--characters TEXT` | Characters to choose from. Default: printable ASCII |
+| `--brighten AMOUNT` | 0 to 1, see below. Default: 0 |
+| `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
 | `--preview PATH` | Also render the art to a PNG |
 
 The converter writes the base layer: one glyph per cell of a grid shaped like
@@ -127,19 +129,24 @@ the font's character box, at z = 0. For each cell it:
 
 - averages the colour of the cell's visible pixels, in linear light, and the
   alpha of all its pixels,
-- scales that colour up to full brightness for the glyph, keeping its hue,
 - picks the character whose ink covers the share of the character box closest
-  to how bright the cell was. Coverage is measured from the font atlas, so the
-  ranking matches what the engine draws,
-- gives the glyph the average alpha, so half-transparent areas draw as
-  translucent glyphs.
+  to how bright the cell is. Coverage is measured from the font atlas, so the
+  ranking matches what the engine draws. Brightness is the cell's strongest
+  colour channel, so saturated colours such as pure blue get dense
+  characters too,
+- gives the glyph the average colour and alpha, so half-transparent areas
+  draw as translucent glyphs,
+- makes cells above 60% brightness glow, more the brighter they are.
 
-The colour says what colour a cell is and the ink says how bright it is. A
-brown cell at 20% brightness becomes a character that inks about 20% of its
-box, in full-brightness brown. If the glyph kept the dark colour as well, the
-cell would draw at 20% of 20%, and mid-tones would almost vanish. Brightness
-here is the cell's strongest colour channel, so saturated colours such as
-pure blue come out right too.
+A dark cell gets a sparse character in a dark colour, so it is dimmed twice:
+a brown cell at 20% draws at about 20% of 20%. That gives strong contrast,
+with dark areas fading out and bright ones standing forward. `--brighten`
+trades that contrast for detail in the dark areas. At 1 every glyph is drawn
+at full brightness and only the character shows how dark a cell is, so a cell
+at 20% draws at 20%. Values in between keep part of the darkness.
+
+Glow above about 1 turns large bright areas into white blobs, because the
+bloom of neighbouring glyphs adds up.
 
 Cells that are almost fully transparent, or match a space, get no glyph. Ids
 count from 1, row by row from the top left. The pivot is the bottom centre of

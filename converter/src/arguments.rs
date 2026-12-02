@@ -6,6 +6,10 @@ usage: converter <image.png> <art.json> [options]
   --columns N         width of the art in characters (default: image width / 8,
                       at most 120)
   --characters TEXT   characters to choose from (default: printable ASCII)
+  --brighten AMOUNT   0 to 1: 0 keeps dark colours dark, 1 draws every glyph
+                      at full brightness (default: 0)
+  --glow AMOUNT       glow strength of the brightest cells, 0 for none
+                      (default: 0.6)
   --preview PATH      also render the art to a PNG";
 
 #[derive(Debug, Default, PartialEq)]
@@ -14,6 +18,8 @@ pub struct Arguments {
     pub output: PathBuf,
     pub columns: Option<u32>,
     pub characters: Option<String>,
+    pub brighten: Option<f32>,
+    pub glow: Option<f32>,
     pub preview: Option<PathBuf>,
 }
 
@@ -42,6 +48,8 @@ impl Arguments {
         match name {
             "--columns" => self.columns = Some(parse_columns(&value)?),
             "--characters" => self.characters = Some(value),
+            "--brighten" => self.brighten = Some(parse_brighten(&value)?),
+            "--glow" => self.glow = Some(parse_glow(&value)?),
             "--preview" => self.preview = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {name}")),
         }
@@ -58,6 +66,22 @@ fn parse_columns(value: &str) -> Result<u32, String> {
     }
 }
 
+fn parse_brighten(value: &str) -> Result<f32, String> {
+    match value.parse() {
+        Ok(amount) if (0.0..=1.0).contains(&amount) => Ok(amount),
+        _ => Err(format!(
+            "--brighten takes a number from 0 to 1, not {value:?}"
+        )),
+    }
+}
+
+fn parse_glow(value: &str) -> Result<f32, String> {
+    match value.parse::<f32>() {
+        Ok(amount) if amount >= 0.0 && amount.is_finite() => Ok(amount),
+        _ => Err(format!("--glow takes a number of 0 or more, not {value:?}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,7 +92,11 @@ mod tests {
 
     #[test]
     fn reads_paths_and_options_in_any_order() {
-        let arguments = parse("--columns 40 in.png --preview p.png out.json").unwrap();
+        let arguments =
+            parse("--columns 40 in.png --preview p.png out.json --brighten 0.5")
+                .unwrap();
+        assert_eq!(arguments.brighten, Some(0.5));
+        assert_eq!(parse("a b --glow 2").unwrap().glow, Some(2.0));
         assert_eq!(arguments.input, PathBuf::from("in.png"));
         assert_eq!(arguments.output, PathBuf::from("out.json"));
         assert_eq!(arguments.columns, Some(40));
@@ -84,6 +112,8 @@ mod tests {
             "in.png out.json --columns 0",
             "in.png out.json --columns",
             "in.png out.json --colour red",
+            "in.png out.json --brighten 2",
+            "in.png out.json --glow -1",
         ] {
             assert!(parse(text).is_err(), "{text}");
         }

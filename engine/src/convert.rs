@@ -16,12 +16,23 @@ const BASE_LAYER: f32 = 0.0;
 // Cells more transparent than this count as empty.
 const MIN_VISIBLE_ALPHA: f32 = 0.05;
 const STILL_FRAME: Duration = Duration::from_secs(1);
+// Cells brighter than this start to glow, reaching full glow at full brightness.
+const GLOW_START: f32 = 0.6;
+// Stronger glow on large bright areas stacks into white blobs.
+const DEFAULT_GLOW: f32 = 0.6;
 
 pub struct ConvertOptions {
     /// Width of the art in characters.
     pub columns: u32,
     /// Characters to choose from. Space is always added.
     pub characters: String,
+    /// From 0 to 1. At 0 a glyph keeps its cell's dark colour as well as getting
+    /// a sparse character, so dark areas are dimmed twice. At 1 the colour is at
+    /// full brightness and only the character shows how dark the cell is.
+    pub brighten: f32,
+    /// Glow strength for the brightest cells. Cells below 60% brightness do not
+    /// glow. 0 turns glow off.
+    pub glow: f32,
 }
 
 impl ConvertOptions {
@@ -31,6 +42,8 @@ impl ConvertOptions {
             columns: (image.width() / PIXELS_PER_DEFAULT_COLUMN)
                 .clamp(1, MAX_DEFAULT_COLUMNS),
             characters: (' '..='~').collect(),
+            brighten: 0.0,
+            glow: DEFAULT_GLOW,
         }
     }
 }
@@ -57,7 +70,7 @@ pub fn convert_image(
     }
     let atlas = FontAtlas::build(BUNDLED_FONT);
     let ramp = CharacterRamp::new(&atlas, &options.characters)?;
-    let grid = CellGrid::new(image, options.columns, atlas.character_width);
+    let grid = CellGrid::new(image, options, atlas.character_width);
     let glyphs = grid
         .cells()
         .filter_map(|(column, row)| grid.glyph(image, &ramp, column, row))
@@ -110,11 +123,13 @@ struct CellGrid {
     cell_width: f32,
     cell_height: f32,
     character_width: f32,
+    brighten: f32,
+    glow: f32,
 }
 
 impl CellGrid {
-    fn new(image: &RgbaImage, columns: u32, character_width: f32) -> Self {
-        let columns = columns.clamp(1, image.width());
+    fn new(image: &RgbaImage, options: &ConvertOptions, character_width: f32) -> Self {
+        let columns = options.columns.clamp(1, image.width());
         let cell_width = image.width() as f32 / columns as f32;
         let ideal_rows = image.height() as f32 * character_width / cell_width;
         let rows = (ideal_rows.round() as u32).clamp(1, image.height());
@@ -124,6 +139,8 @@ impl CellGrid {
             cell_width,
             cell_height: image.height() as f32 / rows as f32,
             character_width,
+            brighten: options.brighten,
+            glow: options.glow,
         }
     }
 
@@ -149,8 +166,11 @@ impl CellGrid {
         }
         let peak = sample.colour.max_element();
         let character = ramp.closest(peak)?;
-        let colour = (sample.colour / peak).extend(sample.alpha);
-        Some(Glyph::new(character, self.position(column, row), colour))
+        let kept_darkness = peak.powf(1.0 - self.brighten.clamp(0.0, 1.0));
+        let colour = (sample.colour / peak * kept_darkness).extend(sample.alpha);
+        let mut glyph = Glyph::new(character, self.position(column, row), colour);
+        glyph.glow = glow_for(peak, self.glow);
+        Some(glyph)
     }
 
     /// The cell's centre in world units, relative to the bottom-centre pivot. The
@@ -161,6 +181,11 @@ impl CellGrid {
         let y = (self.rows - row) as f32 - 0.5;
         Vec3::new(x, y, BASE_LAYER)
     }
+}
+
+fn glow_for(brightness: f32, full_glow: f32) -> f32 {
+    let above_start = (brightness - GLOW_START) / (1.0 - GLOW_START);
+    above_start.clamp(0.0, 1.0) * full_glow
 }
 
 /// The pixels whose centres fall inside cell `index`.
@@ -237,6 +262,8 @@ mod tests {
         let options = ConvertOptions {
             columns,
             characters: characters.to_owned(),
+            brighten: 1.0,
+            glow: 0.0,
         };
         let art = convert_image(image, &options).unwrap();
         art.frames()[0].glyphs.clone()
@@ -261,6 +288,35 @@ mod tests {
         assert_eq!(glyphs[1].glyph.character, '█');
         let blue = Vec4::new(0.0, 0.0, 1.0, 1.0);
         assert!(glyphs.iter().all(|glyph| glyph.glyph.colour == blue));
+    }
+
+    #[test]
+    fn brighten_zero_keeps_the_cell_colour() {
+        let dark_blue = Rgba([0, 0, 128, 255]);
+        let options = ConvertOptions {
+            columns: 1,
+            characters: "░▒▓█".to_owned(),
+            brighten: 0.0,
+            glow: 0.0,
+        };
+        let art = convert_image(&two_cells(dark_blue, dark_blue), &options).unwrap();
+        let colour = art.frames()[0].glyphs[0].glyph.colour;
+        let expected = Vec4::new(0.0, 0.0, srgb_to_linear(128), 1.0);
+        assert!((colour - expected).length() < 1e-6, "{colour}");
+    }
+
+    #[test]
+    fn only_bright_cells_glow() {
+        let grey = Rgba([128, 128, 128, 255]);
+        let mut options = ConvertOptions::for_image(&two_cells(WHITE, grey));
+        options.columns = 1;
+        let art = convert_image(&two_cells(WHITE, grey), &options).unwrap();
+        let glows: Vec<f32> = art.frames()[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.glyph.glow)
+            .collect();
+        assert_eq!(glows, [DEFAULT_GLOW, 0.0]);
     }
 
     #[test]
@@ -304,6 +360,8 @@ mod tests {
         let options = ConvertOptions {
             columns: 1,
             characters: "a\u{1f600}".to_owned(),
+            brighten: 1.0,
+            glow: 0.0,
         };
         let result = convert_image(&two_cells(WHITE, WHITE), &options);
         assert_eq!(

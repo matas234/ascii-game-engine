@@ -54,6 +54,12 @@ fn options_for(
     if let Some(characters) = &arguments.characters {
         options.characters.clone_from(characters);
     }
+    if let Some(brighten) = arguments.brighten {
+        options.brighten = brighten;
+    }
+    if let Some(glow) = arguments.glow {
+        options.glow = glow;
+    }
     options
 }
 
