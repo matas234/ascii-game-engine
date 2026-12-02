@@ -1,6 +1,8 @@
+mod asset;
 mod bloom;
 mod camera;
 pub mod colour;
+mod flipbook;
 mod font_atlas;
 mod glyph;
 mod glyph_pass;
@@ -13,7 +15,9 @@ mod window;
 
 use std::time::Duration;
 
+pub use asset::{ArtFrame, ArtGlyph, AssetError, FORMAT_VERSION, GlyphArt};
 pub use camera::Camera;
+pub use flipbook::Flipbook;
 pub use glam;
 pub use glyph::Glyph;
 pub use scene::Scene;
