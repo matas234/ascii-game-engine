@@ -3,7 +3,7 @@ use engine::glam::{Vec2, Vec3};
 
 /// Where the camera sees a point: x and y across the screen in world units,
 /// and z its distance towards the camera.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ViewAxes {
     right: Vec3,
     up: Vec3,
@@ -18,6 +18,15 @@ impl ViewAxes {
             up,
             towards: camera.towards_camera(),
         }
+    }
+
+    pub fn towards(&self) -> Vec3 {
+        self.towards
+    }
+
+    /// A world direction as seen on screen, y up, in world units.
+    pub fn on_screen(&self, direction: Vec3) -> Vec2 {
+        Vec2::new(direction.dot(self.right), direction.dot(self.up))
     }
 
     fn project(&self, point: Vec3) -> Vec3 {

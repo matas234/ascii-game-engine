@@ -44,6 +44,7 @@ Other modes:
 ```sh
 cargo run -p game -- --sphere   # a turning sphere made of surface glyphs
 cargo run -p game -- --fox      # the Fox sample model, the same way
+cargo run -p game -- --materials  # fur, scales and grass in the wind
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
@@ -361,8 +362,10 @@ that test harness, which also runs accessibility checks each frame:
     surface, hide points that other parts cover with a depth map, and shade
     them by a sun (`--fox`). Done.
 13. Materials: rules that pick each point's character and colour from its
-    place on the surface, its light, its direction and time, such as scales,
-    grass and water. Material tiles are drawn in the editor.
+    place on the surface, its light, its direction and time. `Shaded` picks
+    density by light, `Fur` draws strokes along a combing direction, `Scales`
+    draws overlapping rims in offset rows of uv, and `Grass` leans blades in
+    waves of wind (`--materials`). Done.
 14. Animated models: glTF skinning, so the Fox walks and runs with its points
     fixed to the moving surface.
 15. Simulation: cloth and water as moving meshes that use the same surface
@@ -438,6 +441,10 @@ updates is still seen. Losing window focus releases every held key.
 - The renderer still takes only glyphs. The game hides model points that
   other parts cover with a depth map it rasterises on the CPU, so meshes are
   never drawn.
+- A material is a Rust trait: `glyph(&Sample) -> Option<Glyph>`. The sample
+  holds the point's world position and normal, its uv, its colour, its light,
+  the time and the camera's axes, so a material can draw strokes that follow
+  the surface as seen on screen.
 - Model points are scattered once, no two closer than a set spacing, so they
   spread evenly without clumps.
 - Dense effects are not capped in the engine. Measure first, then cap.

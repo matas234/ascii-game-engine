@@ -1,11 +1,14 @@
 use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 
-use engine::glam::{Quat, Vec2, Vec3};
+use engine::glam::{Vec2, Vec3};
 use engine::{Game, Input, Scene};
 
+use crate::material::Shaded;
+use crate::occlusion::ViewAxes;
+use crate::scatter::SurfacePoint;
 use crate::shading::{
-    aim_camera, faces_camera, ground_glyphs, lit_glyph, push_back_to_front,
+    Placement, View, aim_camera, ground_glyphs, point_glyphs, push_back_to_front,
 };
 
 const PIXELS_PER_UNIT: f32 = 22.0;
@@ -34,12 +37,22 @@ impl Game for SphereDemo {
     fn draw(&self, scene: &mut Scene) {
         let centre = Vec3::new(0.0, 0.0, RADIUS);
         aim_camera(scene, PIXELS_PER_UNIT, centre);
-        let towards = scene.camera.towards_camera();
-        let rotation = Quat::from_rotation_z(self.spin);
-        let sphere = surface_normals(RADIUS, scene.character_width())
-            .map(|normal| rotation * normal)
-            .filter(|&normal| faces_camera(normal, towards))
-            .map(|normal| lit_glyph(centre + normal * RADIUS, normal, SPHERE_COLOUR));
+        let points: Vec<SurfacePoint> =
+            surface_normals(RADIUS, scene.character_width())
+                .map(|normal| SurfacePoint {
+                    position: normal * RADIUS,
+                    normal,
+                    uv: Vec2::ZERO,
+                    colour: SPHERE_COLOUR,
+                })
+                .collect();
+        let view = View {
+            axes: ViewAxes::of(&scene.camera),
+            depth: None,
+            time: 0.0,
+        };
+        let placement = Placement::turned(self.spin, centre);
+        let sphere = point_glyphs(&points, placement, &view, &Shaded);
         let glyphs = ground_glyphs().chain(sphere).collect();
         push_back_to_front(scene, glyphs);
     }

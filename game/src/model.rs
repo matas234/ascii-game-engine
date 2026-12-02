@@ -24,6 +24,14 @@ struct Texture {
 }
 
 impl Model {
+    /// A mesh made in code, white all over.
+    pub fn from_triangles(triangles: Vec<[Vertex; 3]>) -> Self {
+        Self {
+            triangles,
+            texture: None,
+        }
+    }
+
     /// The first mesh in a glTF file, in its bind pose, scaled so its longest
     /// side is `size` units, standing on the ground and centred over the
     /// origin.
