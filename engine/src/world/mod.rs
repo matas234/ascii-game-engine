@@ -5,6 +5,7 @@
 pub mod area;
 pub mod backdrop;
 pub mod cloth;
+pub mod level;
 pub mod material;
 pub mod model;
 pub mod occlusion;

@@ -39,12 +39,12 @@ struct Rig {
 
 /// A vertex in the file's own space: y up and unscaled.
 #[derive(Clone, Copy, Debug)]
-struct Corner {
-    position: Vec3,
-    normal: Option<Vec3>,
-    uv: Vec2,
-    joints: [usize; 4],
-    weights: [f32; 4],
+pub(crate) struct Corner {
+    pub(crate) position: Vec3,
+    pub(crate) normal: Option<Vec3>,
+    pub(crate) uv: Vec2,
+    pub(crate) joints: [usize; 4],
+    pub(crate) weights: [f32; 4],
 }
 
 impl Corner {
@@ -226,11 +226,11 @@ fn fit(triangles: &[[Vertex; 3]], size: f32) -> Fit {
 }
 
 /// glTF is y-up and the world is z-up: a quarter turn around x.
-fn z_up(position: Vec3) -> Vec3 {
+pub(crate) fn z_up(position: Vec3) -> Vec3 {
     Vec3::new(position.x, -position.z, position.y)
 }
 
-fn read_corners(
+pub(crate) fn read_corners(
     primitive: &gltf::Primitive,
     buffers: &[gltf::buffer::Data],
 ) -> Vec<[Corner; 3]> {

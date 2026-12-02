@@ -7,7 +7,7 @@ edition.workspace = true
 bytemuck = { version = "1.25.2", features = ["derive"] }
 fdsm = "0.8.0"
 fdsm-ttf-parser = "0.2.0"
-gltf = "1.4.1"
+gltf = { version = "1.4.1", features = ["extras"] }
 glam = "0.34.3"
 image = { version = "0.25.6", default-features = false, features = ["png"] }
 nalgebra = "0.34.1"

@@ -124,6 +124,30 @@ properties, interpolated by the engine, come later.
 JSON is the format for now. A compiled binary format can follow if load times
 or file sizes call for it.
 
+## Levels
+
+A level is a glTF file exported from Blender. `engine::world::level` loads
+every object where it was placed, each group of faces with its material, and
+every empty as a marker.
+
+- **Scale**: 1 Blender metre is 8 characters tall. A custom property
+  `characters_per_metre` on the scene changes it.
+- **Materials by name**: select faces and give them a material. Its name says
+  how the engine draws them, such as `turf` or `water`; Blender's own shading
+  is ignored except for Base Color. Blender's `.001` on copied materials is
+  dropped. Faces without a material are a load error.
+- **Custom properties** on a material set its kind and settings, such as
+  `kind = scales` and `rim = #4dd9bf`. On an empty they are for the game, such
+  as `spawn = flag`.
+- **Export**: glTF Binary, with Include > Custom Properties ticked. Without
+  it the properties are dropped.
+
+`game/assets/levels/meadow.py` builds the demo's level in Blender:
+
+```sh
+blender --background --factory-startup --python game/assets/levels/meadow.py
+```
+
 ## Converting images
 
 ```sh
@@ -403,7 +427,7 @@ that test harness, which also runs accessibility checks each frame:
 21. Levels from Blender: a level is a glTF file. Every object keeps its
     place, turn and scale; 1 Blender metre is 8 characters. Each face's
     material name picks how it is drawn. Empties with custom properties are
-    markers the game reads, such as where the player starts.
+    markers the game reads, such as where the player starts. Done.
 22. Material kinds: a game registers kinds by name, such as `scales` or
     `beach`, each a Rust type read from the material's custom properties in
     Blender. A surface can have a grid paint, free glyphs on scattered
