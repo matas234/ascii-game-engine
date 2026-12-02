@@ -139,6 +139,13 @@ every empty as a marker.
 - **Custom properties** on a material set its kind and settings, such as
   `kind = scales` and `rim = #4dd9bf`. On an empty they are for the game, such
   as `spawn = flag`.
+- **Kinds**: a material's kind is its `kind` property, or else its name.
+  Built in are `turf` (grid tufts, with blades near actors and in gusts),
+  `dirt` and `courses` on the grid, and `shaded`, `fur`, `scales`, `fabric`
+  and `grass` as free glyphs. A game adds its own with `Kinds::add_free`,
+  `add_grid` or `add`. The other properties are the kind's fields; a name it
+  does not have is a load error. Colours are `#rrggbb` or three linear
+  numbers. `spacing` sets how far apart free glyphs are.
 - **Export**: glTF Binary, with Include > Custom Properties ticked. Without
   it the properties are dropped.
 
@@ -432,7 +439,7 @@ that test harness, which also runs accessibility checks each frame:
     `beach`, each a Rust type read from the material's custom properties in
     Blender. A surface can have a grid paint, free glyphs on scattered
     points, and a behaviour, in any mix. Unknown names and misspelt
-    properties are load errors that name the object and material.
+    properties are load errors that name the object and material. Done.
 23. Behaviours: water fills any patch of faces named for it, with its shore
     at the patch's edge.
 24. Walking: the height of the ground under a point, from the level's

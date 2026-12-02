@@ -2,7 +2,9 @@ use std::f32::consts::PI;
 
 use crate::Glyph;
 use glam::{Quat, Vec2, Vec3};
+use serde::Deserialize;
 
+use crate::world::kinds::colour;
 use crate::world::occlusion::ViewAxes;
 use crate::world::shading::sun;
 
@@ -87,6 +89,8 @@ pub fn hash(point: Vec2) -> f32 {
 
 /// Strokes lying along the surface in the combing direction, like fur or
 /// hair. Shadowed fur thins to specks.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Fur {
     /// The direction the fur is combed on the model, such as tailwards and
     /// down. Each point uses the part of it that lies along the surface.
@@ -123,9 +127,12 @@ impl Material for Fur {
 /// Overlapping scales in offset rows, like a dragon's hide. Each scale's lower
 /// rim draws as `(` and `)`, its upper half as a dim dot, and rims facing the
 /// sun glint.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scales {
     /// Scales per unit of uv, across and down.
     pub per_uv: Vec2,
+    #[serde(deserialize_with = "colour")]
     pub rim_colour: Vec3,
 }
 
@@ -163,8 +170,12 @@ impl Material for Scales {
 /// Woven cloth in stripes across its uv. Folds show as the character
 /// changes with the light: flat dashes where it is dark, dense marks where
 /// it is lit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Fabric {
+    #[serde(deserialize_with = "colour")]
     pub colour: Vec3,
+    #[serde(deserialize_with = "colour")]
     pub stripe_colour: Vec3,
     /// Stripes from one edge of the uv to the other.
     pub stripes: f32,
@@ -246,9 +257,30 @@ impl Material for Ripples {
     }
 }
 
+/// Grass drawn only where something stirs it: near an actor or under a
+/// gust's crest. Turf on the grid stands in for the rest.
+pub struct StirredGrass(pub Grass);
+
+// How near an actor, and how strong a gust, stirs a blade.
+const STIRRED_NEAR: f32 = 5.0;
+const STIRRED_GUST: f32 = 0.93;
+
+impl Material for StirredGrass {
+    fn glyph(&self, sample: &Sample) -> Option<Glyph> {
+        let ground = sample.position.truncate();
+        let near = |actor: &Vec3| actor.truncate().distance(ground) < STIRRED_NEAR;
+        let stirred = sample.actors.iter().any(near)
+            || self.0.gust(ground, sample.time) > STIRRED_GUST;
+        stirred.then(|| self.0.glyph(sample)).flatten()
+    }
+}
+
 /// Blades of grass that lean with a wind blowing across the field in waves.
 /// Short blades show as ticks, tall ones as strokes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Grass {
+    #[serde(deserialize_with = "colour")]
     pub colour: Vec3,
     /// The wind's direction on the ground.
     pub wind: Vec2,

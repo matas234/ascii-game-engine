@@ -1,5 +1,7 @@
 use glam::{Vec2, Vec3};
+use serde::Deserialize;
 
+use crate::world::kinds::colour;
 use crate::world::material::Sample;
 
 /// The colour of a grid material at one point of its surface. The backdrop
@@ -39,12 +41,77 @@ pub fn in_cells(sample: &Sample) -> Vec2 {
     Vec2::new(seen.x / sample.character_width, seen.y)
 }
 
+// Tufts per cell across and down, and the share of sites with a tuft.
+const TUFTS_PER_CELL: Vec2 = Vec2::new(1.0, 1.0);
+const TUFT_CHANCE: f32 = 0.35;
+// The bare turf between tufts, against a lit tuft.
+const TURF_FLOOR: f32 = 0.04;
+// Stones per cell across and down, and the share of sites with a stone.
+const STONES_PER_CELL: Vec2 = Vec2::new(3.0, 3.0);
+const STONE_CHANCE: f32 = 0.12;
+const DIRT_FLOOR: f32 = 0.1;
+const DIRT_VARIETY: f32 = 0.15;
+
+/// How bright turf is at a point, in cells: a tuft is one or two short strokes in the top half of a cell, which
+/// the converter draws as `'` or `"`.
+pub fn turf_shade(cells: Vec2) -> f32 {
+    let site = cells * TUFTS_PER_CELL;
+    let inside = site - site.floor();
+    let kind = cell_noise(site);
+    if kind >= TUFT_CHANCE || inside.y < 0.45 {
+        return TURF_FLOOR;
+    }
+    let strokes: &[f32] = if kind < TUFT_CHANCE / 2.0 {
+        &[0.5]
+    } else {
+        &[0.3, 0.7]
+    };
+    let in_stroke = strokes.iter().any(|&x| (inside.x - x).abs() < 0.1);
+    if in_stroke { 1.0 } else { TURF_FLOOR }
+}
+
+/// How bright dirt is at a point, in cells: packed earth whose shade changes from cell to cell, with a few stones.
+pub fn dirt_shade(cells: Vec2) -> f32 {
+    let floor = DIRT_FLOOR + DIRT_VARIETY * cell_noise(cells + Vec2::splat(7.0));
+    let site = cells * STONES_PER_CELL;
+    let stone = cell_noise(site + Vec2::splat(31.0)) < STONE_CHANCE;
+    let inside = site - site.floor();
+    let in_stone = (inside - 0.5).length() < 0.2;
+    if stone && in_stone { 1.0 } else { floor }
+}
+
+/// Short grass: sparse tufts in the surface's colour.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Turf {}
+
+impl Paint for Turf {
+    fn colour(&self, sample: &Sample) -> Vec3 {
+        lit(sample.colour * turf_shade(in_cells(sample)), sample)
+    }
+}
+
+/// Packed earth with a few stones, in the surface's colour.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dirt {}
+
+impl Paint for Dirt {
+    fn colour(&self, sample: &Sample) -> Vec3 {
+        lit(sample.colour * dirt_shade(in_cells(sample)), sample)
+    }
+}
+
 /// Courses of bricks or tiles that line up with the cells: each course is
 /// one cell tall, joints fall at the bottom of the cell, and every other
 /// course is shifted by half a brick. The joints are the bright part, so the
 /// converter draws the courses as lines such as `_` and `|`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Courses {
+    #[serde(deserialize_with = "colour")]
     pub brick: Vec3,
+    #[serde(deserialize_with = "colour")]
     pub joint: Vec3,
     /// Bricks are this many cells wide.
     pub cells_wide: f32,

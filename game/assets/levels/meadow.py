@@ -148,10 +148,24 @@ def build():
         (0.1, 0.35, 0.4),
         kind="scales",
         per_uv=[28.0, 14.0],
-        rim="#4dd9bf",
+        rim_colour="#4dd9bf",
     )
-    stone = material("stone", (0.1, 0.09, 0.08))
-    tiles = material("roof_tiles", (0.12, 0.04, 0.02))
+    stone = material(
+        "stone",
+        (0.1, 0.09, 0.08),
+        kind="courses",
+        brick=[0.1, 0.09, 0.08],
+        joint=[0.7, 0.65, 0.55],
+        cells_wide=3.0,
+    )
+    tiles = material(
+        "roof_tiles",
+        (0.12, 0.04, 0.02),
+        kind="courses",
+        brick=[0.12, 0.04, 0.02],
+        joint=[0.85, 0.3, 0.15],
+        cells_wide=2.0,
+    )
     ground(turf, dirt)
     pond(water)
     egg(dragon)
