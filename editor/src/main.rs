@@ -3,8 +3,10 @@ mod brush;
 mod canvas;
 mod document;
 mod history;
+mod mirror;
 mod panels;
 mod picking;
+mod transform;
 
 use std::path::PathBuf;
 

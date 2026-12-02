@@ -7,16 +7,24 @@ use eframe::egui::{
 use engine::glam::Vec2;
 use engine::{ArtFrame, Glyph};
 
-use crate::brush::Brush;
+use crate::brush::{Brush, CellGrid};
 use crate::canvas::{Canvas, CanvasView};
 use crate::document::Document;
 use crate::panels::{self, FrameAction};
-use crate::picking::glyph_at;
+use crate::transform::Selection;
 
+mod clipboard;
+mod select;
 #[cfg(test)]
 mod tests;
+mod text;
+
+use select::SelectDrag;
+use text::TextCursor;
 
 const SELECTION_COLOUR: Color32 = Color32::from_rgb(80, 200, 255);
+const PIVOT_COLOUR: Color32 = Color32::from_rgb(255, 160, 40);
+const PIVOT_ARM_POINTS: f32 = 6.0;
 // Dabs along a stroke are at most this fraction of the brush radius apart.
 const DAB_SPACING: f32 = 0.5;
 const MIN_DAB_SPACING: f32 = 0.1;
@@ -27,6 +35,8 @@ const FRAMING_MARGIN: f32 = 1.0;
 enum Tool {
     Select,
     Brush,
+    Text,
+    Pivot,
 }
 
 pub struct EditorApp {
@@ -34,19 +44,18 @@ pub struct EditorApp {
     canvas: Canvas,
     tool: Tool,
     brush: Brush,
-    /// The selected glyph's id, so the selection follows it across frames.
-    selected: Option<u32>,
+    selection: Selection,
+    select_drag: SelectDrag,
+    text_cursor: Option<TextCursor>,
     frame: usize,
     playback: Option<Duration>,
-    stroke: StrokeState,
+    /// Counts brush strokes, drags and runs of typing, each one undo step.
+    gesture_count: u32,
+    last_dab: Option<Vec2>,
+    /// Where the pointer is over the canvas, in world units.
+    pointer_world: Option<Vec2>,
     status: String,
     needs_framing: bool,
-}
-
-#[derive(Default)]
-struct StrokeState {
-    count: u32,
-    last_dab: Option<Vec2>,
 }
 
 impl EditorApp {
@@ -60,10 +69,14 @@ impl EditorApp {
             canvas: Canvas::new(render_state),
             tool: Tool::Select,
             brush: Brush::default(),
-            selected: None,
+            selection: Selection::new(),
+            select_drag: SelectDrag::None,
+            text_cursor: None,
             frame: 0,
             playback: None,
-            stroke: StrokeState::default(),
+            gesture_count: 0,
+            last_dab: None,
+            pointer_world: None,
             status: String::new(),
             needs_framing: true,
         };
@@ -77,12 +90,9 @@ impl EditorApp {
         &self.document.frames()[self.frame]
     }
 
-    fn selected_index(&self) -> Option<usize> {
-        let id = self.selected?;
-        self.current_frame()
-            .glyphs
-            .iter()
-            .position(|glyph| glyph.id == id)
+    fn next_gesture(&mut self) -> u32 {
+        self.gesture_count += 1;
+        self.gesture_count
     }
 
     fn open_path(&mut self, path: &Path) {
@@ -100,7 +110,8 @@ impl EditorApp {
     fn replace_document(&mut self, document: Document) {
         self.document = document;
         self.frame = 0;
-        self.selected = None;
+        self.selection.clear();
+        self.text_cursor = None;
         self.playback = None;
         self.needs_framing = true;
     }
@@ -109,6 +120,7 @@ impl EditorApp {
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_shortcuts(ui.ctx());
+        self.handle_clipboard(ui.ctx());
         self.advance_playback(ui.ctx());
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::left("tools")
@@ -163,44 +175,26 @@ impl EditorApp {
     }
 
     fn tool_panel(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.tool, Tool::Select, "Select (V)");
             ui.selectable_value(&mut self.tool, Tool::Brush, "Brush (B)");
+            ui.selectable_value(&mut self.tool, Tool::Text, "Text (T)");
+            ui.selectable_value(&mut self.tool, Tool::Pivot, "Pivot (P)");
         });
         ui.separator();
         match self.tool {
             Tool::Brush => panels::brush_settings(ui, &mut self.brush),
-            Tool::Select => self.inspector(ui),
+            Tool::Select => self.select_panel(ui),
+            Tool::Text => panels::text_settings(ui, &mut self.brush),
+            Tool::Pivot => {
+                ui.label("Click where the pivot goes. It snaps to half cells.");
+            }
         }
         ui.separator();
+        if ui.button("Flip asset").clicked() {
+            self.document.flip_asset();
+        }
         ui.label("Right or middle drag pans. Scroll zooms.");
-    }
-
-    fn inspector(&mut self, ui: &mut egui::Ui) {
-        let Some(index) = self.selected_index() else {
-            ui.label("Click a glyph to select it.");
-            return;
-        };
-        let art_glyph = self.current_frame().glyphs[index];
-        let mut glyph = art_glyph.glyph;
-        let action = panels::glyph_inspector(ui, art_glyph.id, &mut glyph);
-        if action.changed {
-            self.document.set_glyph(self.frame, index, glyph);
-        }
-        if action.copy_to_brush {
-            self.brush.character = glyph.character;
-            self.brush.colour = glyph.colour;
-        }
-        if action.delete {
-            self.delete_selected();
-        }
-    }
-
-    fn delete_selected(&mut self) {
-        if let Some(index) = self.selected_index() {
-            self.document.remove_glyph(self.frame, index);
-            self.selected = None;
-        }
     }
 }
 
@@ -275,9 +269,15 @@ impl EditorApp {
             .map(|g| g.glyph)
             .collect();
         let view = self.canvas.show(ui, &glyphs);
+        self.pointer_world = view.pointer_world();
+        if self.tool != Tool::Text {
+            self.text_cursor = None;
+        }
         match self.tool {
-            Tool::Select => self.select_at_click(&view),
+            Tool::Select => self.use_select_tool(ui, &view),
             Tool::Brush => self.paint_with_brush(ui, &view),
+            Tool::Text => self.use_text_tool(ui, &view),
+            Tool::Pivot => self.use_pivot_tool(&view),
         }
         self.draw_overlay(ui, &view);
     }
@@ -302,15 +302,27 @@ impl EditorApp {
             .frame_bounds(minimum - margin, maximum + margin, size);
     }
 
-    fn select_at_click(&mut self, view: &CanvasView) {
+    /// Moves the pivot to the clicked point, snapped to half cells, and keeps
+    /// the art where it was on screen.
+    fn use_pivot_tool(&mut self, view: &CanvasView) {
         if !view.response.clicked_by(PointerButton::Primary) {
             return;
         }
-        let width = self.canvas.character_width();
-        let picked = view
-            .pointer_world()
-            .and_then(|point| glyph_at(self.current_frame(), point, width));
-        self.selected = picked.map(|index| self.current_frame().glyphs[index].id);
+        let Some(point) = view.pointer_world() else {
+            return;
+        };
+        let grid = self.grid();
+        let half_cell = grid.cell_size / 2.0;
+        let steps = ((point - grid.origin) / half_cell).round();
+        let pivot = grid.origin + steps * half_cell;
+        self.document.move_pivot(pivot);
+        self.canvas.camera.centre -= pivot;
+        self.tool = Tool::Select;
+        self.status = "Pivot set".to_owned();
+    }
+
+    fn grid(&self) -> CellGrid {
+        CellGrid::for_frame(self.current_frame(), self.canvas.character_width())
     }
 
     fn paint_with_brush(&mut self, ui: &egui::Ui, view: &CanvasView) {
@@ -320,48 +332,50 @@ impl EditorApp {
             primary_down && view.response.is_pointer_button_down_on(),
             point,
         ) else {
-            self.stroke.last_dab = None;
+            self.last_dab = None;
             return;
         };
-        if self.stroke.last_dab.is_none() {
-            self.stroke.count += 1;
+        if self.last_dab.is_none() {
+            self.next_gesture();
         }
         let spacing = (self.brush.radius * DAB_SPACING).max(MIN_DAB_SPACING);
         let width = self.canvas.character_width();
-        for dab in crate::brush::dabs_between(self.stroke.last_dab, point, spacing) {
+        for dab in crate::brush::dabs_between(self.last_dab, point, spacing) {
             self.document.apply_brush(
-                self.stroke.count,
+                self.gesture_count,
                 self.frame,
                 &self.brush,
                 dab,
                 width,
             );
         }
-        self.stroke.last_dab = Some(point);
+        self.last_dab = Some(point);
     }
 
     fn draw_overlay(&self, ui: &egui::Ui, view: &CanvasView) {
         let painter = ui.painter_at(view.response.rect);
-        let outline = Stroke::new(1.5, SELECTION_COLOUR);
-        if let Some(index) = self.selected_index() {
-            let glyph = self.current_frame().glyphs[index].glyph;
-            let half =
-                Vec2::new(self.canvas.character_width(), 1.0) * glyph.scale / 2.0;
-            let centre = glyph.position.truncate();
-            let corners = [centre - half, centre + half]
-                .map(|corner| view.world_to_screen(corner));
-            let rect = egui::Rect::from_two_pos(corners[0], corners[1]);
-            painter.rect_stroke(rect, 0.0, outline, egui::StrokeKind::Outside);
-        }
+        self.draw_selection(&painter, view);
+        self.draw_text_cursor(&painter, view);
+        draw_pivot(&painter, view);
         if let (Tool::Brush, Some(position)) = (self.tool, view.response.hover_pos()) {
             let radius = view.world_length(self.brush.radius).max(2.0);
-            painter.circle_stroke(position, radius, outline);
+            painter.circle_stroke(position, radius, Stroke::new(1.5, SELECTION_COLOUR));
         }
+    }
+
+    /// The screen box of a cell the size of a glyph at `scale`, centred on
+    /// `centre`.
+    fn cell_rect(&self, view: &CanvasView, centre: Vec2, scale: f32) -> egui::Rect {
+        let half = Vec2::new(self.canvas.character_width(), 1.0) * scale / 2.0;
+        let corners = [centre - half, centre + half];
+        let [first, second] = corners.map(|corner| view.world_to_screen(corner));
+        egui::Rect::from_two_pos(first, second)
     }
 }
 
 impl EditorApp {
     fn handle_shortcuts(&mut self, context: &egui::Context) {
+        let typing = context.egui_wants_keyboard_input() || self.text_cursor.is_some();
         let pressed = |modifiers, key| {
             context.input_mut(|input| {
                 input.consume_shortcut(&KeyboardShortcut::new(modifiers, key))
@@ -381,7 +395,10 @@ impl EditorApp {
         if pressed(Modifiers::COMMAND, Key::O) {
             self.open_dialog();
         }
-        if !context.egui_wants_keyboard_input() {
+        if !typing && pressed(Modifiers::COMMAND, Key::A) {
+            self.select_all();
+        }
+        if !typing {
             self.handle_plain_keys(context);
         }
     }
@@ -389,14 +406,25 @@ impl EditorApp {
     fn handle_plain_keys(&mut self, context: &egui::Context) {
         let pressed = |key| context.input(|input| input.key_pressed(key));
         let last = self.document.frames().len() - 1;
-        if pressed(Key::V) {
-            self.tool = Tool::Select;
-        }
-        if pressed(Key::B) {
-            self.tool = Tool::Brush;
+        let tools = [
+            (Key::V, Tool::Select),
+            (Key::B, Tool::Brush),
+            (Key::T, Tool::Text),
+            (Key::P, Tool::Pivot),
+        ];
+        for (key, tool) in tools {
+            if pressed(key) {
+                self.tool = tool;
+            }
         }
         if pressed(Key::Delete) {
-            self.delete_selected();
+            self.delete_selection();
+        }
+        if pressed(Key::H) {
+            self.flip_selection();
+        }
+        if pressed(Key::Escape) {
+            self.selection.clear();
         }
         if pressed(Key::Space) {
             self.toggle_playback();
@@ -471,6 +499,17 @@ impl EditorApp {
             Err(error) => format!("Cannot save {}: {error:?}", path.display()),
         };
     }
+}
+
+/// A cross at the asset's pivot, the origin its glyph positions are
+/// relative to.
+fn draw_pivot(painter: &egui::Painter, view: &CanvasView) {
+    let centre = view.world_to_screen(Vec2::ZERO);
+    let stroke = Stroke::new(1.5, PIVOT_COLOUR);
+    let across = egui::vec2(PIVOT_ARM_POINTS, 0.0);
+    painter.line_segment([centre - across, centre + across], stroke);
+    let down = egui::vec2(0.0, PIVOT_ARM_POINTS);
+    painter.line_segment([centre - down, centre + down], stroke);
 }
 
 fn art_file_dialog() -> rfd::FileDialog {
