@@ -1,3 +1,5 @@
+mod shape;
+
 use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
@@ -9,6 +11,7 @@ use crate::asset::{ArtFrame, ArtGlyph, GlyphArt};
 use crate::colour::srgb_to_linear;
 use crate::font_atlas::{BUNDLED_FONT, FontAtlas};
 use crate::glyph::Glyph;
+use shape::{ShapeMatcher, brightness_grid};
 
 const PIXELS_PER_DEFAULT_COLUMN: u32 = 8;
 const MAX_DEFAULT_COLUMNS: u32 = 120;
@@ -33,6 +36,17 @@ pub struct ConvertOptions {
     /// Glow strength for the brightest cells. Cells below 60% brightness do not
     /// glow. 0 turns glow off.
     pub glow: f32,
+    pub matching: Matching,
+}
+
+/// How a cell's character is chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Matching {
+    /// By how much ink the character has: shading without shapes.
+    Density,
+    /// By how much the character's ink pattern looks like the cell, so edges
+    /// become `/`, `|` or `_`.
+    Shape,
 }
 
 impl ConvertOptions {
@@ -44,6 +58,7 @@ impl ConvertOptions {
             characters: (' '..='~').collect(),
             brighten: 0.0,
             glow: DEFAULT_GLOW,
+            matching: Matching::Density,
         }
     }
 }
@@ -57,10 +72,9 @@ pub enum ConvertError {
 /// Turns an image into one frame of glyph art: a base layer of glyphs centred on a
 /// grid of character cells, with the pivot at the image's bottom centre.
 ///
-/// The glyph's colour is the cell's average colour scaled up to full brightness,
-/// and its ink coverage makes up the rest: a cell at 20% gets a character that
-/// inks about 20% of its box. Together they draw the cell's colour. The glyph
-/// also takes the cell's average alpha.
+/// Each glyph takes its cell's average colour and alpha. `options.matching` picks
+/// the character, and `options.brighten` sets how much darkness the colour
+/// keeps.
 pub fn convert_image(
     image: &RgbaImage,
     options: &ConvertOptions,
@@ -69,11 +83,11 @@ pub fn convert_image(
         return Err(ConvertError::EmptyImage);
     }
     let atlas = FontAtlas::build(BUNDLED_FONT);
-    let ramp = CharacterRamp::new(&atlas, &options.characters)?;
+    let matcher = Matcher::new(&atlas, options)?;
     let grid = CellGrid::new(image, options, atlas.character_width);
     let glyphs = grid
         .cells()
-        .filter_map(|(column, row)| grid.glyph(image, &ramp, column, row))
+        .filter_map(|(column, row)| grid.glyph(image, &matcher, column, row))
         .zip(1..)
         .map(|(glyph, id)| ArtGlyph { id, glyph })
         .collect();
@@ -84,25 +98,67 @@ pub fn convert_image(
     Ok(GlyphArt::from_frames(vec![frame]).expect("one frame longer than zero"))
 }
 
+enum Matcher {
+    Density(CharacterRamp),
+    Shape(ShapeMatcher),
+}
+
+impl Matcher {
+    fn new(atlas: &FontAtlas, options: &ConvertOptions) -> Result<Self, ConvertError> {
+        let candidates = candidates(atlas, &options.characters)?;
+        Ok(match options.matching {
+            Matching::Density => Self::Density(CharacterRamp::new(atlas, &candidates)),
+            Matching::Shape => Self::Shape(ShapeMatcher::new(atlas, &candidates)),
+        })
+    }
+
+    fn pick(
+        &self,
+        image: &RgbaImage,
+        pixels: &CellPixels,
+        sample: &CellSample,
+    ) -> Option<char> {
+        match self {
+            Self::Density(ramp) => ramp.closest(sample.colour.max_element()),
+            Self::Shape(shapes) => {
+                let grid = brightness_grid(image, &pixels.xs, &pixels.ys, sample.alpha);
+                shapes.closest(&grid)
+            }
+        }
+    }
+}
+
+/// The characters to choose from, plus space.
+fn candidates(atlas: &FontAtlas, characters: &str) -> Result<Vec<char>, ConvertError> {
+    characters
+        .chars()
+        .chain([' '])
+        .map(|character| match atlas.contains(character) {
+            true => Ok(character),
+            false => Err(ConvertError::MissingCharacter(character)),
+        })
+        .collect()
+}
+
 /// Candidate characters and their ink coverage, scaled so the densest is 1.
 struct CharacterRamp {
     entries: Vec<(char, f32)>,
 }
 
 impl CharacterRamp {
-    fn new(atlas: &FontAtlas, characters: &str) -> Result<Self, ConvertError> {
-        let mut entries = Vec::new();
-        for character in characters.chars().chain([' ']) {
-            let coverage = atlas
-                .ink_coverage(character)
-                .ok_or(ConvertError::MissingCharacter(character))?;
-            entries.push((character, coverage));
-        }
+    fn new(atlas: &FontAtlas, characters: &[char]) -> Self {
+        let mut entries: Vec<(char, f32)> = characters
+            .iter()
+            .map(|&character| {
+                let coverage = atlas.ink_coverage(character);
+                (character, coverage.expect("candidates are in the font"))
+            })
+            .collect();
         let densest = entries.iter().map(|entry| entry.1).fold(0.0, f32::max);
         if densest > 0.0 {
             entries.iter_mut().for_each(|entry| entry.1 /= densest);
         }
-        Ok(Self { entries })
+        Self { entries }
     }
 
     /// `None` when the closest match has no ink.
@@ -154,18 +210,20 @@ impl CellGrid {
     fn glyph(
         &self,
         image: &RgbaImage,
-        ramp: &CharacterRamp,
+        matcher: &Matcher,
         column: u32,
         row: u32,
     ) -> Option<Glyph> {
-        let pixels_x = pixel_span(column, self.cell_width);
-        let pixels_y = pixel_span(row, self.cell_height);
-        let sample = CellSample::average(image, pixels_x, pixels_y);
+        let pixels = CellPixels {
+            xs: pixel_span(column, self.cell_width),
+            ys: pixel_span(row, self.cell_height),
+        };
+        let sample = CellSample::average(image, &pixels);
         if sample.alpha < MIN_VISIBLE_ALPHA {
             return None;
         }
         let peak = sample.colour.max_element();
-        let character = ramp.closest(peak)?;
+        let character = matcher.pick(image, &pixels, &sample)?;
         let kept_darkness = peak.powf(1.0 - self.brighten.clamp(0.0, 1.0));
         let colour = (sample.colour / peak * kept_darkness).extend(sample.alpha);
         let mut glyph = Glyph::new(character, self.position(column, row), colour);
@@ -195,6 +253,12 @@ fn pixel_span(index: u32, cell_size: f32) -> Range<u32> {
     start..end.max(start + 1)
 }
 
+/// The pixels of one cell.
+struct CellPixels {
+    xs: Range<u32>,
+    ys: Range<u32>,
+}
+
 /// A cell's average linear colour, weighted by alpha, and its average alpha.
 struct CellSample {
     colour: Vec3,
@@ -202,9 +266,11 @@ struct CellSample {
 }
 
 impl CellSample {
-    fn average(image: &RgbaImage, xs: Range<u32>, ys: Range<u32>) -> Self {
+    fn average(image: &RgbaImage, pixels: &CellPixels) -> Self {
+        let CellPixels { xs, ys } = pixels;
         let pixel_count = (xs.len() * ys.len()) as f32;
         let (weighted_colour, total_alpha) = ys
+            .clone()
             .flat_map(|y| xs.clone().map(move |x| (x, y)))
             .map(|(x, y)| linear_rgba(image.get_pixel(x, y).0))
             .fold((Vec3::ZERO, 0.0), |(colour, alpha), pixel| {
@@ -264,6 +330,7 @@ mod tests {
             characters: characters.to_owned(),
             brighten: 1.0,
             glow: 0.0,
+            matching: Matching::Density,
         };
         let art = convert_image(image, &options).unwrap();
         art.frames()[0].glyphs.clone()
@@ -298,6 +365,7 @@ mod tests {
             characters: "░▒▓█".to_owned(),
             brighten: 0.0,
             glow: 0.0,
+            matching: Matching::Density,
         };
         let art = convert_image(&two_cells(dark_blue, dark_blue), &options).unwrap();
         let colour = art.frames()[0].glyphs[0].glyph.colour;
@@ -355,6 +423,33 @@ mod tests {
         assert!(glyphs.iter().all(|glyph| glyph.glyph.position.y == 0.5));
     }
 
+    /// One cell, 9 x 20 pixels, white where `is_ink` says so and black elsewhere.
+    fn shape_cell(is_ink: impl Fn(u32, u32) -> bool) -> char {
+        let image = RgbaImage::from_fn(9, 20, |x, y| {
+            if is_ink(x, y) {
+                WHITE
+            } else {
+                Rgba([0, 0, 0, 255])
+            }
+        });
+        let mut options = ConvertOptions::for_image(&image);
+        options.columns = 1;
+        options.characters = r"|-_/\".to_owned();
+        options.matching = Matching::Shape;
+        let art = convert_image(&image, &options).unwrap();
+        art.frames()[0].glyphs[0].glyph.character
+    }
+
+    #[test]
+    fn shape_matching_follows_lines() {
+        assert_eq!(shape_cell(|x, _| x == 4), '|');
+        assert_eq!(shape_cell(|_, y| y == 10), '-');
+        // The underscore sits on the baseline, above the descenders.
+        assert_eq!(shape_cell(|_, y| (15..=16).contains(&y)), '_');
+        assert_eq!(shape_cell(|x, y| x.abs_diff(8 - y * 8 / 19) <= 1), '/');
+        assert_eq!(shape_cell(|x, y| x.abs_diff(y * 8 / 19) <= 1), '\\');
+    }
+
     #[test]
     fn rejects_characters_the_font_lacks() {
         let options = ConvertOptions {
@@ -362,6 +457,7 @@ mod tests {
             characters: "a\u{1f600}".to_owned(),
             brighten: 1.0,
             glow: 0.0,
+            matching: Matching::Density,
         };
         let result = convert_image(&two_cells(WHITE, WHITE), &options);
         assert_eq!(

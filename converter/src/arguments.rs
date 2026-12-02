@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use engine::Matching;
+
 pub const USAGE: &str = "\
 usage: converter <image.png> <art.json> [options]
 
@@ -10,6 +12,8 @@ usage: converter <image.png> <art.json> [options]
                       at full brightness (default: 0)
   --glow AMOUNT       glow strength of the brightest cells, 0 for none
                       (default: 0.6)
+  --match METHOD      density: shade by how much ink a character has
+                      shape: also follow edges with / | _ (default: density)
   --preview PATH      also render the art to a PNG";
 
 #[derive(Debug, Default, PartialEq)]
@@ -20,6 +24,7 @@ pub struct Arguments {
     pub characters: Option<String>,
     pub brighten: Option<f32>,
     pub glow: Option<f32>,
+    pub matching: Option<Matching>,
     pub preview: Option<PathBuf>,
 }
 
@@ -50,6 +55,7 @@ impl Arguments {
             "--characters" => self.characters = Some(value),
             "--brighten" => self.brighten = Some(parse_brighten(&value)?),
             "--glow" => self.glow = Some(parse_glow(&value)?),
+            "--match" => self.matching = Some(parse_matching(&value)?),
             "--preview" => self.preview = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {name}")),
         }
@@ -82,6 +88,14 @@ fn parse_glow(value: &str) -> Result<f32, String> {
     }
 }
 
+fn parse_matching(value: &str) -> Result<Matching, String> {
+    match value {
+        "density" => Ok(Matching::Density),
+        "shape" => Ok(Matching::Shape),
+        _ => Err(format!("--match takes density or shape, not {value:?}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +111,8 @@ mod tests {
                 .unwrap();
         assert_eq!(arguments.brighten, Some(0.5));
         assert_eq!(parse("a b --glow 2").unwrap().glow, Some(2.0));
+        let matching = parse("a b --match shape").unwrap().matching;
+        assert_eq!(matching, Some(Matching::Shape));
         assert_eq!(arguments.input, PathBuf::from("in.png"));
         assert_eq!(arguments.output, PathBuf::from("out.json"));
         assert_eq!(arguments.columns, Some(40));
@@ -114,6 +130,7 @@ mod tests {
             "in.png out.json --colour red",
             "in.png out.json --brighten 2",
             "in.png out.json --glow -1",
+            "in.png out.json --match edges",
         ] {
             assert!(parse(text).is_err(), "{text}");
         }

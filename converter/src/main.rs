@@ -60,6 +60,9 @@ fn options_for(
     if let Some(glow) = arguments.glow {
         options.glow = glow;
     }
+    if let Some(matching) = arguments.matching {
+        options.matching = matching;
+    }
     options
 }
 

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 use fdsm::bezier::scanline::FillRule;
 use fdsm::correct_error::{ErrorCorrectionConfig, correct_error_mtsdf};
@@ -78,7 +78,6 @@ impl FontAtlas {
             .unwrap_or(0)
     }
 
-    #[cfg(test)]
     pub fn contains(&self, character: char) -> bool {
         self.indices.contains_key(&character)
     }
@@ -86,17 +85,47 @@ impl FontAtlas {
     /// The fraction of the character box that the character's ink covers, or
     /// `None` if the font lacks the character.
     pub fn ink_coverage(&self, character: char) -> Option<f32> {
+        Some(self.ink_grid(character, [1, 1])?[0])
+    }
+
+    /// The character box split into `columns` x `rows` parts, with the share of
+    /// each part that the ink covers. Parts are listed row by row from the top,
+    /// like the pixels of an image. `None` if the font lacks the character.
+    pub fn ink_grid(
+        &self,
+        character: char,
+        [columns, rows]: [u32; 2],
+    ) -> Option<Vec<f32>> {
         let index = *self.indices.get(&character)?;
+        let (box_columns, box_rows) = self.character_box_texels();
+        let mut inked = vec![0_u32; (columns * rows) as usize];
+        let mut texels = vec![0_u32; inked.len()];
+        for row in box_rows.clone() {
+            let part_row = part(box_rows.end - 1 - row, box_rows.len(), rows);
+            for column in box_columns.clone() {
+                let part_column =
+                    part(column - box_columns.start, box_columns.len(), columns);
+                let part_index = (part_row * columns + part_column) as usize;
+                texels[part_index] += 1;
+                inked[part_index] += u32::from(self.is_inked(index, column, row));
+            }
+        }
+        let shares = inked.iter().zip(&texels);
+        Some(
+            shares
+                .map(|(&ink, &all)| ink as f32 / all.max(1) as f32)
+                .collect(),
+        )
+    }
+
+    /// Texel columns and rows of the character box within a cell. Row 0 is the
+    /// bottom.
+    fn character_box_texels(&self) -> (Range<u32>, Range<u32>) {
         let [width, height] = self.cell_texels.map(|texels| texels as f32);
         let [left, bottom, right, top] = self.character_box();
         let columns = (left * width) as u32..(right * width) as u32;
         let rows = (bottom * height) as u32..(top * height) as u32;
-        let texel_count = columns.len() * rows.len();
-        let inked = rows
-            .flat_map(|row| columns.clone().map(move |column| (column, row)))
-            .filter(|&(column, row)| self.is_inked(index, column, row))
-            .count();
-        Some(inked as f32 / texel_count as f32)
+        (columns, rows)
     }
 
     /// Alpha holds the true distance, and 0.5 is the outline.
@@ -126,6 +155,11 @@ impl FontAtlas {
         [left / width, bottom / height, right / width, top / height]
             .map(|value| value as f32)
     }
+}
+
+/// Which of `parts` equal parts of a span `length` long holds `offset`.
+fn part(offset: u32, length: usize, parts: u32) -> u32 {
+    (u64::from(offset) * u64::from(parts) / length as u64) as u32
 }
 
 fn texels_to_world(texels: f64) -> f32 {
@@ -295,6 +329,18 @@ mod tests {
         assert!(coverage('░') < coverage('▓'));
         assert!(coverage('█') > 0.9);
         assert_eq!(atlas.ink_coverage('\u{1f600}'), None);
+    }
+
+    #[test]
+    fn ink_grid_rows_run_from_the_top() {
+        let atlas = FontAtlas::build(FONT);
+        let grid = |character| atlas.ink_grid(character, [3, 3]).unwrap();
+        let underscore = grid('_');
+        assert!(underscore[7] > underscore[1], "{underscore:?}");
+        let bar = grid('|');
+        assert!(bar[4] > bar[3] && bar[4] > bar[5], "{bar:?}");
+        let slash = grid('/');
+        assert!(slash[2] > slash[0] && slash[6] > slash[8], "{slash:?}");
     }
 
     #[test]
