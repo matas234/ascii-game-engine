@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
@@ -10,6 +11,8 @@ use crate::scene::Scene;
 
 const SNAPSHOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const BYTES_PER_PIXEL: u32 = 4;
+const SIMULATED_FRAME: Duration = Duration::from_micros(16_667);
+const WARM_UP_FRAMES: u32 = 5;
 
 /// Renders one frame of `game` without opening a window and saves it as a PNG.
 pub fn save_snapshot(
@@ -21,28 +24,92 @@ pub fn save_snapshot(
 }
 
 pub async fn render_snapshot(game: &dyn Game, size: [u32; 2]) -> RgbaImage {
-    let (device, queue) = headless_gpu().await;
-    let mut glyph_pass = GlyphPass::new(&device, &queue, SNAPSHOT_FORMAT);
-    let bloom = Bloom::new(&device, SNAPSHOT_FORMAT, size);
-    let depth_view = create_depth_view(&device, size);
-    let mut scene = Scene::new(glyph_pass.character_width());
+    let mut headless = Headless::new(size).await;
+    let mut scene = headless.new_scene();
     game.draw(&mut scene);
-    glyph_pass.prepare(&device, &queue, &scene);
-    glyph_pass.write_globals(&queue, &scene, size);
-    let target = create_target(&device, size);
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let passes = FramePasses {
-        glyph_pass: &glyph_pass,
-        bloom: &bloom,
-        depth_view: &depth_view,
+    let mut encoder = headless.encode_frame(&scene);
+    let readback = Readback::new(&headless.device, size);
+    readback.copy_from(&mut encoder, &headless.target);
+    headless.queue.submit(std::iter::once(encoder.finish()));
+    readback.read(&headless.device)
+}
+
+/// Average time to update, build and fully render one frame offscreen, waiting for
+/// the GPU each frame. The game advances 1/60 s per frame.
+pub fn measure_frame_time(
+    game: &mut dyn Game,
+    size: [u32; 2],
+    frames: u32,
+) -> Duration {
+    let mut headless = pollster::block_on(Headless::new(size));
+    let mut scene = headless.new_scene();
+    let mut run_frames = |count: u32| {
+        let start = Instant::now();
+        for _ in 0..count {
+            game.update(SIMULATED_FRAME);
+            scene.clear();
+            game.draw(&mut scene);
+            headless.render_and_wait(&scene);
+        }
+        start.elapsed()
     };
-    passes.encode(&mut encoder, &view);
-    let readback = Readback::new(&device, size);
-    readback.copy_from(&mut encoder, &target);
-    queue.submit(std::iter::once(encoder.finish()));
-    readback.read(&device)
+    run_frames(WARM_UP_FRAMES);
+    run_frames(frames) / frames.max(1)
+}
+
+/// Everything needed to render frames into a texture instead of a window.
+struct Headless {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    glyph_pass: GlyphPass,
+    bloom: Bloom,
+    depth_view: wgpu::TextureView,
+    target: wgpu::Texture,
+    target_view: wgpu::TextureView,
+    size: [u32; 2],
+}
+
+impl Headless {
+    async fn new(size: [u32; 2]) -> Self {
+        let (device, queue) = headless_gpu().await;
+        let target = create_target(&device, size);
+        Self {
+            glyph_pass: GlyphPass::new(&device, &queue, SNAPSHOT_FORMAT),
+            bloom: Bloom::new(&device, SNAPSHOT_FORMAT, size),
+            depth_view: create_depth_view(&device, size),
+            target_view: target.create_view(&wgpu::TextureViewDescriptor::default()),
+            target,
+            device,
+            queue,
+            size,
+        }
+    }
+
+    fn new_scene(&self) -> Scene {
+        Scene::new(self.glyph_pass.character_width())
+    }
+
+    fn encode_frame(&mut self, scene: &Scene) -> wgpu::CommandEncoder {
+        self.glyph_pass.prepare(&self.device, &self.queue, scene);
+        self.glyph_pass.write_globals(&self.queue, scene, self.size);
+        let descriptor = wgpu::CommandEncoderDescriptor::default();
+        let mut encoder = self.device.create_command_encoder(&descriptor);
+        let passes = FramePasses {
+            glyph_pass: &self.glyph_pass,
+            bloom: &self.bloom,
+            depth_view: &self.depth_view,
+        };
+        passes.encode(&mut encoder, &self.target_view);
+        encoder
+    }
+
+    fn render_and_wait(&mut self, scene: &Scene) {
+        let encoder = self.encode_frame(scene);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("GPU finished the frame");
+    }
 }
 
 async fn headless_gpu() -> (wgpu::Device, wgpu::Queue) {

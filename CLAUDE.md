@@ -16,6 +16,11 @@ cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets -- -D warn
 cargo +stable-x86_64-pc-windows-msvc test --workspace
 ```
 
+To check what the engine draws, render a frame with
+`cargo +stable-x86_64-pc-windows-msvc run -p game -- --snapshot <path>.png` and
+look at the PNG. Never screenshot the desktop: other windows may be in front,
+and forcing focus interrupts the user.
+
 ## Scope
 
 - Build 2D only. Follow the plan in README.md in order and do not start a later

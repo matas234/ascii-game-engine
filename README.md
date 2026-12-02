@@ -29,8 +29,17 @@ later without a rewrite. Features get added when a game needs them.
 cargo run -p game
 ```
 
-This opens a black window. Glyph rendering, input and physics are not built
-yet.
+This shows the first milestone scene: text at 64, 24 and 12 px, glowing
+glyphs, and a two-frame robot loaded from `game/assets/robot.json`. Input and
+physics are not built yet.
+
+Other modes:
+
+```sh
+cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
+cargo run -p game -- --stress 30000         # 30,000 rotating glyphs, frame time printed
+cargo run --release -p game -- --benchmark 30000   # same, offscreen, average time
+```
 
 ## Development
 
@@ -50,6 +59,20 @@ they all assume a fixed grid and have no glow.
 Each glyph has a stable `id`, a Unicode character, a position (x, y, z),
 scale, rotation, colour, glow and an optional background fill. Files have a
 top-level `version` field.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | Stays the same for the same glyph in every frame |
+| `char` | yes | One Unicode character. Characters the font lacks draw as `?` |
+| `pos` | yes | `[x, y, z]` relative to the pivot |
+| `colour` | yes | `#rrggbb` or `#rrggbbaa`, sRGB |
+| `scale` | no | Default 1 |
+| `rotation` | no | Degrees, counter-clockwise. Default 0 |
+| `glow` | no | Glow strength. Default 0 |
+| `glow_colour` | no | Default: the glyph's colour |
+| `background` | no | Fills the character's box. Default: none |
+
+Unknown fields are rejected, so a typo fails loudly instead of being ignored.
 
 Coordinates:
 
@@ -86,8 +109,12 @@ or file sizes call for it.
 ## Rendering
 
 - Glyphs are MSDF (multi-channel signed distance fields), so they stay sharp
-  at any size. Outlines come from `ttf-parser`, and the distance fields are
-  generated at startup from a bundled monospace TTF.
+  at any size. Outlines come from `ttf-parser`, and `fdsm` generates the
+  distance fields at startup from the bundled JetBrains Mono
+  (`engine/assets/fonts`, SIL Open Font License).
+- The atlas also stores the true distance. The shader uses the MSDF only near
+  a glyph's edge and the true distance elsewhere. Without that, stray lines
+  appear around glyphs at small sizes.
 - The font must cover printable ASCII, box-drawing (`─│┌┐`), block elements
   (`░▒▓█▀▄`) and symbols such as `≈ · •`.
 - The renderer draws a flat list of glyph instances and does not care where
@@ -102,9 +129,10 @@ or file sizes call for it.
 ## Plan
 
 1. Glyph renderer: MSDF atlas, instanced glyphs, camera matrix, depth buffer.
-2. Bloom glow pass.
-3. Fixed timestep and keyboard and mouse input.
-4. JSON asset format, loading and flipbook playback.
+   Done.
+2. Bloom glow pass. Done.
+3. Fixed timestep and keyboard and mouse input. Next.
+4. JSON asset format, loading and flipbook playback. Done.
 5. Image-to-glyph converter.
 6. Editor.
 
@@ -115,6 +143,19 @@ flipbook. It is done when:
 - the glyphs read clearly at 12 px and at 64 px,
 - the frame time with 30,000 glyphs on screen is measured and written down,
 - clippy and the tests pass.
+
+All three are met. Frame time, measured offscreen at 1280x720 with
+`--benchmark`: rotating glyphs, one in ten glowing, waiting for the GPU every
+frame. RTX 2070 Super, Ryzen 7 3700X.
+
+| Glyphs | Release | Debug |
+|---|---|---|
+| 1,000 | 0.5 ms | |
+| 30,000 | 2.0 ms | 12.5 ms |
+| 100,000 | 5.6 ms | |
+
+The debug build is slower because the engine's own code is not optimised.
+Dependencies are, through `[profile.dev.package."*"]`.
 
 ## Later
 

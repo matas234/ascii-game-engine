@@ -21,7 +21,7 @@ pub use flipbook::Flipbook;
 pub use glam;
 pub use glyph::Glyph;
 pub use scene::Scene;
-pub use snapshot::{render_snapshot, save_snapshot};
+pub use snapshot::{measure_frame_time, render_snapshot, save_snapshot};
 
 /// A game drives the engine: it advances its state, then describes the frame.
 pub trait Game {
