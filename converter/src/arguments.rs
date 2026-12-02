@@ -16,6 +16,8 @@ usage: converter <image.png> <art.json> [options]
                       shape: also follow edges with / | _ (default: density)
   --detail N          add up to N glyphs off the grid where the image has detail
                       the grid misses (default: 0)
+  --edges N           add up to N line characters along edges in the image
+                      (default: 0)
   --preview PATH      also render the art to a PNG";
 
 #[derive(Debug, Default, PartialEq)]
@@ -28,6 +30,7 @@ pub struct Arguments {
     pub glow: Option<f32>,
     pub matching: Option<Matching>,
     pub detail: Option<u32>,
+    pub edges: Option<u32>,
     pub preview: Option<PathBuf>,
 }
 
@@ -59,7 +62,8 @@ impl Arguments {
             "--brighten" => self.brighten = Some(parse_brighten(&value)?),
             "--glow" => self.glow = Some(parse_glow(&value)?),
             "--match" => self.matching = Some(parse_matching(&value)?),
-            "--detail" => self.detail = Some(parse_detail(&value)?),
+            "--detail" => self.detail = Some(parse_count("--detail", &value)?),
+            "--edges" => self.edges = Some(parse_count("--edges", &value)?),
             "--preview" => self.preview = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {name}")),
         }
@@ -100,10 +104,10 @@ fn parse_matching(value: &str) -> Result<Matching, String> {
     }
 }
 
-fn parse_detail(value: &str) -> Result<u32, String> {
+fn parse_count(option: &str, value: &str) -> Result<u32, String> {
     value
         .parse()
-        .map_err(|_| format!("--detail takes a whole number, not {value:?}"))
+        .map_err(|_| format!("{option} takes a whole number, not {value:?}"))
 }
 
 #[cfg(test)]
@@ -124,6 +128,7 @@ mod tests {
         let matching = parse("a b --match shape").unwrap().matching;
         assert_eq!(matching, Some(Matching::Shape));
         assert_eq!(parse("a b --detail 500").unwrap().detail, Some(500));
+        assert_eq!(parse("a b --edges 200").unwrap().edges, Some(200));
         assert_eq!(arguments.input, PathBuf::from("in.png"));
         assert_eq!(arguments.output, PathBuf::from("out.json"));
         assert_eq!(arguments.columns, Some(40));
@@ -143,6 +148,7 @@ mod tests {
             "in.png out.json --glow -1",
             "in.png out.json --match edges",
             "in.png out.json --detail lots",
+            "in.png out.json --edges -1",
         ] {
             assert!(parse(text).is_err(), "{text}");
         }

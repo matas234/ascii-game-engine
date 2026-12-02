@@ -127,6 +127,7 @@ cargo run --release -p converter -- in.png out.json --preview preview.png
 | `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
 | `--match METHOD` | `density` or `shape`, see below. Default: `density` |
 | `--detail N` | Add up to N glyphs off the grid, see below. Default: 0 |
+| `--edges N` | Add up to N line characters along edges, see below. Default: 0 |
 | `--preview PATH` | Also render the art to a PNG |
 
 The converter writes the base layer: one glyph per cell of a grid shaped like
@@ -180,7 +181,7 @@ matching, most of it building the font atlas, and 5 s with shape matching.
 ### Detail
 
 `--detail N` adds up to N glyphs at free positions, on z = 2, over the base
-layer. z = 1 is kept for edges. The converter draws the base layer on a
+layer and edges. The converter draws the base layer on a
 canvas at the image's resolution and compares it with the image, styled the
 way the base draws it. Then it repeats:
 
@@ -212,6 +213,31 @@ lines and sparks without smearing.
 
 Glow from bright base cells shines through detail glyphs, so very bright
 areas show bands.
+
+### Edges
+
+`--edges N` adds up to N line characters on z = 1, between the base layer and
+detail. The converter finds edges with a Sobel gradient on all colour
+channels, thinned to one pixel, and walks them strongest first. On each edge
+it tries the line characters closest to the edge's direction, with the
+stroke's centre on the edge, and keeps the one that cuts the difference from
+the image most, if it cuts it enough. Edge pixels near a placed stroke are
+skipped, so glyphs follow an edge one stroke length apart. Detail is placed
+after edges, on the same canvas.
+
+A line character is one whose ink is at least 3 times longer than wide and
+straight: `| / \ - _ ! [ ] : ;` and similar. Braces and parentheses are long
+but bent, so they are left out.
+
+On the same 1137 x 1891 image at 284 columns, release build, no preview:
+
+| `--edges` | Time |
+|---|---|
+| 0 | 1.8 s |
+| 3,000 | 2.1 s |
+| 10,000 | 2.1 s |
+
+At 10,000 the converter stopped at 8,007 edges because no other edge helped.
 
 ## Rendering
 
@@ -254,6 +280,7 @@ areas show bands.
    not rotated. Each character's stroke angle, centre and length are measured
    from the font: `/` and `\` lean about 65 to 70 degrees, `-` sits at
    mid-height and `_` on the baseline. `--edges N` is a budget, default 0.
+   Done.
 9. Editor.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with

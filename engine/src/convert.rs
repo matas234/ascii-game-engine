@@ -1,4 +1,5 @@
 mod detail;
+mod edge;
 mod shape;
 
 use std::fmt;
@@ -12,14 +13,16 @@ use crate::asset::{ArtFrame, ArtGlyph, GlyphArt};
 use crate::colour::srgb_to_linear;
 use crate::font_atlas::{BUNDLED_FONT, FontAtlas};
 use crate::glyph::Glyph;
-use detail::{Stamps, add_detail};
+use detail::{Stamps, add_detail, base_canvas};
+use edge::add_edges;
 use shape::{ShapeMatcher, brightness_grid};
 
 const PIXELS_PER_DEFAULT_COLUMN: u32 = 4;
 const MAX_DEFAULT_COLUMNS: u32 = 320;
 // Each kind of glyph has its own layer, written in this order: a glyph's z is
-// its layer. Layer 1 is kept for edges.
+// its layer.
 const BASE_LAYER: f32 = 0.0;
+const EDGE_LAYER: f32 = 1.0;
 const DETAIL_LAYER: f32 = 2.0;
 // Cells more transparent than this count as empty.
 const MIN_VISIBLE_ALPHA: f32 = 0.05;
@@ -45,6 +48,8 @@ pub struct ConvertOptions {
     /// The most glyphs to add off the grid, on layers above the base, where
     /// the base layer misses detail. 0 adds none.
     pub detail: u32,
+    /// How many line characters to add along edges in the image, on z = 1.
+    pub edges: u32,
 }
 
 /// How a cell's character is chosen.
@@ -68,6 +73,7 @@ impl ConvertOptions {
             glow: DEFAULT_GLOW,
             matching: Matching::Density,
             detail: 0,
+            edges: 0,
         }
     }
 }
@@ -102,16 +108,21 @@ pub fn convert_image(
             Some(BaseGlyph { column, row, glyph })
         })
         .collect();
-    let detail = match options.detail {
-        0 => Vec::new(),
-        budget => {
+    let (edges, detail) = match (options.edges, options.detail) {
+        (0, 0) => (Vec::new(), Vec::new()),
+        (edge_budget, detail_budget) => {
             let stamps = Stamps::new(&atlas, &candidates, grid.stamp_size());
-            add_detail(image, &grid, &stamps, &base, budget)
+            let mut canvas = base_canvas(image, &grid, &stamps, &base);
+            let edges =
+                add_edges(image, &mut canvas, &grid, &stamps, &atlas, edge_budget);
+            let detail = add_detail(&mut canvas, &grid, &stamps, detail_budget);
+            (edges, detail)
         }
     };
     let glyphs = base
         .into_iter()
         .map(|base_glyph| base_glyph.glyph)
+        .chain(edges)
         .chain(detail)
         .zip(1..)
         .map(|(glyph, id)| ArtGlyph { id, glyph })
@@ -381,6 +392,7 @@ mod tests {
             glow: 0.0,
             matching: Matching::Density,
             detail: 0,
+            edges: 0,
         };
         let art = convert_image(image, &options).unwrap();
         art.frames()[0].glyphs.clone()
@@ -417,6 +429,7 @@ mod tests {
             glow: 0.0,
             matching: Matching::Density,
             detail: 0,
+            edges: 0,
         };
         let art = convert_image(&two_cells(dark_blue, dark_blue), &options).unwrap();
         let colour = art.frames()[0].glyphs[0].glyph.colour;
@@ -537,6 +550,32 @@ mod tests {
     }
 
     #[test]
+    fn edges_get_vertical_lines_between_base_and_detail() {
+        let image = RgbaImage::from_fn(40, 60, |x, _| match x < 25 {
+            true => Rgba([0, 0, 0, 255]),
+            false => Rgba([255, 255, 255, 255]),
+        });
+        let mut options = ConvertOptions::for_image(&image);
+        options.columns = 4;
+        options.edges = 4;
+        options.detail = 2;
+        let art = convert_image(&image, &options).unwrap();
+        let edges: Vec<&Glyph> = art.frames()[0]
+            .glyphs
+            .iter()
+            .map(|glyph| &glyph.glyph)
+            .filter(|glyph| glyph.position.z == EDGE_LAYER)
+            .collect();
+        assert!(
+            !edges.is_empty() && edges.len() <= 4,
+            "{} edges",
+            edges.len()
+        );
+        let vertical = |glyph: &&Glyph| "|![]()lI1".contains(glyph.character);
+        assert!(edges.iter().all(vertical), "{edges:?}");
+    }
+
+    #[test]
     fn a_cell_drawn_on_the_canvas_lands_where_its_glyph_is() {
         let image = RgbaImage::from_pixel(37, 53, WHITE);
         let mut options = ConvertOptions::for_image(&image);
@@ -564,6 +603,7 @@ mod tests {
             glow: 0.0,
             matching: Matching::Density,
             detail: 0,
+            edges: 0,
         };
         let result = convert_image(&two_cells(WHITE, WHITE), &options);
         assert_eq!(
