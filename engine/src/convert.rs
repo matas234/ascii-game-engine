@@ -35,6 +35,9 @@ const DEFAULT_GLOW: f32 = 0.6;
 pub struct ConvertOptions {
     /// Width of the art in characters.
     pub columns: u32,
+    /// Height of the art in characters. Without it, the rows follow the
+    /// image's shape. Set it when the image was drawn to fit a grid of cells.
+    pub rows: Option<u32>,
     /// Characters to choose from. Space is always added.
     pub characters: String,
     /// From 0 to 1. At 0 a glyph keeps its cell's dark colour as well as getting
@@ -68,6 +71,7 @@ impl ConvertOptions {
         Self {
             columns: (image.width() / PIXELS_PER_DEFAULT_COLUMN)
                 .clamp(1, MAX_DEFAULT_COLUMNS),
+            rows: None,
             characters: (' '..='~').collect(),
             brighten: 0.0,
             glow: DEFAULT_GLOW,
@@ -245,7 +249,10 @@ impl CellGrid {
         let columns = options.columns.clamp(1, image.width());
         let cell_width = image.width() as f32 / columns as f32;
         let ideal_rows = image.height() as f32 * character_width / cell_width;
-        let rows = (ideal_rows.round() as u32).clamp(1, image.height());
+        let rows = options
+            .rows
+            .unwrap_or(ideal_rows.round() as u32)
+            .clamp(1, image.height());
         Self {
             columns,
             rows,
@@ -408,6 +415,7 @@ mod tests {
     ) -> ConvertOptions {
         ConvertOptions {
             columns,
+            rows: None,
             characters: characters.to_owned(),
             brighten,
             glow: 0.0,
@@ -415,6 +423,15 @@ mod tests {
             detail: 0,
             edges: 0,
         }
+    }
+
+    #[test]
+    fn rows_can_be_set_instead_of_following_the_image() {
+        let image = RgbaImage::from_pixel(40, 40, Rgba([255, 255, 255, 255]));
+        let mut options = density_options(4, "#", 1.0);
+        options.rows = Some(10);
+        let art = convert_image(&image, &options).unwrap();
+        assert_eq!(art.frames()[0].glyphs.len(), 40);
     }
 
     fn convert(image: &RgbaImage, columns: u32, characters: &str) -> Vec<ArtGlyph> {

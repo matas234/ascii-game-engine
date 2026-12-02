@@ -44,7 +44,7 @@ pub fn srgb_to_linear(value: u8) -> f32 {
     ((encoded + 0.055) / 1.055).powf(2.4)
 }
 
-fn linear_to_srgb(value: f32) -> u8 {
+pub fn linear_to_srgb(value: f32) -> u8 {
     let linear = value.clamp(0.0, 1.0);
     let encoded = if linear <= 0.003_130_8 {
         linear * 12.92

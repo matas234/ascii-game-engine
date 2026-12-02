@@ -29,7 +29,13 @@ impl ViewAxes {
         Vec2::new(direction.dot(self.right), direction.dot(self.up))
     }
 
-    fn project(&self, point: Vec3) -> Vec3 {
+    /// Back from `project`: a point from its place on screen and its
+    /// distance towards the camera.
+    pub fn unproject(&self, seen: Vec3) -> Vec3 {
+        self.right * seen.x + self.up * seen.y + self.towards * seen.z
+    }
+
+    pub fn project(&self, point: Vec3) -> Vec3 {
         Vec3::new(
             point.dot(self.right),
             point.dot(self.up),
@@ -124,7 +130,7 @@ impl DepthMap {
 
 /// The point's weights for the triangle's corners, seen from the camera, or
 /// `None` if the point is outside it or the triangle is edge-on.
-fn barycentric(point: Vec2, [a, b, c]: [Vec3; 3]) -> Option<Vec3> {
+pub fn barycentric(point: Vec2, [a, b, c]: [Vec3; 3]) -> Option<Vec3> {
     let (a, b, c) = (a.truncate(), b.truncate(), c.truncate());
     let area = (b - a).perp_dot(c - a);
     if area.abs() < f32::EPSILON {
