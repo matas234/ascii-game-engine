@@ -17,6 +17,12 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
 }
 
+
+// 1. Instance is the entry point to wgpu. It finds the graphics backends on the machine (DirectX 12 or Vulkan on Windows, Metal on macOS, Vulkan on Linux).
+// 2. Surface is the window's drawable area. It's created from the Arc<Window>. The Arc keeps the window alive for as long as the surface exists, which is why the surface is typed Surface<'static>.
+// 3. Adapter is the GPU, or software renderer, that wgpu picks. We ask for one that can draw to our surface.
+// 4. Device and Queue are the GPU connection. The device creates resources, and the queue receives the work we submit and the frames we present.
+// 5. SurfaceConfiguration sets the surface's format, size and present mode. get_default_config fills in sensible values for the adapter, and configure applies them.
 impl Renderer {
     pub async fn new(window: Arc<Window>) -> Self {
         let size = window.inner_size();
@@ -46,7 +52,7 @@ impl Renderer {
             config,
         }
     }
-
+    // returns early on a zero width or height, because a minimised window reports that, and a zero-sized surface is invalid.
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
