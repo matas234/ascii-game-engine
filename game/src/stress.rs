@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use engine::glam::{Vec3, Vec4};
-use engine::{Game, Glyph, Scene};
+use engine::{Game, Glyph, Input, Scene};
 
 const PIXELS_PER_UNIT: f32 = 12.0;
 const COLUMNS: usize = 234;
@@ -28,8 +28,8 @@ impl Stress {
 }
 
 impl Game for Stress {
-    fn update(&mut self, delta: Duration) {
-        self.seconds += delta.as_secs_f32();
+    fn update(&mut self, step: Duration, _input: &Input) {
+        self.seconds += step.as_secs_f32();
     }
 
     fn draw(&self, scene: &mut Scene) {

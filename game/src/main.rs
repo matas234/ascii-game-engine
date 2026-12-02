@@ -22,6 +22,7 @@ fn run_stress_test(glyph_count: &str) {
         title: format!("Stress test: {glyph_count} glyphs"),
         vsync: false,
         report_frame_time: true,
+        ..Settings::default()
     };
     engine::run(settings, Stress::new(glyph_count));
 }

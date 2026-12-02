@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -7,8 +8,8 @@ use winit::window::{Window, WindowId};
 
 use crate::renderer::Renderer;
 use crate::scene::Scene;
-use crate::timing::{FrameClock, FrameTimeReport};
-use crate::{Game, Settings};
+use crate::timing::{FixedTimestep, FrameClock, FrameTimeReport};
+use crate::{Game, Input, Settings};
 
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
@@ -20,12 +21,15 @@ struct App {
     renderer: Option<Renderer>,
     scene: Option<Scene>,
     clock: FrameClock,
+    timestep: FixedTimestep,
+    input: Input,
     report: Option<FrameTimeReport>,
 }
 
 impl App {
     fn new(settings: Settings, game: Box<dyn Game>) -> Self {
         let report = settings.report_frame_time.then(FrameTimeReport::new);
+        let timestep = FixedTimestep::new(settings.updates_per_second);
         Self {
             settings,
             game,
@@ -33,6 +37,8 @@ impl App {
             renderer: None,
             scene: None,
             clock: FrameClock::default(),
+            timestep,
+            input: Input::default(),
             report,
         }
     }
@@ -55,7 +61,7 @@ impl App {
 
     fn redraw(&mut self) {
         let delta = self.clock.tick();
-        self.game.update(delta);
+        self.run_updates(delta);
         let (Some(renderer), Some(scene)) =
             (self.renderer.as_mut(), self.scene.as_mut())
         else {
@@ -67,6 +73,24 @@ impl App {
         if let Some(report) = self.report.as_mut() {
             report.record(delta);
         }
+    }
+
+    fn run_updates(&mut self, frame_time: Duration) {
+        self.locate_cursor();
+        for _ in 0..self.timestep.advance(frame_time) {
+            self.game.update(self.timestep.step(), &self.input);
+            self.input.end_update();
+        }
+    }
+
+    fn locate_cursor(&mut self) {
+        let (Some(window), Some(scene)) = (self.window.as_ref(), self.scene.as_ref())
+        else {
+            return;
+        };
+        let size = window.inner_size();
+        self.input
+            .locate_cursor(&scene.camera, [size.width, size.height]);
     }
 
     fn resize_renderer(&mut self, width: u32, height: u32) {
@@ -89,6 +113,7 @@ impl ApplicationHandler for App {
         _window_id: WindowId,
         event: WindowEvent,
     ) {
+        self.input.handle_event(&event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => self.resize_renderer(size.width, size.height),

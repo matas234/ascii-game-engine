@@ -7,6 +7,7 @@ mod font_atlas;
 mod glyph;
 mod glyph_pass;
 mod gpu;
+mod input;
 mod renderer;
 mod scene;
 mod snapshot;
@@ -20,12 +21,15 @@ pub use camera::Camera;
 pub use flipbook::Flipbook;
 pub use glam;
 pub use glyph::Glyph;
+pub use input::{Input, KeyCode, MouseButton};
 pub use scene::Scene;
 pub use snapshot::{measure_frame_time, render_snapshot, save_snapshot};
 
 /// A game drives the engine: it advances its state, then describes the frame.
 pub trait Game {
-    fn update(&mut self, delta: Duration);
+    /// Runs `Settings::updates_per_second` times a second, whatever the frame
+    /// rate, so `step` is always the same.
+    fn update(&mut self, step: Duration, input: &Input);
     fn draw(&self, scene: &mut Scene);
 }
 
@@ -33,6 +37,7 @@ pub struct Settings {
     pub title: String,
     pub vsync: bool,
     pub report_frame_time: bool,
+    pub updates_per_second: u32,
 }
 
 impl Default for Settings {
@@ -41,6 +46,7 @@ impl Default for Settings {
             title: "Game".to_owned(),
             vsync: true,
             report_frame_time: false,
+            updates_per_second: 60,
         }
     }
 }

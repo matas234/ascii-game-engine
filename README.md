@@ -32,8 +32,9 @@ cargo run -p game
 ```
 
 This shows the first milestone scene: text at 64, 24 and 12 px, glowing
-glyphs, and a two-frame robot loaded from `game/assets/robot.json`. Input and
-physics are not built yet.
+glyphs, and a two-frame robot loaded from `game/assets/robot.json`. The arrow
+keys or WASD move the robot. A `+` follows the mouse and glows while the left
+button is held. Physics is not built yet.
 
 Other modes:
 
@@ -136,7 +137,7 @@ or file sizes call for it.
 1. Glyph renderer: MSDF atlas, instanced glyphs, camera matrix, depth buffer.
    Done.
 2. Bloom glow pass. Done.
-3. Fixed timestep and keyboard and mouse input. Next.
+3. Fixed timestep and keyboard and mouse input. Done.
 4. JSON asset format, loading and flipbook playback. Done.
 5. Image-to-glyph converter.
 6. Editor.
@@ -181,6 +182,24 @@ These wait until a game needs them.
   of a mesh.
 - **Web**: the engine can be ported to WebGPU. It is not needed while the
   editor is native.
+
+## Timing and input
+
+`Game::update` runs at a fixed rate, 60 times a second by default
+(`Settings::updates_per_second`), whatever the frame rate. A frame may run no
+updates or several. After a stall longer than 250 ms the game slows down
+instead of catching up. `draw` runs once per frame.
+
+`update` receives an `Input`:
+
+- `key_held`, `key_pressed`, `key_released` take a `KeyCode`. Keys are
+  physical positions, so WASD stays in place on any keyboard layout.
+- `mouse_held`, `mouse_pressed`, `mouse_released` take a `MouseButton`.
+- `cursor_position` is in world units, through the camera of the last frame,
+  and `None` outside the window.
+
+"Pressed" and "released" last for exactly one update, so a tap between two
+updates is still seen. Losing window focus releases every held key.
 
 ## Decisions
 
