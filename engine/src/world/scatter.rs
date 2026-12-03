@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
-use engine::glam::{IVec3, Vec2, Vec3};
+use glam::{IVec3, Vec2, Vec3};
 
-use crate::model::{Model, Vertex};
+use crate::world::model::{Model, Vertex};
 
 // Candidates tried per point kept. More gives a more even spread.
 const CANDIDATES_PER_POINT: f32 = 8.0;
@@ -162,7 +162,8 @@ mod tests {
 
     use super::*;
 
-    const FOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/Fox.glb");
+    const FOX: &str =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../game/assets/models/Fox.glb");
 
     #[test]
     fn points_keep_their_distance_and_cover_the_fox() {

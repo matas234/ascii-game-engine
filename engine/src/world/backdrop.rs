@@ -1,12 +1,13 @@
-use engine::glam::{Vec2, Vec3};
-use engine::image::{Rgba, RgbaImage};
-use engine::{ConvertOptions, Glyph, Matching, colour::linear_to_srgb, convert_image};
+use crate::{ConvertOptions, Glyph, Matching, colour::linear_to_srgb, convert_image};
+use glam::{Quat, Vec2, Vec3};
+use image::{Rgba, RgbaImage};
 
-use crate::material::Sample;
-use crate::model::Vertex;
-use crate::occlusion::{ViewAxes, barycentric};
-use crate::paint::Paint;
-use crate::shading::light_at;
+use crate::world::area::{Buckets, ScreenArea};
+use crate::world::material::Sample;
+use crate::world::model::Vertex;
+use crate::world::occlusion::{ViewAxes, barycentric};
+use crate::world::paint::Paint;
+use crate::world::shading::light_at;
 
 // Image pixels per cell, across and down. More gives the converter finer
 // shapes to match, and costs more to convert.
@@ -23,12 +24,16 @@ const CELLS_PER_DETAIL: u32 = 80;
 const BRIGHTEN: f32 = 0.85;
 // Edge and detail glyphs sit this far in front of the base per layer, so
 // they draw over it.
+// The side of the squares the glyphs are sorted into, in world units.
+const BUCKET_SIZE: f32 = 8.0;
 const LAYER_LIFT: f32 = 0.02;
 
 /// A still surface of the world and the paint for it, in world space.
 pub struct Surface<'a> {
     pub triangles: &'a [[Vertex; 3]],
     pub paint: &'a dyn Paint,
+    /// The surface's own colour, which the paint sees in its samples.
+    pub colour: Vec3,
 }
 
 /// Still surfaces drawn as glyphs on a grid of cells fixed to the world, so
@@ -36,7 +41,7 @@ pub struct Surface<'a> {
 /// fine image, and the image converter picks the base glyph of each cell,
 /// then adds edge and detail glyphs off the grid, as it does for pictures.
 pub struct Backdrop {
-    glyphs: Vec<Glyph>,
+    glyphs: Buckets<Glyph>,
 }
 
 /// Which surface is nearest the camera at one pixel, and where on it.
@@ -107,7 +112,7 @@ impl Backdrop {
             .map(|vertex| axes.project(vertex.position).truncate());
         let lattice = Lattice::around(corners, character_width);
         let hits = nearest_hits(surfaces, axes, &lattice);
-        let image = paint(surfaces, axes, &lattice, &hits);
+        let image = paint(surfaces, axes, &lattice, &hits, character_width);
         let cells = lattice.columns * lattice.rows;
         let options = ConvertOptions {
             columns: lattice.columns,
@@ -124,12 +129,24 @@ impl Backdrop {
             .glyphs
             .iter()
             .filter_map(|art| placed(art.glyph, axes, &lattice, &hits, character_width))
-            .collect();
-        Self { glyphs }
+            .collect::<Vec<_>>();
+        let seen = |glyph: &Glyph| axes.project(glyph.position).truncate();
+        Self {
+            glyphs: Buckets::new(glyphs, seen, BUCKET_SIZE),
+        }
     }
 
-    pub fn glyphs(&self) -> &[Glyph] {
-        &self.glyphs
+    /// The glyphs in `area` of the screen plane, and a few just outside it.
+    pub fn glyphs_within(&self, area: ScreenArea) -> impl Iterator<Item = &Glyph> {
+        self.glyphs.within(area)
+    }
+
+    pub fn len(&self) -> usize {
+        self.glyphs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.glyphs.is_empty()
     }
 }
 
@@ -213,20 +230,32 @@ fn paint(
     axes: ViewAxes,
     lattice: &Lattice,
     hits: &[Option<Hit>],
+    character_width: f32,
 ) -> RgbaImage {
     RgbaImage::from_fn(lattice.width(), lattice.height(), |x, y| {
         let Some(hit) = hits[(y * lattice.width() + x) as usize] else {
             return Rgba([0, 0, 0, 0]);
         };
         let surface = &surfaces[hit.surface];
-        let sample = sample_at(&surface.triangles[hit.triangle], hit.weights, axes);
+        let mut sample = sample_at(
+            &surface.triangles[hit.triangle],
+            hit.weights,
+            axes,
+            character_width,
+        );
+        sample.colour = surface.colour;
         let [red, green, blue] =
             surface.paint.colour(&sample).to_array().map(linear_to_srgb);
         Rgba([red, green, blue, u8::MAX])
     })
 }
 
-fn sample_at(triangle: &[Vertex; 3], weights: Vec3, axes: ViewAxes) -> Sample {
+fn sample_at(
+    triangle: &[Vertex; 3],
+    weights: Vec3,
+    axes: ViewAxes,
+    character_width: f32,
+) -> Sample<'static> {
     let weights = weights.to_array();
     let blend = |value: fn(&Vertex) -> Vec3| -> Vec3 {
         (0..3)
@@ -245,15 +274,18 @@ fn sample_at(triangle: &[Vertex; 3], weights: Vec3, axes: ViewAxes) -> Sample {
         light: light_at(normal),
         time: 0.0,
         axes,
+        turn: Quat::IDENTITY,
+        character_width,
+        actors: &[],
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use engine::Camera;
+    use crate::Camera;
 
     use super::*;
-    use crate::shapes;
+    use crate::world::shapes;
 
     struct Flat;
 
@@ -280,11 +312,13 @@ mod tests {
         let surfaces = [Surface {
             triangles: &ground.triangles,
             paint: &Flat,
+            colour: Vec3::ONE,
         }];
         let axes = ViewAxes::of(&Camera::default());
         let backdrop = Backdrop::new(&surfaces, axes, 0.6);
-        assert!(backdrop.glyphs().len() > 50, "{}", backdrop.glyphs().len());
-        let on_ground = backdrop.glyphs().iter().all(|glyph| {
+        assert!(backdrop.len() > 50, "{}", backdrop.len());
+        let mut glyphs = backdrop.glyphs_within(ScreenArea::everywhere());
+        let on_ground = glyphs.all(|glyph| {
             glyph.position.z.abs() < 0.1
                 && glyph.position.truncate().abs().max_element() <= 3.5
         });

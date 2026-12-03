@@ -29,7 +29,7 @@ impl TextureRenderer {
     }
 
     pub fn new_scene(&self) -> Scene {
-        Scene::new(self.character_width())
+        Scene::new(self.character_width(), self.size())
     }
 
     /// Width of one character at scale 1, in world units.

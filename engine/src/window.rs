@@ -54,7 +54,9 @@ impl App {
         );
         let renderer =
             pollster::block_on(Renderer::new(window.clone(), self.settings.vsync));
-        self.scene = Some(Scene::new(renderer.character_width()));
+        let size = window.inner_size();
+        let screen_size = [size.width, size.height];
+        self.scene = Some(Scene::new(renderer.character_width(), screen_size));
         self.renderer = Some(renderer);
         self.window = Some(window);
     }
@@ -96,6 +98,9 @@ impl App {
     fn resize_renderer(&mut self, width: u32, height: u32) {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.resize(width, height);
+        }
+        if let Some(scene) = self.scene.as_mut() {
+            scene.resize([width, height]);
         }
     }
 }

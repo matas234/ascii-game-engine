@@ -4,10 +4,10 @@ use std::time::Duration;
 use engine::glam::{Vec2, Vec3};
 use engine::{Game, Input, Scene};
 
-use crate::material::Shaded;
-use crate::occlusion::ViewAxes;
-use crate::scatter::{Anchor, SurfacePoint};
-use crate::shading::{
+use engine::world::material::Shaded;
+use engine::world::occlusion::ViewAxes;
+use engine::world::scatter::{Anchor, SurfacePoint};
+use engine::world::shading::{
     Placement, View, aim_camera, ground_glyphs, point_glyphs, push_back_to_front,
 };
 
@@ -51,6 +51,8 @@ impl Game for SphereDemo {
             axes: ViewAxes::of(&scene.camera),
             depth: None,
             time: 0.0,
+            character_width: scene.character_width(),
+            actors: &[],
         };
         let placement = Placement::turned(self.spin, centre);
         let sphere = point_glyphs(&points, placement, &view, &Shaded);

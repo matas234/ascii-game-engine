@@ -1,8 +1,8 @@
 use std::f32::consts::{PI, TAU};
 
-use engine::glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3};
 
-use crate::model::{Model, Vertex};
+use crate::world::model::{Model, Vertex};
 
 /// A sphere of `radius` resting on the ground over the origin. Its uv runs
 /// around it in u and from the bottom to the top in v.

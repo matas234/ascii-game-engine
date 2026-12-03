@@ -1,12 +1,12 @@
 use std::f32::consts::PI;
 
-use engine::glam::{Quat, Vec2, Vec3, Vec4};
-use engine::{Glyph, Scene};
+use crate::{Glyph, Scene};
+use glam::{Quat, Vec2, Vec3, Vec4};
 
-use crate::material::{Material, Sample};
-use crate::model::Vertex;
-use crate::occlusion::{DepthMap, ViewAxes};
-use crate::scatter::SurfacePoint;
+use crate::world::material::{Material, Sample};
+use crate::world::model::Vertex;
+use crate::world::occlusion::{DepthMap, ViewAxes};
+use crate::world::scatter::SurfacePoint;
 
 // A fixed top-down view, tilted to look north from the south.
 pub const PITCH: f32 = 50.0 * PI / 180.0;
@@ -86,6 +86,9 @@ pub struct View<'a> {
     pub axes: ViewAxes,
     pub depth: Option<&'a DepthMap>,
     pub time: f32,
+    pub character_width: f32,
+    /// Where the things that push grass aside and the like stand.
+    pub actors: &'a [Vec3],
 }
 
 /// Glyphs for surface points placed in the world, skipping points that face
@@ -117,7 +120,11 @@ pub fn point_glyphs<'a>(
     })
 }
 
-fn sample(point: &SurfacePoint, placement: Placement, view: &View) -> Sample {
+fn sample<'a>(
+    point: &SurfacePoint,
+    placement: Placement,
+    view: &View<'a>,
+) -> Sample<'a> {
     let normal = placement.rotation * point.normal;
     Sample {
         position: placement.apply(point.position),
@@ -127,6 +134,9 @@ fn sample(point: &SurfacePoint, placement: Placement, view: &View) -> Sample {
         light: light_at(normal),
         time: view.time,
         axes: view.axes,
+        turn: placement.rotation,
+        character_width: view.character_width,
+        actors: view.actors,
     }
 }
 
@@ -162,11 +172,11 @@ pub fn push_back_to_front(scene: &mut Scene, mut glyphs: Vec<Glyph>) {
 
 #[cfg(test)]
 mod tests {
-    use engine::Camera;
+    use crate::Camera;
 
     use super::*;
-    use crate::material::Shaded;
-    use crate::scatter::Anchor;
+    use crate::world::material::Shaded;
+    use crate::world::scatter::Anchor;
 
     fn point(normal: Vec3) -> SurfacePoint {
         SurfacePoint {
@@ -190,6 +200,8 @@ mod tests {
             axes: ViewAxes::of(&Camera::default()),
             depth: None,
             time: 0.0,
+            character_width: 0.5,
+            actors: &[],
         };
         let points = [point(Vec3::Z), point(-Vec3::Z)];
         let placement = Placement::turned(0.0, Vec3::new(1.0, 2.0, 3.0));

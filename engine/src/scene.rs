@@ -8,14 +8,16 @@ pub struct Scene {
     pub camera: Camera,
     glyphs: Vec<Glyph>,
     character_width: f32,
+    screen_size: [u32; 2],
 }
 
 impl Scene {
-    pub(crate) fn new(character_width: f32) -> Self {
+    pub(crate) fn new(character_width: f32, screen_size: [u32; 2]) -> Self {
         Self {
             camera: Camera::default(),
             glyphs: Vec::new(),
             character_width,
+            screen_size,
         }
     }
 
@@ -37,6 +39,15 @@ impl Scene {
     /// Width of one character at scale 1, in world units.
     pub fn character_width(&self) -> f32 {
         self.character_width
+    }
+
+    /// The size of what the frame is drawn into, in pixels.
+    pub fn screen_size(&self) -> [u32; 2] {
+        self.screen_size
+    }
+
+    pub(crate) fn resize(&mut self, screen_size: [u32; 2]) {
+        self.screen_size = screen_size;
     }
 
     pub(crate) fn glyphs(&self) -> &[Glyph] {

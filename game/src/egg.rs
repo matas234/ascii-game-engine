@@ -1,11 +1,11 @@
 use engine::Glyph;
 use engine::glam::{Vec2, Vec3};
 
-use crate::material::Scales;
-use crate::model::Model;
-use crate::scatter::{SurfacePoint, scatter};
-use crate::shading::{Placement, View, placed_triangles, point_glyphs};
-use crate::shapes;
+use engine::world::material::Scales;
+use engine::world::model::Model;
+use engine::world::scatter::{SurfacePoint, scatter};
+use engine::world::shading::{Placement, View, placed_triangles, point_glyphs};
+use engine::world::shapes;
 
 const RADIUS: f32 = 3.5;
 const SPACING: f32 = 0.5;

@@ -5,11 +5,11 @@ use std::time::Duration;
 use engine::glam::Vec3;
 use engine::{Game, Input, Scene};
 
-use crate::material::Shaded;
-use crate::model::Model;
-use crate::occlusion::{DepthMap, ViewAxes};
-use crate::scatter::{SurfacePoint, scatter};
-use crate::shading::{
+use engine::world::material::Shaded;
+use engine::world::model::Model;
+use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::scatter::{SurfacePoint, scatter};
+use engine::world::shading::{
     Placement, View, aim_camera, ground_glyphs, placed_triangles, point_glyphs,
     push_back_to_front,
 };
@@ -67,6 +67,8 @@ impl Game for FoxDemo {
             axes,
             depth: Some(&depth),
             time: 0.0,
+            character_width: scene.character_width(),
+            actors: &[],
         };
         let fox = point_glyphs(&self.points, placement, &view, &Shaded);
         let glyphs = ground_glyphs().chain(fox).collect();

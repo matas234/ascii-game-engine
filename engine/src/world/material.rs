@@ -1,10 +1,12 @@
 use std::f32::consts::PI;
 
-use engine::Glyph;
-use engine::glam::{Vec2, Vec3};
+use crate::Glyph;
+use glam::{Quat, Vec2, Vec3};
+use serde::Deserialize;
 
-use crate::occlusion::ViewAxes;
-use crate::shading::sun;
+use crate::world::kinds::colour;
+use crate::world::occlusion::ViewAxes;
+use crate::world::shading::sun;
 
 // Darkest to brightest, chosen by how much light a point gets.
 const SHADES: [char; 9] = ['.', ':', '-', '=', '+', '*', '#', '%', '@'];
@@ -14,7 +16,7 @@ const SHADOW_DIMMING: f32 = 0.5;
 
 /// What a material knows about one point of a surface this frame.
 #[derive(Clone, Copy, Debug)]
-pub struct Sample {
+pub struct Sample<'a> {
     /// In the world.
     pub position: Vec3,
     /// In the world, unit length.
@@ -29,6 +31,13 @@ pub struct Sample {
     /// Seconds since the scene started.
     pub time: f32,
     pub axes: ViewAxes,
+    /// How the object is turned: it takes directions on the model, such as
+    /// which way fur is combed, into the world.
+    pub turn: Quat,
+    /// How wide a character is, in world units. A character is 1 tall.
+    pub character_width: f32,
+    /// Where the things the game names as actors stand, such as the player.
+    pub actors: &'a [Vec3],
 }
 
 /// Decides how a surface looks: the glyph for each point, or none.
@@ -80,8 +89,10 @@ pub fn hash(point: Vec2) -> f32 {
 
 /// Strokes lying along the surface in the combing direction, like fur or
 /// hair. Shadowed fur thins to specks.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Fur {
-    /// The direction the fur is combed in the world, such as tailwards and
+    /// The direction the fur is combed on the model, such as tailwards and
     /// down. Each point uses the part of it that lies along the surface.
     pub combed: Vec3,
 }
@@ -100,7 +111,8 @@ impl Material for Fur {
             let speck = if hash(sample.uv) < 0.5 { ',' } else { '.' };
             return Some(lit(speck, sample));
         }
-        let along = self.combed - sample.normal * self.combed.dot(sample.normal);
+        let combed = sample.turn * self.combed;
+        let along = combed - sample.normal * combed.dot(sample.normal);
         let on_screen = sample.axes.on_screen(along);
         let turn = (hash(sample.uv) * 2.0 - 1.0) * HAIR_SPREAD;
         let character = if on_screen.length() < MIN_COMB_ON_SCREEN {
@@ -115,9 +127,12 @@ impl Material for Fur {
 /// Overlapping scales in offset rows, like a dragon's hide. Each scale's lower
 /// rim draws as `(` and `)`, its upper half as a dim dot, and rims facing the
 /// sun glint.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scales {
     /// Scales per unit of uv, across and down.
     pub per_uv: Vec2,
+    #[serde(deserialize_with = "colour")]
     pub rim_colour: Vec3,
 }
 
@@ -155,8 +170,12 @@ impl Material for Scales {
 /// Woven cloth in stripes across its uv. Folds show as the character
 /// changes with the light: flat dashes where it is dark, dense marks where
 /// it is lit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Fabric {
+    #[serde(deserialize_with = "colour")]
     pub colour: Vec3,
+    #[serde(deserialize_with = "colour")]
     pub stripe_colour: Vec3,
     /// Stripes from one edge of the uv to the other.
     pub stripes: f32,
@@ -238,14 +257,33 @@ impl Material for Ripples {
     }
 }
 
+/// Grass drawn only where something stirs it: near an actor or under a
+/// gust's crest. Turf on the grid stands in for the rest.
+pub struct StirredGrass(pub Grass);
+
+// How near an actor, and how strong a gust, stirs a blade.
+const STIRRED_NEAR: f32 = 5.0;
+const STIRRED_GUST: f32 = 0.93;
+
+impl Material for StirredGrass {
+    fn glyph(&self, sample: &Sample) -> Option<Glyph> {
+        let ground = sample.position.truncate();
+        let near = |actor: &Vec3| actor.truncate().distance(ground) < STIRRED_NEAR;
+        let stirred = sample.actors.iter().any(near)
+            || self.0.gust(ground, sample.time) > STIRRED_GUST;
+        stirred.then(|| self.0.glyph(sample)).flatten()
+    }
+}
+
 /// Blades of grass that lean with a wind blowing across the field in waves.
 /// Short blades show as ticks, tall ones as strokes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Grass {
+    #[serde(deserialize_with = "colour")]
     pub colour: Vec3,
     /// The wind's direction on the ground.
     pub wind: Vec2,
-    /// Where something walks through the grass, pushing blades aside.
-    pub trampled_at: Option<Vec2>,
 }
 
 // How far from what tramples it grass is pushed aside, and how hard.
@@ -260,17 +298,23 @@ impl Grass {
         (travel - time * GUST_SPEED + hash(ground)).sin()
     }
 
-    /// Which way a blade leans and how far, from the wind and from what
-    /// tramples it.
-    fn lean(&self, ground: Vec2, time: f32) -> Vec2 {
-        let wind = self.wind.normalize_or_zero() * self.gust(ground, time);
-        let Some(trampler) = self.trampled_at else {
-            return wind;
-        };
-        let away = ground - trampler;
-        let closeness = (1.0 - away.length() / TRAMPLE_REACH).max(0.0);
-        wind + away.normalize_or_zero() * closeness * TRAMPLE_PUSH
+    /// Which way a blade leans and how far, from the wind and from the actors
+    /// walking through it.
+    fn lean(&self, ground: Vec2, sample: &Sample) -> Vec2 {
+        let wind = self.wind.normalize_or_zero() * self.gust(ground, sample.time);
+        let trampled: Vec2 = sample
+            .actors
+            .iter()
+            .map(|actor| pushed_aside(ground - actor.truncate()))
+            .sum();
+        wind + trampled
     }
+}
+
+/// How far an actor `away` pushes a blade.
+fn pushed_aside(away: Vec2) -> Vec2 {
+    let closeness = (1.0 - away.length() / TRAMPLE_REACH).max(0.0);
+    away.normalize_or_zero() * closeness * TRAMPLE_PUSH
 }
 
 const GUST_SPEED: f32 = 1.6;
@@ -284,7 +328,7 @@ impl Material for Grass {
     fn glyph(&self, sample: &Sample) -> Option<Glyph> {
         let ground = sample.position.truncate();
         let variety = hash(ground);
-        let lean = self.lean(ground, sample.time);
+        let lean = self.lean(ground, sample);
         let shade = 0.65 + 0.35 * hash(ground + Vec2::splat(7.0));
         let blade = Sample {
             colour: self.colour * shade,
@@ -306,11 +350,11 @@ impl Material for Grass {
 
 #[cfg(test)]
 mod tests {
-    use engine::Camera;
+    use crate::Camera;
 
     use super::*;
 
-    fn sample(normal: Vec3, uv: Vec2, light: f32) -> Sample {
+    fn sample(normal: Vec3, uv: Vec2, light: f32) -> Sample<'static> {
         Sample {
             position: Vec3::ZERO,
             normal,
@@ -319,6 +363,9 @@ mod tests {
             light,
             time: 0.0,
             axes: ViewAxes::of(&Camera::default()),
+            turn: Quat::IDENTITY,
+            character_width: 0.5,
+            actors: &[],
         }
     }
 
@@ -408,11 +455,14 @@ mod tests {
         let grass = Grass {
             colour: Vec3::Y,
             wind: Vec2::ZERO,
-            trampled_at: Some(Vec2::ZERO),
         };
-        let lean = grass.lean(Vec2::new(1.0, 0.0), 0.0);
+        let trampled = Sample {
+            actors: &[Vec3::ZERO],
+            ..sample(Vec3::Z, Vec2::ZERO, 1.0)
+        };
+        let lean = grass.lean(Vec2::new(1.0, 0.0), &trampled);
         assert!(lean.x > 1.0 && lean.y.abs() < 1e-6, "{lean}");
-        assert_eq!(grass.lean(Vec2::new(9.0, 0.0), 0.0), Vec2::ZERO);
+        assert_eq!(grass.lean(Vec2::new(9.0, 0.0), &trampled), Vec2::ZERO);
     }
 
     #[test]
@@ -420,7 +470,6 @@ mod tests {
         let grass = Grass {
             colour: Vec3::Y,
             wind: Vec2::X,
-            trampled_at: None,
         };
         let mut blade = sample(Vec3::Z, Vec2::ZERO, 0.8);
         blade.position = Vec3::new(3.0, 4.0, 0.0);

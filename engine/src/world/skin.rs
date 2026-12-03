@@ -1,4 +1,4 @@
-use engine::glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 /// The bones of a glTF skin and every node above them, which a pose moves.
 pub struct Skeleton {

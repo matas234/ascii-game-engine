@@ -16,6 +16,7 @@ mod snapshot;
 mod texture_renderer;
 mod timing;
 mod window;
+pub mod world;
 
 use std::time::Duration;
 

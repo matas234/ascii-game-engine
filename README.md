@@ -12,8 +12,9 @@ them.
 
 ## Layout
 
-- `engine/`: the library. Window, renderer, text, input and timing.
-- `game/`: a game built on `engine`, and the 3D prototypes.
+- `engine/`: the library. Window, renderer, text, input and timing, and in
+  `engine::world` the 3D parts: models, materials, the grid, cloth and water.
+- `game/`: demos built on `engine`.
 - `converter/`: a command-line program that turns images into glyph art.
 - `editor/`: a separate native program for editing glyph art, built with
   `egui`. It uses the engine's built-in features only, not a game's own code.
@@ -49,9 +50,11 @@ cargo run -p game -- --walk     # the Fox walking through grass; Shift runs
 cargo run -p game -- --cloth    # the same, with a cape and a flag in the wind
 cargo run -p game -- --water    # the same, wading through a pond in the rain
 cargo run -p game -- --showcase # all of it: cape, flag, pond, scaled egg, grass
+cargo run -p game -- --meadow   # the showcase as a level made in Blender
 cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
 cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
 cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
+cargo run --release -p game -- --walk --frame-time  # a scene's frame, offscreen
 ```
 
 `--stress` prints the frame time every second. Use `--release` for both
@@ -122,6 +125,42 @@ properties, interpolated by the engine, come later.
 
 JSON is the format for now. A compiled binary format can follow if load times
 or file sizes call for it.
+
+## Levels
+
+A level is a glTF file exported from Blender. `engine::world::level` loads
+every object where it was placed, each group of faces with its material, and
+every empty as a marker.
+
+- **Scale**: 1 Blender metre is 8 characters tall. A custom property
+  `characters_per_metre` on the scene changes it.
+- **Materials by name**: select faces and give them a material. Its name says
+  how the engine draws them, such as `turf` or `water`; Blender's own shading
+  is ignored except for Base Color. Blender's `.001` on copied materials is
+  dropped. Faces without a material are a load error.
+- **Custom properties** on a material set its kind and settings, such as
+  `kind = scales` and `rim = #4dd9bf`. On an empty they are for the game, such
+  as `spawn = flag`.
+- **Kinds**: a material's kind is its `kind` property, or else its name.
+  Built in are `turf` (grid tufts, with blades near actors and in gusts),
+  `dirt` and `courses` on the grid, and `shaded`, `fur`, `scales`, `fabric`
+  and `grass` as free glyphs. A game adds its own with `Kinds::add_free`,
+  `add_grid` or `add`. The other properties are the kind's fields; a name it
+  does not have is a load error. Colours are `#rrggbb` or three linear
+  numbers. `spacing` sets how far apart free glyphs are.
+- **Water**: faces called `water` (or `kind = water`) must be flat. They fill
+  with water at their height, which ripples where actors wade and, with
+  `raindrops_per_second`, in the rain. A behaviour like this draws its own
+  surface in place of the faces; a game adds its own as part of a kind's
+  look.
+- **Export**: glTF Binary, with Include > Custom Properties ticked. Without
+  it the properties are dropped.
+
+`game/assets/levels/meadow.py` builds the demo's level in Blender:
+
+```sh
+blender --background --factory-startup --python game/assets/levels/meadow.py
+```
 
 ## Converting images
 
@@ -390,6 +429,30 @@ that test harness, which also runs accessibility checks each frame:
     cells they cover. Grass is turf on the grid, with free blades only where
     the fox pushes them aside or a gust passes. The showcase adds a stone hut
     with a tiled roof and a dirt path. Done.
+18. 3D in the engine: the surface, material, grid, model, cloth and water
+    code moves from `game` into `engine::world`. Demo content (the pond, the
+    cape and flag, the demos) stays in `game`. Done.
+19. Materials made once: a material gets everything that changes each frame
+    from its sample (the object's turn, the character width, the actors the
+    game lists), so a material is a plain value built once. Done.
+20. Only what is on screen: each frame builds the depth map over the visible
+    rectangle and skips grid glyphs and objects outside it, so a frame costs
+    the same in a small level and a large one. Done.
+21. Levels from Blender: a level is a glTF file. Every object keeps its
+    place, turn and scale; 1 Blender metre is 8 characters. Each face's
+    material name picks how it is drawn. Empties with custom properties are
+    markers the game reads, such as where the player starts. Done.
+22. Material kinds: a game registers kinds by name, such as `scales` or
+    `beach`, each a Rust type read from the material's custom properties in
+    Blender. A surface can have a grid paint, free glyphs on scattered
+    points, and a behaviour, in any mix. Unknown names and misspelt
+    properties are load errors that name the object and material. Done.
+23. Behaviours: water fills any patch of faces named for it, with its shore
+    at the patch's edge. Done.
+24. Walking: the height of the ground under a point, from the level's
+    surfaces, so the player walks over hills and up ramps. Done.
+25. The walk demo as a level built in Blender, with the timings of a level
+    of its size written down here. Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -422,6 +485,27 @@ The game uses one edge per 25 cells and one detail per 80. The edge and
 detail passes are most of the cost; a larger world would need the backdrop
 converted in chunks, or saved once as an asset.
 
+Frame time of the walk demo, measured offscreen at 1280x720 with
+`--frame-time` (update, draw and render, release build). The larger field is
+twice as wide and deep, four times the area:
+
+| Scene | Whole world | Only what is on screen |
+|---|---|---|
+| `--walk` | 8.0 ms | 5.3 ms |
+| `--showcase` | 9.9 ms | 7.2 ms |
+| `--walk`, field 4x | 27.6 ms | 6.2 ms |
+| `--showcase`, field 4x | 29.5 ms | 8.2 ms |
+
+The same scene as a level from Blender, `--meadow`, takes 10.7 ms. Its ground
+is 56,000 small triangles, so the path's edge follows the faces, and those on
+screen go into the depth map every frame. A coarser ground with the path as
+its own object would cost less.
+
+Drawing the whole world, the depth map covered every surface and every grid
+glyph was filtered and sorted each frame. Now the depth map covers the
+screen, and grid glyphs and grass are kept in squares so a frame looks only
+at the squares on screen.
+
 The debug build is slower because the engine's own code is not optimised.
 Dependencies are, through `[profile.dev.package."*"]`.
 
@@ -432,10 +516,11 @@ These wait until a game needs them.
 - **Point density by distance**: with a perspective camera, points fade in by
   priority as the camera gets closer, so glyphs do not slide across surfaces.
   The fixed orthographic camera does not need it.
-- **Rules** are Rust: a trait with built-in presets such as wave and sway, plus
-  custom rules registered by a game. They run on the CPU first, and static
-  fields are computed once. A preset can move to the GPU inside the engine
-  without changing assets.
+- **Behaviours on the GPU**: behaviours and materials run on the CPU. One can
+  move to the GPU inside the engine without changing levels.
+- **Chunked grids**: the grid is converted whole when a level loads. A large
+  level would convert it in chunks with overlapping margins, or save it next
+  to the level file.
 - **Named animations** for 2D assets: several, such as idle and walk, in
   format version 2, with onion skinning and in-betweens.
 - **2D scenes**: a scene file that places 2D asset instances.

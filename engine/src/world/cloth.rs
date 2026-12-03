@@ -1,8 +1,8 @@
-use engine::glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3};
 
-use crate::model::Vertex;
-use crate::scatter::SurfacePoint;
-use crate::shapes::grid;
+use crate::world::model::Vertex;
+use crate::world::scatter::SurfacePoint;
+use crate::world::shapes::grid;
 
 // World units a second squared. A unit is about 5 cm at the fox's scale, so
 // this is a slow, floaty fall.
@@ -225,7 +225,7 @@ fn nearest(surface: &[SurfacePoint], position: Vec3) -> Option<&SurfacePoint> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scatter::Anchor;
+    use crate::world::scatter::Anchor;
 
     const STEP: f32 = 1.0 / 60.0;
 

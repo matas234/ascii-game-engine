@@ -1,23 +1,14 @@
-mod backdrop;
-mod cloth;
 mod demo;
 mod dressing;
 mod egg;
 mod fox_demo;
-mod material;
+mod ground;
+mod level_demo;
 mod materials_demo;
-mod model;
-mod occlusion;
-mod paint;
 mod pond;
-mod scatter;
-mod shading;
-mod shapes;
-mod skin;
 mod sphere_demo;
 mod stress;
 mod walk_demo;
-mod water;
 
 use std::path::Path;
 
@@ -25,6 +16,7 @@ use engine::{Game, Settings};
 
 use crate::demo::Demo;
 use crate::fox_demo::FoxDemo;
+use crate::level_demo::LevelDemo;
 use crate::materials_demo::MaterialsDemo;
 use crate::sphere_demo::SphereDemo;
 use crate::stress::Stress;
@@ -68,6 +60,13 @@ fn run_benchmark(glyph_count: &str) {
     );
 }
 
+/// Times the chosen game's frames offscreen: update, draw and render.
+fn report_frame_time(game: &mut dyn Game) {
+    let frame_time = engine::measure_frame_time(game, SNAPSHOT_SIZE, BENCHMARK_FRAMES);
+    let milliseconds = frame_time.as_secs_f64() * 1000.0;
+    println!("{milliseconds:.2} ms per frame");
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     if let Some(glyph_count) = option_value(&arguments, "--benchmark") {
@@ -78,7 +77,11 @@ fn main() {
         run_stress_test(glyph_count);
         return;
     }
-    let game = chosen_game(&arguments);
+    let mut game = chosen_game(&arguments);
+    if arguments.iter().any(|argument| argument == "--frame-time") {
+        report_frame_time(game.as_mut());
+        return;
+    }
     if let Some(path) = option_value(&arguments, "--snapshot") {
         engine::save_snapshot(game.as_ref(), SNAPSHOT_SIZE, Path::new(path))
             .expect("saved snapshot");
@@ -89,6 +92,9 @@ fn main() {
 
 fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
     let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
+    if given("--meadow") {
+        return Box::new(LevelDemo::new().after(WALK_SNAPSHOT_TIME));
+    }
     if given("--showcase") {
         return Box::new(WalkDemo::showcase().after(WALK_SNAPSHOT_TIME));
     }
