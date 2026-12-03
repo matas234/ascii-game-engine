@@ -47,30 +47,33 @@ impl FixedTimestep {
     }
 }
 
-/// Prints the average frame time once per second.
-pub struct FrameTimeReport {
+/// Frame rate and average frame time over the last second or so.
+pub struct FrameRate {
+    pub frames_per_second: u32,
+    pub average_frame_time: Duration,
+}
+
+/// Counts frames and reports the frame rate once per second.
+#[derive(Default)]
+pub struct FrameCounter {
     frames: u32,
     elapsed: Duration,
 }
 
-impl FrameTimeReport {
-    pub fn new() -> Self {
-        Self {
-            frames: 0,
-            elapsed: Duration::ZERO,
-        }
-    }
-
-    pub fn record(&mut self, delta: Duration) {
+impl FrameCounter {
+    pub fn record(&mut self, delta: Duration) -> Option<FrameRate> {
         self.frames += 1;
         self.elapsed += delta;
         if self.elapsed < REPORT_INTERVAL {
-            return;
+            return None;
         }
-        let average = self.elapsed / self.frames;
-        let milliseconds = average.as_secs_f64() * 1000.0;
-        println!("frame time {milliseconds:.2} ms ({} fps)", self.frames);
-        *self = Self::new();
+        let per_second = f64::from(self.frames) / self.elapsed.as_secs_f64();
+        let rate = FrameRate {
+            frames_per_second: per_second.round() as u32,
+            average_frame_time: self.elapsed / self.frames,
+        };
+        *self = Self::default();
+        Some(rate)
     }
 }
 
@@ -97,5 +100,17 @@ mod tests {
     fn a_stall_is_limited_to_the_maximum_frame_time() {
         let mut timestep = FixedTimestep::new(100);
         assert_eq!(timestep.advance(Duration::from_secs(5)), 25);
+    }
+
+    #[test]
+    fn the_frame_rate_is_reported_once_a_second() {
+        let mut counter = FrameCounter::default();
+        for _ in 0..39 {
+            assert!(counter.record(Duration::from_millis(25)).is_none());
+        }
+        let rate = counter.record(Duration::from_millis(25)).unwrap();
+        assert_eq!(rate.frames_per_second, 40);
+        assert_eq!(rate.average_frame_time, Duration::from_millis(25));
+        assert!(counter.record(Duration::from_millis(25)).is_none());
     }
 }

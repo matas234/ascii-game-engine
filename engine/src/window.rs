@@ -8,7 +8,7 @@ use winit::window::{Window, WindowId};
 
 use crate::renderer::Renderer;
 use crate::scene::Scene;
-use crate::timing::{FixedTimestep, FrameClock, FrameTimeReport};
+use crate::timing::{FixedTimestep, FrameClock, FrameCounter, FrameRate};
 use crate::{Game, Input, Settings};
 
 const WINDOW_WIDTH: u32 = 1280;
@@ -23,12 +23,11 @@ struct App {
     clock: FrameClock,
     timestep: FixedTimestep,
     input: Input,
-    report: Option<FrameTimeReport>,
+    frame_counter: FrameCounter,
 }
 
 impl App {
     fn new(settings: Settings, game: Box<dyn Game>) -> Self {
-        let report = settings.report_frame_time.then(FrameTimeReport::new);
         let timestep = FixedTimestep::new(settings.updates_per_second);
         Self {
             settings,
@@ -39,7 +38,7 @@ impl App {
             clock: FrameClock::default(),
             timestep,
             input: Input::default(),
-            report,
+            frame_counter: FrameCounter::default(),
         }
     }
 
@@ -72,8 +71,19 @@ impl App {
         scene.clear();
         self.game.draw(scene);
         renderer.render(scene);
-        if let Some(report) = self.report.as_mut() {
-            report.record(delta);
+        if let Some(rate) = self.frame_counter.record(delta) {
+            self.show_frame_rate(&rate);
+        }
+    }
+
+    fn show_frame_rate(&self, rate: &FrameRate) {
+        let fps = rate.frames_per_second;
+        if let Some(window) = self.window.as_ref() {
+            window.set_title(&format!("{} - {fps} fps", self.settings.title));
+        }
+        if self.settings.report_frame_time {
+            let milliseconds = rate.average_frame_time.as_secs_f64() * 1000.0;
+            println!("frame time {milliseconds:.2} ms ({fps} fps)");
         }
     }
 
