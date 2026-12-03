@@ -1,12 +1,20 @@
+use std::sync::Arc;
+
 use glam::{Vec3, Vec4};
 
 use crate::camera::Camera;
 use crate::glyph::Glyph;
 
-/// What to draw this frame. The engine clears the glyphs before each draw.
+/// A triangle that hides the glyphs behind it and is never drawn.
+pub type Occluder = [Vec3; 3];
+
+/// What to draw this frame. The engine clears the glyphs and the moving
+/// occluders before each draw, and keeps the still occluders.
 pub struct Scene {
     pub camera: Camera,
     glyphs: Vec<Glyph>,
+    still_occluders: Arc<[Occluder]>,
+    occluders: Vec<Occluder>,
     character_width: f32,
     screen_size: [u32; 2],
 }
@@ -16,6 +24,8 @@ impl Scene {
         Self {
             camera: Camera::default(),
             glyphs: Vec::new(),
+            still_occluders: Arc::from([]),
+            occluders: Vec::new(),
             character_width,
             screen_size,
         }
@@ -23,6 +33,17 @@ impl Scene {
 
     pub fn push(&mut self, glyph: Glyph) {
         self.glyphs.push(glyph);
+    }
+
+    /// Triangles that stay put, such as a level's ground and walls. The
+    /// renderer uploads them again only when given a different `Arc`.
+    pub fn set_still_occluders(&mut self, triangles: Arc<[Occluder]>) {
+        self.still_occluders = triangles;
+    }
+
+    /// Triangles that hide glyphs this frame only, such as a walking model.
+    pub fn push_occluders(&mut self, triangles: impl IntoIterator<Item = Occluder>) {
+        self.occluders.extend(triangles);
     }
 
     /// Lays text out left to right. `start` is the centre of the first character.
@@ -54,8 +75,17 @@ impl Scene {
         &self.glyphs
     }
 
+    pub(crate) fn still_occluders(&self) -> &Arc<[Occluder]> {
+        &self.still_occluders
+    }
+
+    pub(crate) fn occluders(&self) -> &[Occluder] {
+        &self.occluders
+    }
+
     pub(crate) fn clear(&mut self) {
         self.glyphs.clear();
+        self.occluders.clear();
     }
 
     fn push_visible(&mut self, glyph: Glyph) {

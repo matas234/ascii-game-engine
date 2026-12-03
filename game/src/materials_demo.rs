@@ -6,7 +6,7 @@ use engine::{Game, Input, Scene};
 
 use engine::world::material::{Fur, Grass, Material, Scales};
 use engine::world::model::Model;
-use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::occlusion::ViewAxes;
 use engine::world::scatter::{SurfacePoint, scatter};
 use engine::world::shading::{
     Placement, View, aim_camera, placed_triangles, point_glyphs, push_back_to_front,
@@ -21,7 +21,6 @@ const EGG_RADIUS: f32 = 4.0;
 const FIELD_SIZE: f32 = 40.0;
 const SPACING: f32 = 0.5;
 const GRASS_SPACING: f32 = 0.9;
-const DEPTH_CELL: f32 = 0.1;
 // Fur lies towards the tail and down, in the fox's own axes.
 const FOX_COMBING: Vec3 = Vec3::new(0.0, 1.0, -0.6);
 const GRASS_COLOUR: Vec3 = Vec3::new(0.12, 0.42, 0.1);
@@ -103,10 +102,9 @@ impl Game for MaterialsDemo {
             })
             .collect();
         let axes = ViewAxes::of(&scene.camera);
-        let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
+        scene.push_occluders(triangles);
         let view = View {
             axes,
-            depth: Some(&depth),
             time: self.time,
             character_width: scene.character_width(),
             actors: &[],

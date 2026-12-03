@@ -1,5 +1,4 @@
 use crate::Camera;
-use crate::world::area::ScreenArea;
 use glam::{Vec2, Vec3};
 
 /// Where the camera sees a point: x and y across the screen in world units,
@@ -45,109 +44,6 @@ impl ViewAxes {
     }
 }
 
-/// The nearest surface of a mesh in each small cell of the screen, like a
-/// depth buffer, to hide points that other parts of the mesh cover.
-pub struct DepthMap {
-    axes: ViewAxes,
-    cell: f32,
-    origin: Vec2,
-    columns: usize,
-    rows: usize,
-    nearest: Vec<f32>,
-}
-
-impl DepthMap {
-    /// `cell` is the side of a cell in world units.
-    pub fn new(triangles: &[[Vec3; 3]], axes: ViewAxes, cell: f32) -> Self {
-        Self::within(triangles, axes, cell, ScreenArea::everywhere())
-    }
-
-    /// A map of `area` only, so its cost follows the screen and not the
-    /// world. Points outside the area count as visible.
-    pub fn within(
-        triangles: &[[Vec3; 3]],
-        axes: ViewAxes,
-        cell: f32,
-        area: ScreenArea,
-    ) -> Self {
-        let projected: Vec<[Vec3; 3]> = triangles
-            .iter()
-            .map(|corners| corners.map(|corner| axes.project(corner)))
-            .filter(|seen| overlaps(seen, area))
-            .collect();
-        let points = projected.iter().flatten().map(|point| point.truncate());
-        let (minimum, maximum) = points.fold(
-            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
-            |(minimum, maximum), point| (minimum.min(point), maximum.max(point)),
-        );
-        let (minimum, maximum) = (minimum.max(area.low), maximum.min(area.high));
-        let size = ((maximum - minimum) / cell).ceil().max(Vec2::ONE);
-        let (columns, rows) = (size.x as usize + 1, size.y as usize + 1);
-        let mut map = Self {
-            axes,
-            cell,
-            origin: minimum,
-            columns,
-            rows,
-            nearest: vec![f32::MIN; columns * rows],
-        };
-        for triangle in &projected {
-            map.rasterise(triangle);
-        }
-        map
-    }
-
-    /// Whether nothing in the map is more than `bias` nearer the camera than
-    /// `point`. The bias keeps a surface from hiding its own points.
-    pub fn is_visible(&self, point: Vec3, bias: f32) -> bool {
-        let projected = self.axes.project(point);
-        match self.cell_of(projected.truncate()) {
-            Some(index) => projected.z + bias >= self.nearest[index],
-            None => true,
-        }
-    }
-
-    fn cell_of(&self, point: Vec2) -> Option<usize> {
-        let cell = ((point - self.origin) / self.cell).floor();
-        let inside = cell.x >= 0.0 && cell.y >= 0.0;
-        let (column, row) = (cell.x as usize, cell.y as usize);
-        (inside && column < self.columns && row < self.rows)
-            .then_some(row * self.columns + column)
-    }
-
-    fn cell_centre(&self, column: usize, row: usize) -> Vec2 {
-        self.origin + (Vec2::new(column as f32, row as f32) + 0.5) * self.cell
-    }
-
-    /// Keeps the triangle's depth in every cell whose centre it covers, where
-    /// it is nearer than what is there.
-    fn rasterise(&mut self, [a, b, c]: &[Vec3; 3]) {
-        let low = a.min(*b).min(*c).truncate();
-        let high = a.max(*b).max(*c).truncate();
-        let first = ((low - self.origin) / self.cell).floor().max(Vec2::ZERO);
-        let last = ((high - self.origin) / self.cell).floor();
-        let columns = first.x as usize..=(last.x as usize).min(self.columns - 1);
-        let rows = first.y as usize..=(last.y as usize).min(self.rows - 1);
-        let cells =
-            rows.flat_map(|row| columns.clone().map(move |column| (column, row)));
-        for (column, row) in cells {
-            let centre = self.cell_centre(column, row);
-            let Some(weights) = barycentric(centre, [*a, *b, *c]) else {
-                continue;
-            };
-            let depth = a.z * weights.x + b.z * weights.y + c.z * weights.z;
-            let nearest = &mut self.nearest[row * self.columns + column];
-            *nearest = nearest.max(depth);
-        }
-    }
-}
-
-fn overlaps([a, b, c]: &[Vec3; 3], area: ScreenArea) -> bool {
-    let low = a.min(*b).min(*c).truncate();
-    let high = a.max(*b).max(*c).truncate();
-    area.overlaps(low, high)
-}
-
 /// The point's weights for the triangle's corners, seen from the camera, or
 /// `None` if the point is outside it or the triangle is edge-on.
 pub fn barycentric(point: Vec2, [a, b, c]: [Vec3; 3]) -> Option<Vec3> {
@@ -165,32 +61,6 @@ pub fn barycentric(point: Vec2, [a, b, c]: [Vec3; 3]) -> Option<Vec3> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn straight_down() -> ViewAxes {
-        ViewAxes::of(&Camera::default())
-    }
-
-    /// A square of two triangles at height `z`, from -1 to 1 across.
-    fn square(z: f32) -> [[Vec3; 3]; 2] {
-        let corner = |x: f32, y: f32| Vec3::new(x, y, z);
-        [
-            [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0)],
-            [corner(-1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)],
-        ]
-    }
-
-    #[test]
-    fn a_roof_hides_what_is_under_it_but_not_itself() {
-        let mut triangles = square(2.0).to_vec();
-        triangles.extend(square(0.0));
-        let map = DepthMap::new(&triangles, straight_down(), 0.1);
-        assert!(map.is_visible(Vec3::new(0.3, 0.2, 2.0), 0.05));
-        assert!(!map.is_visible(Vec3::new(0.3, 0.2, 0.0), 0.05));
-        assert!(
-            map.is_visible(Vec3::new(5.0, 0.0, 0.0), 0.05),
-            "outside the map"
-        );
-    }
 
     #[test]
     fn weights_are_none_outside_the_triangle() {

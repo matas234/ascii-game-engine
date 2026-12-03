@@ -16,7 +16,7 @@ use engine::world::area::{Buckets, ScreenArea};
 use engine::world::backdrop::{Backdrop, Surface};
 use engine::world::material::{Fur, Grass};
 use engine::world::model::{Model, Vertex};
-use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::occlusion::ViewAxes;
 use engine::world::paint::Courses;
 use engine::world::scatter::{SurfacePoint, posed_points, scatter};
 use engine::world::shading::{
@@ -31,14 +31,11 @@ const FOX_SIZE: f32 = 18.0;
 const SPACING: f32 = 0.45;
 const FIELD_SIZE: f32 = 84.0;
 const GRASS_SPACING: f32 = 0.9;
-const DEPTH_CELL: f32 = 0.1;
 // World units past the screen's edge that still count as on screen, for the
 // far half of a glyph at the edge.
 const SCREEN_MARGIN: f32 = 2.0;
 // The side of the squares grass is sorted into, in world units.
 const GRASS_BUCKET: f32 = 8.0;
-// How far behind the nearest surface a grid glyph may be and still show.
-const DEPTH_BIAS: f32 = 0.3;
 const PATH_RADIUS: f32 = 11.0;
 const PATH_WIDTH: f32 = 3.0;
 // World units a second. The feet slide a little at other speeds.
@@ -298,11 +295,10 @@ impl WalkDemo {
     }
 }
 
-/// The grid glyphs that nothing nearer hides and no free glyph covers.
+/// The grid glyphs that no free glyph covers.
 fn uncovered<'a>(
     grid: impl Iterator<Item = &'a Glyph> + 'a,
     free: &[Glyph],
-    depth: &'a DepthMap,
     axes: ViewAxes,
     character_width: f32,
 ) -> impl Iterator<Item = Glyph> + 'a {
@@ -311,8 +307,7 @@ fn uncovered<'a>(
         (seen / Vec2::new(character_width, 1.0)).floor().as_ivec2()
     };
     let covered: HashSet<IVec2> = free.iter().map(cell).collect();
-    grid.filter(move |glyph| depth.is_visible(glyph.position, DEPTH_BIAS))
-        .filter(move |glyph| !covered.contains(&cell(glyph)))
+    grid.filter(move |glyph| !covered.contains(&cell(glyph)))
         .copied()
 }
 
@@ -332,18 +327,16 @@ impl Game for WalkDemo {
             .get_or_init(|| self.build_backdrop(axes, character_width));
         let (pose, _) = self.posed();
         let area = ScreenArea::seen(scene, SCREEN_MARGIN);
-        let solid = self.solid_triangles(&pose);
-        let depth = DepthMap::within(&solid, axes, DEPTH_CELL, area);
+        scene.push_occluders(self.solid_triangles(&pose));
         let view = View {
             axes,
-            depth: Some(&depth),
             time: self.time,
             character_width,
             actors: &[fox],
         };
         let mut glyphs = self.free_glyphs(&pose, &view, area);
         let grid = backdrop.glyphs_within(area);
-        let grid = uncovered(grid, &glyphs, &depth, axes, character_width);
+        let grid = uncovered(grid, &glyphs, axes, character_width);
         glyphs.extend(grid.collect::<Vec<_>>());
         push_back_to_front(scene, glyphs);
     }

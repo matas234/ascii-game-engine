@@ -10,11 +10,15 @@ struct Globals {
     // glyphs face the camera at any pitch.
     screen_right: vec4<f32>,
     screen_up: vec4<f32>,
+    // How far a glyph may be behind the nearest occluder and still show, in
+    // clip-space depth.
+    occlusion_bias: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var atlas_sampler: sampler;
+@group(1) @binding(0) var occluder_depth: texture_depth_2d;
 
 struct Instance {
     @location(0) position: vec3<f32>,
@@ -59,6 +63,20 @@ fn atlas_cell_origin(glyph_index: u32) -> vec2<f32> {
     return vec2(f32(column), f32(row));
 }
 
+// Whether an occluder is nearer than the glyph's anchor. Anchors off the
+// screen have no occluder depth, so they show.
+fn is_hidden(anchor: vec4<f32>) -> bool {
+    let device = anchor.xyz / anchor.w;
+    if any(abs(device.xy) > vec2(1.0)) {
+        return false;
+    }
+    let size = vec2<f32>(textureDimensions(occluder_depth));
+    let pixel = (device.xy * vec2(0.5, -0.5) + 0.5) * size;
+    let texel = vec2<u32>(min(pixel, size - 1.0));
+    let nearest = textureLoad(occluder_depth, texel, 0);
+    return device.z - globals.occlusion_bias > nearest;
+}
+
 @vertex
 fn vertex_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -73,6 +91,10 @@ fn vertex_main(
     let cell_origin = atlas_cell_origin(instance.glyph_index);
     var out: Varyings;
     out.clip_position = globals.view_projection * vec4(world, 1.0);
+    // A hidden glyph is dropped whole, never cut by the occluder's edge.
+    if is_hidden(globals.view_projection * vec4(instance.position, 1.0)) {
+        out.clip_position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
     out.atlas_uv = (cell_origin + corner) * globals.cell_uv_size;
     out.corner = corner;
     out.colour = instance.colour;

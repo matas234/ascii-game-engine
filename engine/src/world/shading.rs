@@ -5,7 +5,7 @@ use glam::{Quat, Vec2, Vec3, Vec4};
 
 use crate::world::material::{Material, Sample};
 use crate::world::model::Vertex;
-use crate::world::occlusion::{DepthMap, ViewAxes};
+use crate::world::occlusion::ViewAxes;
 use crate::world::scatter::SurfacePoint;
 
 // A fixed top-down view, tilted to look north from the south.
@@ -17,8 +17,6 @@ const AMBIENT: f32 = 0.12;
 const MIN_FACING: f32 = 0.2;
 // The share of sunlight on the far face of a thin sheet that shows through.
 const SHOW_THROUGH: f32 = 0.7;
-// How far behind the nearest surface a point may be and still show.
-const DEPTH_BIAS: f32 = 0.3;
 const GROUND_COLOUR: Vec4 = Vec4::new(0.25, 0.3, 0.35, 1.0);
 const GROUND_SPACING: f32 = 2.0;
 const GROUND_REACH: i32 = 14;
@@ -80,11 +78,10 @@ pub fn placed_points(
         .collect()
 }
 
-/// What every point drawn this frame shares: how the camera sees it, what
-/// hides it and the time.
+/// What every point drawn this frame shares: how the camera sees it and the
+/// time.
 pub struct View<'a> {
     pub axes: ViewAxes,
-    pub depth: Option<&'a DepthMap>,
     pub time: f32,
     pub character_width: f32,
     /// Where the things that push grass aside and the like stand.
@@ -92,7 +89,8 @@ pub struct View<'a> {
 }
 
 /// Glyphs for surface points placed in the world, skipping points that face
-/// away, that the depth map hides, or that the material leaves empty.
+/// away or that the material leaves empty. The renderer hides those behind
+/// the scene's occluders.
 pub fn point_glyphs<'a>(
     points: &'a [SurfacePoint],
     placement: Placement,
@@ -109,11 +107,7 @@ pub fn point_glyphs<'a>(
             let through = light_at(-sample.normal) * SHOW_THROUGH;
             sample.light = light_at(sample.normal).max(through);
         }
-        let facing = sample.normal.dot(towards) >= MIN_FACING;
-        let covered = view
-            .depth
-            .is_some_and(|depth| !depth.is_visible(sample.position, DEPTH_BIAS));
-        if !facing || covered {
+        if sample.normal.dot(towards) < MIN_FACING {
             return None;
         }
         material.glyph(&sample)
@@ -198,7 +192,6 @@ mod tests {
     fn points_facing_away_from_the_camera_are_skipped() {
         let view = View {
             axes: ViewAxes::of(&Camera::default()),
-            depth: None,
             time: 0.0,
             character_width: 0.5,
             actors: &[],

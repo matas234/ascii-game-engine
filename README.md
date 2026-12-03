@@ -359,7 +359,8 @@ that test harness, which also runs accessibility checks each frame:
 - The font must cover printable ASCII, box-drawing (`─│┌┐`), block elements
   (`░▒▓█▀▄`) and symbols such as `≈ · •`.
 - The renderer draws a flat list of glyph instances and does not care where
-  they came from.
+  they came from. Occluder triangles hide the glyphs behind them and are
+  never drawn.
 - A camera matrix positions everything. The camera is orthographic, and
   `Camera::pitch` tilts it from looking straight down. At pitch 0 it is the
   2D view. Glyph quads lie along the screen's axes, so they face the camera at
@@ -453,6 +454,10 @@ that test harness, which also runs accessibility checks each frame:
     surfaces, so the player walks over hills and up ramps. Done.
 25. The walk demo as a level built in Blender, with the timings of a level
     of its size written down here. Done.
+26. Hiding on the GPU: a scene holds occluder triangles, the still ones
+    uploaded once and the moving ones each frame. A depth-only pass draws
+    them, and the glyph shader drops a glyph whole when an occluder is
+    nearer than its anchor. The CPU depth map goes. Done.
 
 The first milestone loads a hand-written file of about 50 glyphs, each with
 its own position, scale, rotation, colour and glow, and plays a 2-frame
@@ -496,7 +501,7 @@ twice as wide and deep, four times the area:
 | `--walk`, field 4x | 27.6 ms | 6.2 ms |
 | `--showcase`, field 4x | 29.5 ms | 8.2 ms |
 
-The same scene as a level from Blender, `--meadow`, takes 10.7 ms. Its ground
+The same scene as a level from Blender, `--meadow`, took 10.7 ms. Its ground
 is 56,000 small triangles, so the path's edge follows the faces, and those on
 screen go into the depth map every frame. A coarser ground with the path as
 its own object would cost less.
@@ -505,6 +510,22 @@ Drawing the whole world, the depth map covered every surface and every grid
 glyph was filtered and sorted each frame. Now the depth map covers the
 screen, and grid glyphs and grass are kept in squares so a frame looks only
 at the squares on screen.
+
+Building that depth map on the CPU took 6 of the meadow's 10.4 ms, and
+gathering its triangles another 1.2 ms. With occluders hidden on the GPU
+(step 26), the same frames take:
+
+| Scene | CPU depth map | GPU occluders |
+|---|---|---|
+| `--walk` | 5.2 ms | 2.2 ms |
+| `--showcase` | 7.1 ms | 3.2 ms |
+| `--meadow` | 10.4 ms | 3.2 ms |
+
+Of the meadow's 3.2 ms, about 1.6 ms is the CPU: free glyphs and the
+pond 0.5 ms, sorting 3,800 glyphs 0.35 ms, occluders and the fox's pose
+0.3 ms, update 0.25 ms and grid glyphs 0.2 ms. The rest is the GPU and
+waiting for it. The GPU draws every still occluder each frame, on screen or
+not: 46,000 triangles for the meadow.
 
 The debug build is slower because the engine's own code is not optimised.
 Dependencies are, through `[profile.dev.package."*"]`.
@@ -556,9 +577,11 @@ updates is still seen. Losing window focus releases every held key.
 
 ## Decisions
 
-- The renderer still takes only glyphs. The game hides model points that
-  other parts cover with a depth map it rasterises on the CPU, so meshes are
-  never drawn.
+- The renderer takes glyphs and occluder triangles, and only glyphs reach
+  the screen. Occluders go into a depth texture of their own. The glyph
+  shader reads it at each glyph's anchor and drops the whole glyph when an
+  occluder is more than 0.3 units nearer, so no glyph is cut by an edge.
+  Materials still run for points that end up hidden.
 - A material is a Rust trait: `glyph(&Sample) -> Option<Glyph>`. The sample
   holds the point's world position and normal, its uv, its colour, its light,
   the time and the camera's axes, so a material can draw strokes that follow

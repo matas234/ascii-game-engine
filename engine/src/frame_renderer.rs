@@ -1,11 +1,14 @@
 use crate::bloom::Bloom;
 use crate::glyph_pass::{DEPTH_FORMAT, GlyphPass};
 use crate::gpu::{colour_attachment, create_texture};
+use crate::occluder_pass::OccluderPass;
 use crate::scene::Scene;
 
-/// The glyph pass, bloom and depth buffer that draw a frame into a target of a
-/// fixed format, shared by the window and by texture renderers.
+/// The occluder pass, glyph pass, bloom and depth buffer that draw a frame
+/// into a target of a fixed format, shared by the window and by texture
+/// renderers.
 pub(crate) struct FrameRenderer {
+    occluder_pass: OccluderPass,
     glyph_pass: GlyphPass,
     bloom: Bloom,
     depth_view: wgpu::TextureView,
@@ -20,8 +23,11 @@ impl FrameRenderer {
         size: [u32; 2],
     ) -> Self {
         let size = size.map(|side| side.max(1));
+        let occluder_pass = OccluderPass::new(device, size);
+        let occluder_depth = occluder_pass.depth_view();
         Self {
-            glyph_pass: GlyphPass::new(device, queue, format),
+            glyph_pass: GlyphPass::new(device, queue, format, occluder_depth),
+            occluder_pass,
             bloom: Bloom::new(device, format, size),
             depth_view: create_depth_view(device, size),
             size,
@@ -40,6 +46,9 @@ impl FrameRenderer {
     pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
         let size = size.map(|side| side.max(1));
         self.depth_view = create_depth_view(device, size);
+        self.occluder_pass.resize(device, size);
+        let occluder_depth = self.occluder_pass.depth_view();
+        self.glyph_pass.set_occluder_depth(device, occluder_depth);
         self.bloom.resize(device, size);
         self.size = size;
     }
@@ -52,10 +61,12 @@ impl FrameRenderer {
         scene: &Scene,
         target: &wgpu::TextureView,
     ) -> wgpu::CommandEncoder {
+        self.occluder_pass.prepare(device, queue, scene, self.size);
         self.glyph_pass.prepare(device, queue, scene);
         self.glyph_pass.write_globals(queue, scene, self.size);
         let descriptor = wgpu::CommandEncoderDescriptor::default();
         let mut encoder = device.create_command_encoder(&descriptor);
+        self.occluder_pass.draw(&mut encoder);
         self.draw_glyphs(&mut encoder, target);
         self.bloom.draw(&mut encoder, target);
         encoder

@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use glam::{IVec2, Vec2, Vec3};
 
@@ -11,11 +12,11 @@ use crate::world::kinds::{KindError, Kinds};
 use crate::world::level::{Level, Marker};
 use crate::world::material::Material;
 use crate::world::model::{Model, Vertex};
-use crate::world::occlusion::{DepthMap, ViewAxes};
+use crate::world::occlusion::ViewAxes;
 use crate::world::paint::Paint;
 use crate::world::scatter::{SurfacePoint, scatter};
 use crate::world::shading::{PITCH, Placement, View, point_glyphs};
-use crate::{Camera, Glyph};
+use crate::{Camera, Glyph, Occluder, Scene};
 
 /// A level ready to play: its grid, its free glyphs, its behaviours, what
 /// hides what, and the ground to walk on. Everything a frame draws comes
@@ -25,9 +26,7 @@ pub struct Stage {
     backdrop: OnceCell<Backdrop>,
     free: Vec<FreePart>,
     behaviours: Vec<Box<dyn Behaviour>>,
-    still: Buckets<[Vec3; 3]>,
-    // How far a still triangle reaches from its middle, at most.
-    still_reach: f32,
+    still: Arc<[Occluder]>,
     heights: Heights,
     markers: Vec<Marker>,
     characters_per_metre: f32,
@@ -44,8 +43,6 @@ struct FreePart {
     material: Box<dyn Material>,
 }
 
-// How far behind the nearest surface a grid glyph may be and still show.
-const DEPTH_BIAS: f32 = 0.3;
 // The side of the squares things are sorted into, in world units.
 const SQUARE: f32 = 8.0;
 
@@ -83,10 +80,7 @@ impl Stage {
             }
         }
         stage.heights = Heights::new(still.iter().copied());
-        stage.still_reach = still.iter().map(|t| reach(t, axes)).fold(0.0, f32::max);
-        let middle =
-            move |t: &[Vec3; 3]| axes.project((t[0] + t[1] + t[2]) / 3.0).truncate();
-        stage.still = Buckets::new(still, middle, SQUARE);
+        stage.still = Arc::from(still);
         Ok(stage)
     }
 
@@ -96,8 +90,7 @@ impl Stage {
             backdrop: OnceCell::new(),
             free: Vec::new(),
             behaviours: Vec::new(),
-            still: Buckets::new([], |_| Vec2::ZERO, SQUARE),
-            still_reach: 0.0,
+            still: Arc::from([]),
             heights: Heights::new([]),
             markers,
             characters_per_metre,
@@ -123,19 +116,17 @@ impl Stage {
         }
     }
 
-    /// What hides what is behind it in `area`: the still surfaces there and
-    /// every behaviour's surface. A game adds its own moving things.
-    pub fn solid_triangles(&self, area: ScreenArea) -> Vec<[Vec3; 3]> {
-        let grown = ScreenArea {
-            low: area.low - Vec2::splat(self.still_reach),
-            high: area.high + Vec2::splat(self.still_reach),
-        };
-        let mut solid: Vec<[Vec3; 3]> = self.still.within(grown).copied().collect();
+    /// Hands the scene what hides what is behind it: the still surfaces,
+    /// uploaded once, and every behaviour's surface. A game adds its own
+    /// moving things.
+    pub fn add_occluders(&self, scene: &mut Scene) {
+        scene.set_still_occluders(self.still.clone());
         for behaviour in &self.behaviours {
             let triangles = behaviour.triangles();
-            solid.extend(triangles.iter().map(|t| t.map(|vertex| vertex.position)));
+            scene.push_occluders(
+                triangles.iter().map(|t| t.map(|vertex| vertex.position)),
+            );
         }
-        solid
     }
 
     /// The free glyphs in `area` and the behaviours' glyphs.
@@ -153,15 +144,13 @@ impl Stage {
         glyphs
     }
 
-    /// The grid's glyphs in `area` that nothing nearer hides and no glyph in
-    /// `free` covers. The grid is made at the first call, which takes a
-    /// while on a large level.
+    /// The grid's glyphs in `area` that no glyph in `free` covers. The grid
+    /// is made at the first call, which takes a while on a large level.
     pub fn grid_glyphs(
         &self,
         view: &View,
         area: ScreenArea,
         free: &[Glyph],
-        depth: &DepthMap,
     ) -> Vec<Glyph> {
         let character_width = view.character_width;
         let backdrop = self
@@ -174,7 +163,6 @@ impl Stage {
         let covered: HashSet<IVec2> = free.iter().map(cell).collect();
         backdrop
             .glyphs_within(area)
-            .filter(|glyph| depth.is_visible(glyph.position, DEPTH_BIAS))
             .filter(|glyph| !covered.contains(&cell(glyph)))
             .copied()
             .collect()
@@ -206,15 +194,6 @@ fn coloured_points(
         point.colour = colour;
     }
     points
-}
-
-/// How far the triangle's corners are from its middle on screen.
-fn reach(triangle: &[Vec3; 3], axes: ViewAxes) -> f32 {
-    let seen = triangle.map(|corner| axes.project(corner).truncate());
-    let middle = (seen[0] + seen[1] + seen[2]) / 3.0;
-    seen.iter()
-        .map(|corner| corner.distance(middle))
-        .fold(0.0, f32::max)
 }
 
 #[cfg(test)]

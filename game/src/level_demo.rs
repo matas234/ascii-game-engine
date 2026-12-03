@@ -12,7 +12,7 @@ use engine::world::kinds::Kinds;
 use engine::world::level::Level;
 use engine::world::material::Fur;
 use engine::world::model::{Model, Vertex};
-use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::occlusion::ViewAxes;
 use engine::world::scatter::{SurfacePoint, posed_points, scatter};
 use engine::world::shading::{
     Placement, View, aim_camera, placed_points, placed_triangles, point_glyphs,
@@ -28,7 +28,6 @@ const FOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models/Fox.glb");
 const FOX_SIZE: f32 = 18.0;
 const SPACING: f32 = 0.45;
 const PIXELS_PER_UNIT: f32 = 22.0;
-const DEPTH_CELL: f32 = 0.1;
 // World units past the screen's edge that still count as on screen.
 const SCREEN_MARGIN: f32 = 2.0;
 // The highest ground the fox steps onto: hills, not roofs.
@@ -159,13 +158,11 @@ impl Game for LevelDemo {
         let axes = ViewAxes::of(&scene.camera);
         let area = ScreenArea::seen(scene, SCREEN_MARGIN);
         let (pose, _) = self.posed();
-        let mut solid = self.stage.solid_triangles(area);
-        solid.extend(placed_triangles(&pose, self.placement()));
-        solid.extend(self.clothes.triangles());
-        let depth = DepthMap::within(&solid, axes, DEPTH_CELL, area);
+        self.stage.add_occluders(scene);
+        scene.push_occluders(placed_triangles(&pose, self.placement()));
+        scene.push_occluders(self.clothes.triangles());
         let view = View {
             axes,
-            depth: Some(&depth),
             time: self.time,
             character_width: scene.character_width(),
             actors: &[fox],
@@ -176,7 +173,7 @@ impl Game for LevelDemo {
             point_glyphs(&posed, self.placement(), &view, &fur).collect();
         glyphs.extend(self.clothes.glyphs(&view));
         glyphs.extend(self.stage.free_glyphs(&view, area));
-        let grid = self.stage.grid_glyphs(&view, area, &glyphs, &depth);
+        let grid = self.stage.grid_glyphs(&view, area, &glyphs);
         glyphs.extend(grid);
         push_back_to_front(scene, glyphs);
     }

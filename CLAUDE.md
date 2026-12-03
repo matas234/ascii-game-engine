@@ -34,7 +34,8 @@ and forcing focus interrupts the user.
 
 Do not trade these away for a shortcut.
 
-- The renderer takes a flat list of glyph instances and nothing else.
+- The renderer takes a flat list of glyph instances, plus occluder triangles
+  that only hide glyphs. Only glyphs ever reach the screen.
 - Glyph positions are x, y, z, with z up. In 2D art, z is the drawing
   layer.
 - Rotation is a single angle.

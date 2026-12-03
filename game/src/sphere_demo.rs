@@ -49,7 +49,6 @@ impl Game for SphereDemo {
                 .collect();
         let view = View {
             axes: ViewAxes::of(&scene.camera),
-            depth: None,
             time: 0.0,
             character_width: scene.character_width(),
             actors: &[],

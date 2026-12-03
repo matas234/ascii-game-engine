@@ -164,3 +164,52 @@ impl Readback {
         RgbaImage::from_raw(width, height, pixels).expect("pixel count matches size")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use glam::{Vec3, Vec4};
+
+    use super::*;
+    use crate::Glyph;
+
+    const SIZE: [u32; 2] = [64, 64];
+
+    /// A white block at the origin under a square occluder at `height`.
+    struct Covered {
+        height: f32,
+    }
+
+    impl Game for Covered {
+        fn update(&mut self, _step: Duration, _input: &Input) {}
+
+        fn draw(&self, scene: &mut Scene) {
+            scene.push(Glyph::new('█', Vec3::ZERO, Vec4::ONE));
+            let corner = |x: f32, y: f32| Vec3::new(x, y, self.height);
+            let square = [
+                [corner(-2.0, -2.0), corner(2.0, -2.0), corner(2.0, 2.0)],
+                [corner(-2.0, -2.0), corner(2.0, 2.0), corner(-2.0, 2.0)],
+            ];
+            scene.set_still_occluders(Arc::from(square));
+        }
+    }
+
+    fn middle_is_lit(height: f32) -> bool {
+        let image = pollster::block_on(render_snapshot(&Covered { height }, SIZE));
+        image.get_pixel(SIZE[0] / 2, SIZE[1] / 2).0[0] > 128
+    }
+
+    #[test]
+    fn an_occluder_hides_the_glyph_behind_it_but_is_not_drawn() {
+        assert!(!middle_is_lit(2.0));
+        let image = pollster::block_on(render_snapshot(&Covered { height: 2.0 }, SIZE));
+        assert!(image.pixels().all(|pixel| pixel.0[..3] == [0, 0, 0]));
+    }
+
+    #[test]
+    fn a_glyph_just_behind_its_own_surface_still_shows() {
+        assert!(middle_is_lit(0.1));
+        assert!(middle_is_lit(-1.0));
+    }
+}

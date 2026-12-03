@@ -7,7 +7,7 @@ use engine::{Game, Input, Scene};
 
 use engine::world::material::Shaded;
 use engine::world::model::Model;
-use engine::world::occlusion::{DepthMap, ViewAxes};
+use engine::world::occlusion::ViewAxes;
 use engine::world::scatter::{SurfacePoint, scatter};
 use engine::world::shading::{
     Placement, View, aim_camera, ground_glyphs, placed_triangles, point_glyphs,
@@ -23,7 +23,6 @@ const SPACING: f32 = 0.5;
 // Radians a second, around the vertical axis.
 const SPIN_SPEED: f32 = 0.35;
 // Side of a depth map cell, in world units.
-const DEPTH_CELL: f32 = 0.1;
 
 /// The Fox sample model as glyphs fixed to its surface, turning slowly under
 /// a fixed, tilted camera. Parts of the fox hide the points behind them.
@@ -62,10 +61,9 @@ impl Game for FoxDemo {
         let placement = Placement::turned(self.spin, Vec3::ZERO);
         let triangles = placed_triangles(&self.model.triangles, placement);
         let axes = ViewAxes::of(&scene.camera);
-        let depth = DepthMap::new(&triangles, axes, DEPTH_CELL);
+        scene.push_occluders(triangles);
         let view = View {
             axes,
-            depth: Some(&depth),
             time: 0.0,
             character_width: scene.character_width(),
             actors: &[],
