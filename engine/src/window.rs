@@ -71,6 +71,11 @@ impl App {
         scene.clear();
         self.game.draw(scene);
         renderer.render(scene);
+        // Windows skips about_to_wait while the user drags the window's edge,
+        // so the next frame is asked for here too.
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
         if let Some(rate) = self.frame_counter.record(delta) {
             self.show_frame_rate(&rate);
         }
