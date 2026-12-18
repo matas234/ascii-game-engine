@@ -1,0 +1,11 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine = { path = "../engine" }
+env_logger = "0.11"
