@@ -1,7 +1,0 @@
-[package]
-name = "converter"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-engine = { path = "../engine" }
