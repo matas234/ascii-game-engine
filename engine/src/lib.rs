@@ -3,6 +3,7 @@
 // Lets the derive macro name this crate `::engine` inside the crate itself.
 extern crate self as engine;
 
+pub mod app;
 pub mod asset;
 pub mod glyph;
 pub mod material;
