@@ -468,6 +468,7 @@ dependencies = [
  "gltf",
  "image",
  "log",
+ "naga",
  "pollster",
  "serde_json",
  "slotmap",

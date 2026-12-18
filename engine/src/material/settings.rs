@@ -57,6 +57,19 @@ impl Field for f32 {
     }
 }
 
+impl Field for bool {
+    const WGSL_TYPE: &'static str = "bool";
+    const WORDS: usize = 1;
+
+    fn wgsl_read(offset: usize) -> String {
+        format!("settings_words[at + {offset}u] != 0u")
+    }
+
+    fn write(&self, words: &mut Vec<u32>) {
+        words.push(u32::from(*self));
+    }
+}
+
 impl Field for u32 {
     const WGSL_TYPE: &'static str = "u32";
     const WORDS: usize = 1;
@@ -90,3 +103,47 @@ macro_rules! vector_field {
 vector_field!(Vec2, "vec2f", 2);
 vector_field!(Vec3, "vec3f", 3);
 vector_field!(Vec4, "vec4f", 4);
+
+/// One field as the derive macro sees it. Not for hand-written code.
+#[doc(hidden)]
+pub struct FieldInfo {
+    pub name: &'static str,
+    pub wgsl_type: &'static str,
+    pub words: usize,
+    pub read: fn(usize) -> String,
+}
+
+/// Builds the WGSL for a derived `Settings`. Not for hand-written code.
+#[doc(hidden)]
+pub fn settings_wgsl(fields: &[FieldInfo]) -> String {
+    let members = member_lines(fields);
+    let reads = read_lines(fields);
+    format!(
+        "struct Settings {{\n{members}}}\n\n\
+         fn load_settings(at: u32) -> Settings {{\n    return Settings(\n{reads}    );\n}}\n"
+    )
+}
+
+fn member_lines(fields: &[FieldInfo]) -> String {
+    if fields.is_empty() {
+        // WGSL does not allow a struct without members.
+        return "    unused: u32,\n".to_string();
+    }
+    let line =
+        |field: &FieldInfo| format!("    {}: {},\n", field.name, field.wgsl_type);
+    fields.iter().map(line).collect()
+}
+
+fn read_lines(fields: &[FieldInfo]) -> String {
+    if fields.is_empty() {
+        return "        0u,\n".to_string();
+    }
+    let offsets = fields.iter().scan(0, |offset, field| {
+        let start = *offset;
+        *offset += field.words;
+        Some((field, start))
+    });
+    offsets
+        .map(|(field, start)| format!("        {},\n", (field.read)(start)))
+        .collect()
+}
