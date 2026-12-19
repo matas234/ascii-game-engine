@@ -1,0 +1,83 @@
+//! The structs shared with `shaders/frame.wgsl`, byte for byte.
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Affine3A, Mat4, Vec3};
+
+pub(crate) const MOST_MIRRORS: usize = 4;
+pub(crate) const MOST_FIELD_AREAS: usize = 16;
+/// Marks an item that no skeleton moves.
+pub(crate) const NO_JOINTS: u32 = u32::MAX;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct FrameUniform {
+    pub view_projection: Mat4,
+    pub inverse_view_projection: Mat4,
+    pub shadow_projection: Mat4,
+    pub right: Vec3,
+    pub seconds: f32,
+    pub up: Vec3,
+    pub pixels_per_metre: f32,
+    pub forward: Vec3,
+    pub depth_per_metre: f32,
+    pub eye: Vec3,
+    pub light_count: u32,
+    pub sun_direction: Vec3,
+    pub glyph_capacity: u32,
+    pub sun_colour: Vec3,
+    pub anchor_capacity: u32,
+    pub ambient: Vec3,
+    pub shadow_texel: f32,
+    pub ground_ambient: Vec3,
+    pub orthographic: u32,
+    pub size: [u32; 2],
+    pub padding: [u32; 2],
+    pub mirror_planes: [[f32; 4]; MOST_MIRRORS],
+    pub field_areas: [[f32; 4]; MOST_FIELD_AREAS],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct ItemRecord {
+    pub rows: [[f32; 4]; 3],
+    pub grid_origin: [i32; 2],
+    pub material: u32,
+    pub first_joint: u32,
+    pub object: u32,
+    pub mirror: u32,
+    pub seed: f32,
+    pub padding: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct MaterialRecord {
+    pub cell: [u32; 2],
+    pub kind: u32,
+    pub settings: u32,
+    pub layout: u32,
+    pub outline: u32,
+    pub size: u32,
+    pub is_mirror: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct LightRecord {
+    pub position: Vec3,
+    pub radius: f32,
+    pub colour: Vec3,
+    pub casts_shadows: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(crate) struct JointRecord {
+    pub rows: [[f32; 4]; 3],
+}
+
+/// The top three rows of a matrix. The fourth is always (0, 0, 0, 1).
+pub(crate) fn rows(matrix: &Affine3A) -> [[f32; 4]; 3] {
+    let transposed = Mat4::from(*matrix).transpose();
+    [transposed.x_axis, transposed.y_axis, transposed.z_axis].map(|row| row.to_array())
+}

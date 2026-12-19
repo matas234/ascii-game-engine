@@ -1,0 +1,208 @@
+use super::bloom_pass::BloomPass;
+use super::field_pass::FieldPass;
+use super::frame_buffers::FrameBuffers;
+use super::frame_scene::{Capacities, FrameScene};
+use super::geometry_pass;
+use super::glyph_maker::{ANCHOR_CAPACITY, GLYPH_CAPACITY, GlyphMaker, MOST_KINDS};
+use super::gpu::Gpu;
+use super::gpu_timer::GpuTimer;
+use super::halo_pass::HaloPass;
+use super::kinds::{KindLayouts, KindStore};
+use super::mesh_pool::MeshPool;
+use super::pipelines::layout;
+use super::shader_modules::{ShaderError, ShaderModules};
+use super::shadow_pass::ShadowPass;
+use super::swarm_pass::SwarmPass;
+use super::targets::Targets;
+use super::text_pass::TextPass;
+use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
+use crate::scene::{Overlay, World};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error(transparent)]
+    Gpu(#[from] super::gpu::GpuError),
+    #[error(transparent)]
+    Shader(#[from] ShaderError),
+    #[error(transparent)]
+    Font(#[from] FontError),
+    #[error("a world can have at most {MOST_KINDS} types of material")]
+    TooManyKinds,
+}
+
+/// Draws worlds as text.
+pub(crate) struct Renderer {
+    pub gpu: Gpu,
+    pub glyphs: GlyphMaker,
+    pub timer: GpuTimer,
+    atlas: GlyphAtlas,
+    targets: Targets,
+    frame: FrameBuffers,
+    meshes: MeshPool,
+    kinds: KindStore,
+    shadows: ShadowPass,
+    fields: FieldPass,
+    swarms: SwarmPass,
+    halo: HaloPass,
+    text: TextPass,
+    bloom: BloomPass,
+}
+
+impl Renderer {
+    pub fn new(
+        gpu: Gpu,
+        output: wgpu::TextureFormat,
+        size: [u32; 2],
+    ) -> Result<Self, RenderError> {
+        let atlas = GlyphAtlas::build(BUNDLED_FONT)?;
+        let modules = ShaderModules {
+            device: &gpu.device,
+            characters: atlas.characters(),
+        };
+        let targets = Targets::new(&gpu, size);
+        let shadows = ShadowPass::new(&gpu);
+        let fields = FieldPass::new(&gpu);
+        let frame = FrameBuffers::new(&gpu, fields.layers());
+        let frame_layout = &frame.bindings.layout;
+        let glyphs = GlyphMaker::new(&gpu, &modules, frame_layout, &targets, &shadows)?;
+        let halo = HaloPass::new(&gpu, &modules, &targets)?;
+        let text =
+            TextPass::new(&gpu, &modules, frame_layout, &targets, &glyphs, &atlas)?;
+        let bloom = BloomPass::new(&gpu, &modules, &targets, output)?;
+        let surfaces = &glyphs.surfaces.layout;
+        let kinds = KindStore::new(KindLayouts {
+            geometry: layout(&gpu.device, &[frame_layout]),
+            glyphs: layout(
+                &gpu.device,
+                &[frame_layout, surfaces, &glyphs.making.layout],
+            ),
+        });
+        Ok(Self {
+            timer: GpuTimer::new(&gpu),
+            meshes: MeshPool::new(),
+            swarms: SwarmPass::new(),
+            gpu,
+            glyphs,
+            atlas,
+            targets,
+            frame,
+            kinds,
+            shadows,
+            fields,
+            halo,
+            text,
+            bloom,
+        })
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.targets.size
+    }
+
+    pub fn resize(&mut self, size: [u32; 2]) {
+        self.targets = Targets::new(&self.gpu, size);
+        self.glyphs.resize(&self.gpu, &self.targets, &self.shadows);
+        self.halo.resize(&self.gpu, &self.targets);
+        self.text.resize(&self.gpu, &self.targets, &self.glyphs);
+        self.bloom.resize(&self.gpu, &self.targets);
+    }
+
+    /// Draws a moment `between` the last two updates, 0 to 1.
+    pub fn render(
+        &mut self,
+        world: &mut World,
+        overlay: &Overlay,
+        between: f32,
+        output: &wgpu::TextureView,
+    ) -> Result<(), RenderError> {
+        let scene = self.prepare(world, overlay, between)?;
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        self.encode(&mut encoder, &scene, output);
+        self.gpu.queue.submit([encoder.finish()]);
+        world.fields.finish_frame();
+        Ok(())
+    }
+
+    fn prepare(
+        &mut self,
+        world: &World,
+        overlay: &Overlay,
+        between: f32,
+    ) -> Result<FrameScene, RenderError> {
+        let modules = ShaderModules {
+            device: &self.gpu.device,
+            characters: self.atlas.characters(),
+        };
+        if world.materials.kinds().len() > MOST_KINDS as usize {
+            return Err(RenderError::TooManyKinds);
+        }
+        self.kinds.update(&modules, world.materials.kinds())?;
+        for (id, stored) in world.models() {
+            self.meshes.add(id, &stored.model);
+        }
+        self.meshes.upload(&self.gpu);
+        let capacities = Capacities {
+            glyphs: GLYPH_CAPACITY,
+            anchors: ANCHOR_CAPACITY,
+        };
+        let view = world.camera.view(self.targets.size);
+        let mut scene = FrameScene::new(world, &view, between, capacities);
+        let frame = &self.frame.bindings.layout;
+        let settings = &mut scene.settings;
+        self.fields
+            .prepare(&self.gpu, &modules, frame, world, settings)?;
+        self.swarms.prepare(
+            &self.gpu,
+            &modules,
+            frame,
+            &self.glyphs,
+            world,
+            settings,
+        )?;
+        self.frame.write(&self.gpu, &scene);
+        self.text
+            .write_overlay(&self.gpu, overlay, &self.atlas, &self.targets);
+        Ok(scene)
+    }
+
+    fn encode(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &FrameScene,
+        output: &wgpu::TextureView,
+    ) {
+        let frame = &self.frame.bindings.group;
+        let size = self.targets.size;
+        let timer = &mut self.timer;
+        timer.begin(encoder);
+        self.fields.encode(encoder, frame);
+        timer.mark(encoder, "fields");
+        if let Some(buffers) = self.meshes.uploaded() {
+            let meshes = (&self.meshes, buffers);
+            let shadows = &scene.draws.shadows;
+            self.shadows
+                .encode(encoder, frame, &self.kinds, meshes, shadows);
+            timer.mark(encoder, "shadows");
+            let draws = &scene.draws;
+            let targets = &self.targets;
+            geometry_pass::encode(encoder, frame, targets, &self.kinds, meshes, draws);
+            timer.mark(encoder, "geometry");
+        }
+        self.halo.encode(encoder, size);
+        self.glyphs.find_anchors(encoder, frame, size);
+        timer.mark(encoder, "anchors");
+        self.glyphs.shade(encoder, frame, &self.kinds);
+        timer.mark(encoder, "shading");
+        self.glyphs.find_outlines(encoder, frame, size);
+        timer.mark(encoder, "outlines");
+        self.swarms.encode(encoder, frame, &self.glyphs);
+        self.glyphs.finish(encoder, frame);
+        timer.mark(encoder, "swarms");
+        self.text
+            .encode(encoder, frame, &self.targets, &self.glyphs);
+        timer.mark(encoder, "text");
+        self.bloom.encode(encoder, output);
+        timer.mark(encoder, "bloom");
+        timer.finish(encoder);
+    }
+}

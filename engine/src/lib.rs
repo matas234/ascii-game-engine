@@ -5,9 +5,16 @@ extern crate self as engine;
 
 pub mod app;
 pub mod asset;
+mod game;
 pub mod glyph;
 pub mod material;
+pub mod offscreen;
+pub mod prelude;
+mod render;
 pub mod scene;
 
 pub use engine_derive::Settings;
+pub use game::{Game, run};
 pub use glam;
+pub use image;
+pub use render::{GlyphCounts, GpuError, RenderError, ShaderError};
