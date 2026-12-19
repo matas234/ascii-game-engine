@@ -20,7 +20,8 @@ pub enum GpuError {
     UnsupportedSurface,
 }
 
-const FEATURES: wgpu::Features = wgpu::Features::DEPTH32FLOAT_STENCIL8;
+const FEATURES: wgpu::Features = wgpu::Features::DEPTH32FLOAT_STENCIL8
+    .union(wgpu::Features::RG11B10UFLOAT_RENDERABLE);
 
 impl Gpu {
     pub fn headless() -> Result<Self, GpuError> {

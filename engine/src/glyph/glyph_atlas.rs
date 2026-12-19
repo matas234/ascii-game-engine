@@ -33,6 +33,7 @@ pub struct SizeImage {
     height: u32,
     levels: [Vec<u8>; MIP_LEVELS],
     ink: Vec<f32>,
+    ink_boxes: Vec<[i32; 4]>,
 }
 
 impl GlyphAtlas {
@@ -96,6 +97,7 @@ impl SizeImage {
             height,
             levels: [base, middle, coarse],
             ink: tiles.iter().map(Tile::mean_cell_coverage).collect(),
+            ink_boxes: tiles.iter().map(Tile::ink_box).collect(),
         }
     }
 
@@ -129,6 +131,12 @@ impl SizeImage {
     /// The offset of the cell inside its tile, in level 0 texels.
     pub fn margin_texels(&self) -> [u32; 2] {
         self.layout.margin_texels()
+    }
+
+    /// The box of whole pixels around each character's ink: left, top, right and
+    /// bottom, from the cell's top left corner.
+    pub fn ink_boxes(&self) -> &[[i32; 4]] {
+        &self.ink_boxes
     }
 
     /// The mean coverage of the cell, from 0 to 1.

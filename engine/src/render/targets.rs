@@ -2,8 +2,10 @@ use super::gpu::Gpu;
 
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat =
     wgpu::TextureFormat::Depth32FloatStencil8;
-pub(crate) const PICTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-pub(crate) const HALO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+pub(crate) const PICTURE_FORMAT: wgpu::TextureFormat =
+    wgpu::TextureFormat::Rg11b10Ufloat;
+pub(crate) const GLYPH_DEPTH_FORMAT: wgpu::TextureFormat =
+    wgpu::TextureFormat::Depth32Float;
 
 /// The formats of the hidden 3D render, in the order its shader writes them.
 pub(crate) const SURFACE_FORMATS: [wgpu::TextureFormat; 4] = [
@@ -32,7 +34,8 @@ pub(crate) struct Targets {
     pub depth: wgpu::TextureView,
     /// The same texture without its stencil, for shaders.
     pub depth_only: wgpu::TextureView,
-    pub halo: wgpu::TextureView,
+    /// What glyphs are tested against.
+    pub glyph_depth: wgpu::TextureView,
     /// The finished glyphs before bloom.
     pub picture: wgpu::TextureView,
     /// Each half the size of the one before.
@@ -54,13 +57,6 @@ impl Targets {
             size,
             wgpu::TextureUsages::RENDER_ATTACHMENT,
         );
-        let halo = texture(
-            gpu,
-            "halo",
-            HALO_FORMAT,
-            halved(1),
-            wgpu::TextureUsages::STORAGE_BINDING,
-        );
         Self {
             size,
             surfaces: SURFACE_FORMATS.map(|format| target("surfaces", format, size)),
@@ -69,7 +65,7 @@ impl Targets {
                 aspect: wgpu::TextureAspect::DepthOnly,
                 ..Default::default()
             }),
-            halo: view(&halo),
+            glyph_depth: target("glyph depth", GLYPH_DEPTH_FORMAT, size),
             picture: target("picture", PICTURE_FORMAT, size),
             bloom: (1..=BLOOM_LEVELS)
                 .map(|level| target("bloom", PICTURE_FORMAT, halved(level)))

@@ -19,11 +19,13 @@ struct TextInfo {
 @group(1) @binding(0) var<storage, read> placed_glyphs: array<PlacedGlyph>;
 @group(1) @binding(1) var<uniform> info: TextInfo;
 @group(1) @binding(2) var atlas: texture_2d_array<f32>;
-@group(1) @binding(3) var halo: texture_2d<f32>;
+// Left, top, right and bottom of each character's ink, in pixels from the cell's top
+// left corner. 1024 for each size.
+@group(1) @binding(3) var<storage, read> ink_boxes: array<vec4f>;
 
+// As in `text_pass.rs`.
+const GLYPHS_IN_BATCH = 4096u;
 const TEXELS_PER_PIXEL = 4.0;
-// How much nearer than a glyph something must be to cut into it, in metres.
-const HALO_METRES = 0.3;
 const BIAS_METRES = 0.05;
 
 struct TextVaryings {
@@ -40,18 +42,21 @@ fn unpack_hdr(packed: u32) -> vec3f {
 }
 
 @vertex
-fn vertex_main(@builtin(vertex_index) vertex: u32) -> TextVaryings {
-    const CORNERS = array<vec2f, 6>(
-        vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
-        vec2f(-0.5, -0.5), vec2f(0.5, 0.5), vec2f(-0.5, 0.5),
-    );
-    let placed = placed_glyphs[vertex / 6u];
+fn vertex_main(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) batch: u32,
+) -> TextVaryings {
+    let placed = placed_glyphs[batch * GLYPHS_IN_BATCH + vertex / 4u];
     let character = placed.shape & 1023u;
     let layer = (placed.shape >> 10u) & 3u;
     let turn = f32(placed.shape >> 16u) / 65535.0 * 6.2831853;
     let size = info.sizes[layer];
-    // One pixel more on each side leaves room for smooth edges.
-    let corner = CORNERS[vertex % 6u] * (size.cell + 2.0);
+    // Half a pixel more on each side leaves room for the smooth edges of a turned glyph.
+    let is_exact = turn == 0.0 && all(fract(placed.position) == vec2f(0.0));
+    let room = select(1.0, 0.0, is_exact);
+    let ink = ink_boxes[layer * 1024u + character];
+    let side = vec2f(vec2u(vertex & 1u, (vertex >> 1u) & 1u));
+    let corner = mix(ink.xy, ink.zw, side) - size.cell / 2.0 + (side - 0.5) * room;
     let cosine = cos(turn);
     let sine = sin(turn);
     let turned = vec2f(
@@ -76,7 +81,6 @@ fn vertex_main(@builtin(vertex_index) vertex: u32) -> TextVaryings {
     out.layer = layer;
     // Level 2 has one texel for each pixel, which is exact for a glyph that is
     // upright and on whole pixels. Others look sharper a little above it.
-    let is_exact = turn == 0.0 && all(fract(placed.position) == vec2f(0.0));
     out.level = select(1.4, 2.0, is_exact);
     return out;
 }
@@ -85,8 +89,5 @@ fn vertex_main(@builtin(vertex_index) vertex: u32) -> TextVaryings {
 fn fragment_main(in: TextVaryings) -> @location(0) vec4f {
     let uv = in.texel / vec2f(textureDimensions(atlas));
     let ink = textureSampleLevel(atlas, linear_sampler, uv, in.layer, in.level).r;
-    let covering = textureLoad(halo, vec2i(in.clip.xy) / 2, 0).r;
-    let gap = HALO_METRES * frame.depth_per_metre;
-    let is_cut = covering < in.clip.z - gap;
-    return vec4f(select(in.colour * ink, vec3f(0.0), is_cut), 1.0);
+    return vec4f(in.colour * ink, 1.0);
 }

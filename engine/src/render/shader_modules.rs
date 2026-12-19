@@ -114,7 +114,7 @@ impl ShaderModules<'_> {
     }
 
     pub fn halo(&self) -> Result<wgpu::ShaderModule, ShaderError> {
-        self.module("halo.wgsl", &[HALO])
+        self.module("halo.wgsl", &[FRAME, HALO])
     }
 
     pub fn bloom(&self) -> Result<wgpu::ShaderModule, ShaderError> {

@@ -65,9 +65,8 @@ impl Renderer {
         let frame = FrameBuffers::new(&gpu, fields.layers());
         let frame_layout = &frame.bindings.layout;
         let glyphs = GlyphMaker::new(&gpu, &modules, frame_layout, &targets, &shadows)?;
-        let halo = HaloPass::new(&gpu, &modules, &targets)?;
-        let text =
-            TextPass::new(&gpu, &modules, frame_layout, &targets, &glyphs, &atlas)?;
+        let halo = HaloPass::new(&gpu, &modules, frame_layout, &targets)?;
+        let text = TextPass::new(&gpu, &modules, frame_layout, &glyphs, &atlas)?;
         let bloom = BloomPass::new(&gpu, &modules, &targets, output)?;
         let surfaces = &glyphs.surfaces.layout;
         let kinds = KindStore::new(KindLayouts {
@@ -103,7 +102,6 @@ impl Renderer {
         self.targets = Targets::new(&self.gpu, size);
         self.glyphs.resize(&self.gpu, &self.targets, &self.shadows);
         self.halo.resize(&self.gpu, &self.targets);
-        self.text.resize(&self.gpu, &self.targets, &self.glyphs);
         self.bloom.resize(&self.gpu, &self.targets);
     }
 
@@ -164,7 +162,7 @@ impl Renderer {
         )?;
         self.frame.write(&self.gpu, &scene);
         self.text
-            .write_overlay(&self.gpu, overlay, &self.atlas, &self.targets, corner);
+            .write_overlay(&self.gpu, overlay, &self.atlas, corner);
         self.bloom.place_screen(&self.gpu, corner);
         Ok(scene)
     }
@@ -192,7 +190,6 @@ impl Renderer {
             geometry_pass::encode(encoder, frame, targets, &self.kinds, meshes, draws);
             timer.mark(encoder, "geometry");
         }
-        self.halo.encode(encoder, size);
         self.glyphs.find_anchors(encoder, frame, size);
         timer.mark(encoder, "anchors");
         self.glyphs.shade(encoder, frame, &self.kinds);
@@ -202,6 +199,8 @@ impl Renderer {
         self.swarms.encode(encoder, frame, &self.glyphs);
         self.glyphs.finish(encoder, frame);
         timer.mark(encoder, "swarms");
+        self.halo.encode(encoder, frame, &self.targets);
+        timer.mark(encoder, "halo");
         self.text
             .encode(encoder, frame, &self.targets, &self.glyphs);
         timer.mark(encoder, "text");

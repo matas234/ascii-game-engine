@@ -1,10 +1,14 @@
 //! Draws small worlds without a window and looks at the pixels. Needs a graphics card.
 
-use engine::asset::{Model, Part, Vertex};
+use std::error::Error;
+
+use engine::asset::{Model, ModelError, Part, Vertex};
 use engine::image::{Rgba, RgbaImage};
 use engine::offscreen::{Offscreen, OffscreenError};
 use engine::prelude::*;
 use engine::scene::Sky;
+
+type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 const SIZE: [u32; 2] = [480, 320];
 const PIXELS_PER_METRE: f32 = 64.0;
@@ -57,7 +61,7 @@ fn face(corner: Vec3, across: Vec3, up: Vec3) -> ([Vertex; 4], [u32; 6]) {
 }
 
 /// The top and the two sides of a box that face the camera.
-fn block(size: Vec3) -> Model {
+fn block(size: Vec3) -> Result<Model, ModelError> {
     let (x, y, z) = (Vec3::X * size.x, Vec3::Y * size.y, Vec3::Z * size.z);
     let corner = -(x + y) / 2.0;
     let faces = [
@@ -75,33 +79,33 @@ fn block(size: Vec3) -> Model {
         vertices,
         indices,
     };
-    Model::new(vec![part], None).unwrap()
+    Model::new(vec![part], None)
 }
 
-fn fill(world: &mut World) {
+fn fill(world: &mut World) -> TestResult {
     world.materials.add("checks", Checks { side: 0.5 });
     world.sky = Sky {
         ambient: Vec3::splat(0.5),
         ..Sky::default()
     };
-    let floor = world.add_model(block(vec3(30.0, 30.0, 0.5))).unwrap();
-    let crate_model = world.add_model(block(vec3(1.0, 1.3, 1.6))).unwrap();
+    let floor = world.add_model(block(vec3(30.0, 30.0, 0.5))?)?;
+    let crate_model = world.add_model(block(vec3(1.0, 1.3, 1.6))?)?;
     world.spawn(Object::scenery(floor).at(vec3(0.0, 0.0, -0.5)));
     world.spawn(Object::scenery(crate_model).at(vec3(-1.1, 0.6, 0.0)));
     world.spawn(Object::actor(crate_model).at(vec3(1.0, -0.4, 0.0)));
+    Ok(())
 }
 
-fn stage() -> Offscreen<Still> {
+fn stage() -> Result<Offscreen<Still>, OffscreenError> {
     Offscreen::new(SIZE, |world| {
-        fill(world);
+        fill(world)?;
         Ok(Still)
     })
-    .unwrap()
 }
 
-fn picture(stage: &mut Offscreen<Still>) -> RgbaImage {
-    stage.draw(1.0).unwrap();
-    stage.picture().unwrap()
+fn picture(stage: &mut Offscreen<Still>) -> Result<RgbaImage, OffscreenError> {
+    stage.draw(1.0)?;
+    stage.picture()
 }
 
 fn is_lit(pixel: &Rgba<u8>) -> bool {
@@ -133,36 +137,37 @@ fn pan(stage: &mut Offscreen<Still>, right: f32, up: f32) {
 }
 
 #[test]
-fn glyphs_do_not_shimmer_when_the_camera_moves() {
-    let mut stage = stage();
-    let before = picture(&mut stage);
+fn glyphs_do_not_shimmer_when_the_camera_moves() -> TestResult {
+    let mut stage = stage()?;
+    let before = picture(&mut stage)?;
     assert!(before.pixels().filter(|pixel| is_lit(pixel)).count() > 10_000);
     pan(&mut stage, 23.0, 11.0);
-    let after = picture(&mut stage);
+    let after = picture(&mut stage)?;
     assert_eq!(differing(&before, &after, [-23, 11]), 0);
+    Ok(())
 }
 
 #[test]
-fn moving_less_than_half_a_pixel_changes_nothing() {
-    let mut stage = stage();
-    let before = picture(&mut stage);
+fn moving_less_than_half_a_pixel_changes_nothing() -> TestResult {
+    let mut stage = stage()?;
+    let before = picture(&mut stage)?;
     pan(&mut stage, 0.4, -0.4);
-    assert_eq!(differing(&before, &picture(&mut stage), [0, 0]), 0);
+    assert_eq!(differing(&before, &picture(&mut stage)?, [0, 0]), 0);
+    Ok(())
 }
 
 #[test]
-fn an_actor_carries_its_glyphs_along() {
+fn an_actor_carries_its_glyphs_along() -> TestResult {
     let mut spawned = None;
     let mut stage = Offscreen::new(SIZE, |world| {
         world.materials.add("checks", Checks { side: 0.5 });
         world.sky.sun_colour = Vec3::ZERO;
         world.sky.ambient = Vec3::splat(0.5);
-        let model = world.add_model(block(vec3(1.0, 1.3, 1.6)))?;
+        let model = world.add_model(block(vec3(1.0, 1.3, 1.6))?)?;
         spawned = Some(world.spawn(Object::actor(model)));
         Ok(Still)
-    })
-    .unwrap();
-    let before = picture(&mut stage);
+    })?;
+    let before = picture(&mut stage)?;
     assert!(before.pixels().any(is_lit));
     let step = stage.world.camera.axes().right * 7.0 / PIXELS_PER_METRE;
     let actor = stage.world.object_mut(spawned.unwrap()).unwrap();
@@ -170,44 +175,47 @@ fn an_actor_carries_its_glyphs_along() {
         position: step,
         ..actor.transform
     });
-    assert_eq!(differing(&before, &picture(&mut stage), [7, 0]), 0);
+    assert_eq!(differing(&before, &picture(&mut stage)?, [7, 0]), 0);
+    Ok(())
 }
 
 #[test]
-fn only_glyphs_reach_the_screen() {
-    let mut stage = stage();
-    let shown = picture(&mut stage);
+fn only_glyphs_reach_the_screen() -> TestResult {
+    let mut stage = stage()?;
+    let shown = picture(&mut stage)?;
     let black = shown.pixels().filter(|pixel| !is_lit(pixel)).count();
     let share = black as f32 / (SIZE[0] * SIZE[1]) as f32;
     assert!(share > 0.5, "only {share} of the picture is black");
+    Ok(())
 }
 
 #[test]
-fn a_swarm_hides_behind_things() {
-    let count = |height: f32| {
+fn a_swarm_hides_behind_things() -> TestResult {
+    let count = |height: f32| -> Result<usize, OffscreenError> {
         let mut stage = Offscreen::new(SIZE, |world| {
-            fill(world);
+            fill(world)?;
             let low = vec3(-1.0, -1.0, height);
             let roots = Root::in_box(low, low + vec3(2.0, 2.0, 0.1), 500, 3);
             world.swarms.add(roots, Spark { colour: Vec3::X });
             Ok(Still)
-        })
-        .unwrap();
-        let shown = picture(&mut stage);
+        })?;
+        let shown = picture(&mut stage)?;
         let is_red = |pixel: &&Rgba<u8>| pixel.0[0] > 60 && pixel.0[1] < 20;
-        shown.pixels().filter(is_red).count()
+        Ok(shown.pixels().filter(is_red).count())
     };
-    assert!(count(1.8) > 500);
-    assert_eq!(count(-2.0), 0);
+    assert!(count(1.8)? > 500);
+    assert_eq!(count(-2.0)?, 0);
+    Ok(())
 }
 
 #[test]
-fn a_broken_shader_is_an_error_that_names_its_file() {
-    let mut stage = stage();
+fn a_broken_shader_is_an_error_that_names_its_file() -> TestResult {
+    let mut stage = stage()?;
     stage.world.materials.add("broken", Broken);
     let error = stage.draw(1.0).unwrap_err();
     assert!(matches!(error, OffscreenError::Render(_)));
     let message = error.to_string();
     assert!(message.contains("broken.wgsl"), "{message}");
     assert!(message.contains("missing_function"), "{message}");
+    Ok(())
 }

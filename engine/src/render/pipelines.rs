@@ -1,7 +1,7 @@
 //! Short ways to make the few shapes of pipeline the engine needs.
 
 use super::mesh_pool::VERTEX_LAYOUT;
-use super::targets::{DEPTH_FORMAT, SURFACE_FORMATS};
+use super::targets::{DEPTH_FORMAT, GLYPH_DEPTH_FORMAT, SURFACE_FORMATS};
 
 pub(crate) fn layout(
     device: &wgpu::Device,
@@ -180,6 +180,41 @@ pub(crate) fn fullscreen(
             entry_point: Some(fragment),
             compilation_options: Default::default(),
             targets: &[Some(target)],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Writes depth over the whole target, whatever was there.
+pub(crate) fn halo(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("halo"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("halo_vertex_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: GLYPH_DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("halo_main"),
+            compilation_options: Default::default(),
+            targets: &[],
         }),
         multiview_mask: None,
         cache: None,

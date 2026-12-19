@@ -2,13 +2,14 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
 
 use super::bindings::{Bindings, Slot};
-use super::glyph_maker::GlyphMaker;
+use super::glyph_maker::{DRAW_BYTES, GlyphMaker};
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
+use super::mesh_pool::filled_buffer;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
-use super::targets::{DEPTH_FORMAT, PICTURE_FORMAT, Targets};
-use crate::glyph::{CellSize, GlyphAtlas, SizeImage};
+use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT, Targets};
+use crate::glyph::{CellSize, CharacterSet, GlyphAtlas, SizeImage};
 use crate::scene::{Overlay, OverlayGlyph};
 
 #[repr(C)]
@@ -35,13 +36,24 @@ const _: () =
     assert!(size_of::<PlacedGlyph>() as u64 == super::glyph_maker::PLACED_GLYPH_BYTES);
 
 const ATLAS_LEVELS: u32 = 3;
-const CORNERS_PER_GLYPH: u32 = 6;
+/// Glyphs are drawn in batches that share one short list of corners.
+const GLYPHS_IN_BATCH: u32 = 4096;
+const CORNERS: u32 = 4;
+const INDICES: u32 = 6;
+
+/// What drawing needs to know about the characters.
+struct Shared {
+    info: GrowingBuffer,
+    ink_boxes: GrowingBuffer,
+    atlas: wgpu::TextureView,
+}
 
 /// Draws the frame's glyphs, then the text over them.
 pub(crate) struct TextPass {
     pipeline: wgpu::RenderPipeline,
-    info: GrowingBuffer,
-    atlas: wgpu::TextureView,
+    /// The corners of one batch, two triangles to a glyph.
+    indices: wgpu::Buffer,
+    shared: Shared,
     world: Bindings,
     overlay_glyphs: GrowingBuffer,
     overlay: Bindings,
@@ -53,34 +65,25 @@ impl TextPass {
         gpu: &Gpu,
         modules: &ShaderModules,
         frame: &wgpu::BindGroupLayout,
-        targets: &Targets,
         glyphs: &GlyphMaker,
         atlas: &GlyphAtlas,
     ) -> Result<Self, ShaderError> {
         use wgpu::BufferUsages as Usage;
-        let mut info = GrowingBuffer::new(gpu, "glyph sizes", Usage::UNIFORM);
-        info.write(gpu, &CellSize::ALL.map(|size| size_info(atlas, size)));
-        let view = upload(gpu, atlas);
+        let shared = Shared::new(gpu, atlas);
         let overlay_glyphs = GrowingBuffer::new(gpu, "overlay", Usage::STORAGE);
-        let bind = |placed| bind(gpu, placed, &info, &view, targets);
+        let bind = |placed| bind(gpu, placed, &shared);
         let world = bind(&glyphs.placed);
         let overlay = bind(&overlay_glyphs.buffer);
         let pipeline_layout = layout(&gpu.device, &[frame, &world.layout]);
         Ok(Self {
             pipeline: pipeline(gpu, &pipeline_layout, &modules.text()?),
-            atlas: view,
+            indices: batch_indices(gpu),
             world,
             overlay,
             overlay_glyphs,
             overlay_count: 0,
-            info,
+            shared,
         })
-    }
-
-    pub fn resize(&mut self, gpu: &Gpu, targets: &Targets, glyphs: &GlyphMaker) {
-        let bind = |placed| bind(gpu, placed, &self.info, &self.atlas, targets);
-        self.world = bind(&glyphs.placed);
-        self.overlay = bind(&self.overlay_glyphs.buffer);
     }
 
     pub fn write_overlay(
@@ -88,7 +91,6 @@ impl TextPass {
         gpu: &Gpu,
         overlay: &Overlay,
         atlas: &GlyphAtlas,
-        targets: &Targets,
         corner: Vec2,
     ) {
         let placed: Vec<PlacedGlyph> = overlay
@@ -99,7 +101,7 @@ impl TextPass {
         self.overlay_count = placed.len() as u32;
         if self.overlay_glyphs.write(gpu, &placed) {
             let placed = &self.overlay_glyphs.buffer;
-            self.overlay = bind(gpu, placed, &self.info, &self.atlas, targets);
+            self.overlay = bind(gpu, placed, &self.shared);
         }
     }
 
@@ -123,37 +125,66 @@ impl TextPass {
             label: Some("text"),
             color_attachments: &[Some(colour)],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &targets.depth,
+                view: &targets.glyph_depth,
                 depth_ops: None,
                 stencil_ops: None,
             }),
             ..Default::default()
         });
         pass.set_pipeline(&self.pipeline);
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &self.world.group, &[]);
-        pass.draw_indirect(&glyphs.text_draw, 0);
+        pass.draw_indexed_indirect(&glyphs.text_draws, 0);
+        pass.draw_indexed_indirect(&glyphs.text_draws, DRAW_BYTES);
         pass.set_bind_group(1, &self.overlay.group, &[]);
-        pass.draw(0..self.overlay_count * CORNERS_PER_GLYPH, 0..1);
+        let batches = self.overlay_count / GLYPHS_IN_BATCH;
+        let drawn = batches * GLYPHS_IN_BATCH;
+        let rest = (self.overlay_count - drawn) * INDICES;
+        pass.draw_indexed(0..GLYPHS_IN_BATCH * INDICES, 0, 0..batches);
+        pass.draw_indexed(0..rest, (drawn * CORNERS) as i32, 0..1);
     }
 }
 
-fn bind(
-    gpu: &Gpu,
-    placed: &wgpu::Buffer,
-    info: &GrowingBuffer,
-    atlas: &wgpu::TextureView,
-    targets: &Targets,
-) -> Bindings {
+impl Shared {
+    fn new(gpu: &Gpu, atlas: &GlyphAtlas) -> Self {
+        use wgpu::BufferUsages as Usage;
+        let mut info = GrowingBuffer::new(gpu, "glyph sizes", Usage::UNIFORM);
+        info.write(gpu, &CellSize::ALL.map(|size| size_info(atlas, size)));
+        let mut ink_boxes = GrowingBuffer::new(gpu, "ink boxes", Usage::STORAGE);
+        ink_boxes.write(gpu, &all_ink_boxes(atlas));
+        Self {
+            info,
+            ink_boxes,
+            atlas: upload(gpu, atlas),
+        }
+    }
+}
+
+/// The boxes of every size, each in a block as long as the largest character set.
+fn all_ink_boxes(atlas: &GlyphAtlas) -> Vec<[f32; 4]> {
+    CellSize::ALL
+        .iter()
+        .flat_map(|&size| {
+            let boxes = atlas.image(size).ink_boxes().iter().copied();
+            boxes
+                .chain(std::iter::repeat([0; 4]))
+                .take(CharacterSet::MAX_LEN)
+        })
+        .map(|ink_box| ink_box.map(|side| side as f32))
+        .collect()
+}
+
+fn bind(gpu: &Gpu, placed: &wgpu::Buffer, shared: &Shared) -> Bindings {
     Bindings::new(
         &gpu.device,
         "text",
         wgpu::ShaderStages::VERTEX_FRAGMENT,
         &[
             Slot::Storage(placed),
-            Slot::Uniform(&info.buffer),
-            Slot::TextureArray(atlas),
-            Slot::Exact(&targets.halo),
+            Slot::Uniform(&shared.info.buffer),
+            Slot::TextureArray(&shared.atlas),
+            Slot::Storage(&shared.ink_boxes.buffer),
         ],
     )
 }
@@ -187,7 +218,7 @@ fn pipeline(
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
+                format: GLYPH_DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
@@ -203,6 +234,13 @@ fn pipeline(
             multiview_mask: None,
             cache: None,
         })
+}
+
+fn batch_indices(gpu: &Gpu) -> wgpu::Buffer {
+    let corners = (0..GLYPHS_IN_BATCH)
+        .flat_map(|glyph| [0, 1, 2, 2, 1, 3].map(|corner| glyph * CORNERS + corner));
+    let indices: Vec<u16> = corners.map(|corner| corner as u16).collect();
+    filled_buffer(gpu, &indices, wgpu::BufferUsages::INDEX)
 }
 
 fn size_info(atlas: &GlyphAtlas, size: CellSize) -> SizeInfo {

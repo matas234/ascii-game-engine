@@ -15,6 +15,8 @@ pub(crate) const MOST_KINDS: u32 = 64;
 
 /// The size of `PlacedGlyph` in `shaders/glyphs.wgsl`.
 pub(crate) const PLACED_GLYPH_BYTES: u64 = 24;
+/// The size of the arguments of one indexed draw.
+pub(crate) const DRAW_BYTES: u64 = 20;
 const ANCHOR_BYTES: u64 = 16;
 const DISPATCH_BYTES: u64 = 16;
 const TALLY_BYTES: u64 = (2 + 3 * MOST_KINDS as u64) * 4;
@@ -33,7 +35,7 @@ pub struct GlyphCounts {
 pub(crate) struct GlyphMaker {
     pub tally: wgpu::Buffer,
     pub placed: wgpu::Buffer,
-    pub text_draw: wgpu::Buffer,
+    pub text_draws: wgpu::Buffer,
     dispatches: wgpu::Buffer,
     planning: Bindings,
     pub making: Bindings,
@@ -71,7 +73,7 @@ impl GlyphMaker {
         let placed = buffer("glyphs", placed_bytes, Usage::empty());
         let dispatch_bytes = (u64::from(MOST_KINDS) + 1) * DISPATCH_BYTES;
         let dispatches = buffer("dispatches", dispatch_bytes, Usage::INDIRECT);
-        let text_draw = buffer("text draw", 16, Usage::INDIRECT);
+        let text_draws = buffer("text draws", 2 * DRAW_BYTES, Usage::INDIRECT);
 
         let shared = [&tally, &anchors, &sorted].map(Slot::StorageMut);
         let [a, b, c] = shared;
@@ -80,7 +82,7 @@ impl GlyphMaker {
             b,
             c,
             Slot::StorageMut(&dispatches),
-            Slot::StorageMut(&text_draw),
+            Slot::StorageMut(&text_draws),
         ];
         let planning = Bindings::compute(device, "planning", &planning_slots);
         // A buffer that drives a dispatch cannot be bound, so `making` leaves out
@@ -112,7 +114,7 @@ impl GlyphMaker {
             ),
             tally,
             placed,
-            text_draw,
+            text_draws,
             dispatches,
             planning,
             making,
@@ -169,7 +171,7 @@ impl GlyphMaker {
         pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
     }
 
-    /// Turns the number of glyphs into a draw call.
+    /// Turns the number of glyphs into draw calls.
     pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::BindGroup) {
         let mut pass = self.begin(encoder, "finish glyphs", frame, &self.planning);
         pass.set_pipeline(&self.finish_glyphs);

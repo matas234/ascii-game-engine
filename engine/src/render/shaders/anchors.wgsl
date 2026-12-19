@@ -167,16 +167,23 @@ fn sort_anchors(@builtin(global_invocation_id) at: vec3u) {
 }
 
 struct DrawArguments {
-    vertex_count: u32,
+    index_count: u32,
     instance_count: u32,
-    first_vertex: u32,
+    first_index: u32,
+    base_vertex: i32,
     first_instance: u32,
 }
 
-@group(2) @binding(4) var<storage, read_write> text_draw: DrawArguments;
+// As in `text_pass.rs`.
+const GLYPHS_IN_BATCH = 4096u;
+
+@group(2) @binding(4) var<storage, read_write> text_draws: array<DrawArguments, 2>;
 
 @compute @workgroup_size(1)
 fn finish_glyphs() {
     let count = min(atomicLoad(&tally.glyphs), frame.glyph_capacity);
-    text_draw = DrawArguments(count * 6u, 1u, 0u, 0u);
+    let batches = count / GLYPHS_IN_BATCH;
+    let drawn = batches * GLYPHS_IN_BATCH;
+    text_draws[0] = DrawArguments(GLYPHS_IN_BATCH * 6u, batches, 0u, 0, 0u);
+    text_draws[1] = DrawArguments((count - drawn) * 6u, 1u, 0u, i32(drawn * 4u), 0u);
 }

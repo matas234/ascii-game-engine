@@ -30,6 +30,27 @@ impl Tile {
         self.texels.len() / self.width
     }
 
+    /// The smallest box of whole pixels around the ink: left, top, right and bottom,
+    /// from the cell's top left corner. Ink in the margin is outside the cell.
+    pub fn ink_box(&self) -> [i32; 4] {
+        let inked = self.rows().zip(0..).flat_map(|(texels, row)| {
+            let columns = texels.iter().zip(0..).filter(|(texel, _)| **texel > 0);
+            columns.map(move |(_, column)| [column, row])
+        });
+        let [left_margin, top_margin] = self.layout.margin_texels();
+        let pixel = |texel: u32, margin: u32| {
+            (texel / OVERSAMPLE) as i32 - (margin / OVERSAMPLE) as i32
+        };
+        inked
+            .map(|[x, y]| [pixel(x, left_margin), pixel(y, top_margin)])
+            .map(|[x, y]| [x, y, x + 1, y + 1])
+            .reduce(|a, b| {
+                let [left, top] = [a[0].min(b[0]), a[1].min(b[1])];
+                [left, top, a[2].max(b[2]), a[3].max(b[3])]
+            })
+            .unwrap_or_default()
+    }
+
     /// Raises the texel to `coverage`. Coordinates outside the tile are ignored.
     pub fn raise(&mut self, x: i64, y: i64, coverage: u8) {
         let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {

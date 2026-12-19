@@ -126,7 +126,7 @@ fn packed(vertex: &Vertex) -> PackedVertex {
     }
 }
 
-fn filled_buffer<T: Pod>(
+pub(super) fn filled_buffer<T: Pod>(
     gpu: &Gpu,
     contents: &[T],
     usage: wgpu::BufferUsages,
