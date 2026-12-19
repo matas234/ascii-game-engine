@@ -3,6 +3,8 @@
 
 mod body;
 mod character;
+#[cfg(test)]
+mod tests;
 mod water;
 mod zone;
 

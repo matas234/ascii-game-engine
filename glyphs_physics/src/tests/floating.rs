@@ -1,4 +1,4 @@
-use glyphs_physics::{Buoyant, Water};
+use crate::{Buoyant, Water};
 
 use super::*;
 

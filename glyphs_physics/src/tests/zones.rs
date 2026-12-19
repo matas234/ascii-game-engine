@@ -1,5 +1,5 @@
+use crate::{Crossing, Inside, Region, Way, Zone, ZoneError};
 use bevy::gltf::GltfExtras;
-use glyphs_physics::{Crossing, Inside, Region, Way, Zone, ZoneError};
 
 use super::*;
 

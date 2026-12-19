@@ -1,14 +1,9 @@
 //! Worlds of boxes that fall, walk, jump and float. Nothing is drawn.
 
-#[path = "physics/far_out.rs"]
 mod far_out;
-#[path = "physics/floating.rs"]
 mod floating;
-#[path = "physics/hits.rs"]
 mod hits;
-#[path = "physics/jumps.rs"]
 mod jumps;
-#[path = "physics/zones.rs"]
 mod zones;
 
 use std::time::Duration;
@@ -22,9 +17,8 @@ use bevy::time::{Real, TimeUpdateStrategy};
 use bevy::transform::TransformPlugin;
 use bevy_rapier3d::prelude::*;
 use glyphs::GlyphMaterial;
-use glyphs_physics::{
-    Body, Bodyless, Character, Footing, GlyphPhysicsPlugin, Shape, Walk,
-};
+
+use crate::{Body, Bodyless, Character, Footing, GlyphPhysicsPlugin, Shape, Walk};
 
 const SECONDS: f32 = 1.0 / 60.0;
 const SOLID: Body = Body::Solid { passable: &[] };
@@ -308,15 +302,16 @@ fn a_mesh_that_is_too_flat_to_fall_is_marked() {
 }
 
 #[test]
-fn a_person_who_is_put_elsewhere_does_not_ram_what_is_there() {
+fn a_person_who_is_put_elsewhere_leaves_what_they_touched() {
     let mut app = world_with_floor();
-    let at = vec3(5.0, 0.0, 0.0);
+    // A millimetre from the person, as if it had slid there.
+    let at = vec3(0.801, 0.0, 0.0);
     let crate_id = add(&mut app, Vec3::ONE, at, crate_of(15.0));
     let person = person(&mut app, Vec3::ZERO);
     wait(&mut app, 0.5);
-    // Five centimetres into the crate.
-    let beside = Transform::from_xyz(4.25, 0.0, 0.0);
-    app.world_mut().entity_mut(person).insert(beside);
+    let beyond = Transform::from_xyz(5.0, 0.0, 0.0);
+    app.world_mut().entity_mut(person).insert(beyond);
     wait(&mut app, 1.0);
-    assert!(position(&app, crate_id).distance(at) < 0.2);
+    assert_eq!(position(&app, person).x, 5.0);
+    assert!(position(&app, crate_id).distance(at) < 0.05);
 }

@@ -1,11 +1,11 @@
 use std::f32::consts::FRAC_PI_2;
 
+use crate::{Region, Way, Zone};
 use bevy::animation::{AnimatedBy, AnimationTargetId, animated_field};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::transform::helper::TransformHelper;
 use glyphs::scene::GlyphLight;
 use glyphs::{JointError, Joints};
-use glyphs_physics::{Region, Way, Zone};
 
 use super::zones::{crossings, inside};
 use super::*;
