@@ -24,6 +24,7 @@ prototype met its limits, so the move goes on.
 glyphs          the renderer plugin: materials, swarms, bursts, fields, models
 glyphs_derive   #[derive(Settings)]
 glyphs_ui       the panel plugin. Depends on glyphs
+glyphs_physics  bodies, characters, water and zones. Depends on glyphs
 game            the game
 ```
 
@@ -124,6 +125,21 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
   the repository, or all of Bevy compiles again.
 - Bevy puts only the name of a glTF material on what it spawns. Its colour and texture
   are in `GltfMesh`, which `MaterialsOfMeshes` keeps.
+- `bevy_rapier` writes the place of every `RigidBody` back into its `Transform`, fixed
+  ones too. Under a parent far out that rounds it. So a solid `Body` is a `Collider`
+  without a `RigidBody`.
+- `bevy_rapier` walks characters at the start of a step, with what the game asked for one
+  update before. `glyphs_physics` runs the same system in `FixedPostUpdate` too, so they
+  walk in the update that steers them.
+- The character controller adds its movement to the local `Transform`. Characters may be
+  children of a level that is moved, but not of one that is turned or scaled.
+- Rays find a new body only after the next step. The old engine found it at once.
+- Bevy animates in `PostUpdate`. A zone on a joint is where the last frame drew the joint,
+  one update behind the clip.
+- `bevy_rapier` steps at most 1/60 of a second by default, so it lags behind a slower
+  `FixedUpdate`. `glyphs_physics` sets `TimestepMode` to the real rate.
+- Building one crate with `-p` can pick other features than `--workspace`, and then Bevy
+  compiles again. Keep to one way for each target folder.
 
 ## Phases
 
@@ -214,14 +230,24 @@ character grid is pinned in the main world, no longer in the renderer.
 
 ### 4. Physics
 
-- [ ] Add `bevy_rapier3d`, stepping in `FixedUpdate` before game logic.
-- [ ] Move characters to its `KinematicCharacterController`. Keep our rules for gravity,
+- [x] Add `bevy_rapier3d`, stepping in `FixedUpdate` before game logic.
+- [x] Move characters to its `KinematicCharacterController`. Keep our rules for gravity,
       steps and jumps.
-- [ ] Port water, zones and joints as plugins of their own.
+- [x] Port water, zones and joints as plugins of their own.
 
 **Done when** the tests in `scene/physics/tests` pass with the same numbers. If the
 controller cannot match them, keep `scene/physics` and run it as a plugin. It already
 uses the same Rapier version, 0.36.1.
+
+The controller matches them, so `glyphs_physics` uses it. Its settings change with each
+step: in the air it neither climbs steps nor snaps to the ground. Game logic in
+`FixedUpdate` goes `.after(PhysicsSystems::Step)`.
+
+Water and zones are entities, so they move with the level or joint that they are children
+of. `Joints` in `glyphs` finds a joint by its bone's name. How long a clip has played is
+Bevy's to tell now, and its count stops at the end of the clip.
+
+`glyphs_physics/examples/yard.rs` shows all of it.
 
 ### 5. The demo, then the switch
 
