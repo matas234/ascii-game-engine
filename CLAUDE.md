@@ -35,13 +35,14 @@ rate is no measure, because the driver caps it.
 | --- | --- |
 | `engine/src/app` | window, input, clock |
 | `engine/src/scene` | what exists: objects, lights, camera, swarms, fields, physics |
+| `engine/src/ui` | panels of text over the world: layout, input, painting into cells |
 | `engine/src/render` | how it is drawn, and all WGSL of the engine |
 | `engine/src/{asset,glyph,material}` | Blender files, the font, shaders and settings |
 | `engine_derive` | `#[derive(Settings)]` |
 | `game` | the demo. Only uses the engine's public API |
 | `attic` | old code kept for reference. Not built |
 
-`scene` never touches the GPU. Rapier's types stay inside `scene/physics`.
+`scene` and `ui` never touch the GPU. Rapier's types stay inside `scene/physics`.
 
 # What must stay true
 
@@ -51,7 +52,7 @@ rate is no measure, because the driver caps it.
 - Glyphs keep their size when the camera zooms in. Zoomed out, they shrink and stand
   closer together. They may change size for other reasons too.
 - A still world does not shimmer while the camera pans. The camera and every object snap
-  to whole pixels, so new passes must work from the world's origin, not the screen's.
+  to whole pixels, so new passes must work from the grid's origin, not the screen's.
   `engine/tests/rendering.rs` checks this.
 - The CPU does no work per glyph of the world, and no frame waits for data from the GPU.
 - Target: 240 frames a second at 2560x1440 with millions of glyphs.
@@ -62,8 +63,10 @@ rate is no measure, because the driver caps it.
   `CARGO_TARGET_DIR=target/agent` instead of stopping it.
 - **Ignored tests**: run them by name. Two of them open a window, and a process can open
   only one: `cargo test -p engine --lib -- --ignored blender_tests`.
-- **Numbers shared with WGSL**: `GLYPHS_IN_BATCH` in `text_pass.rs` and
-  `CharacterSet::MAX_LEN` are written again in the shaders. Change both.
+- **Numbers shared with WGSL**: `GLYPHS_IN_BATCH` in `text_pass.rs`, `PORTRAIT_CAPACITY`
+  in `glyph_maker.rs` and `CharacterSet::MAX_LEN` are written again in the shaders.
+  Change both.
+- **Panels** are made by updates, so `Offscreen::draw` before the first one shows none.
 - **Fields** only advance when a frame is drawn. `Offscreen::update` alone leaves them
   still; `Offscreen::play` draws.
 - **`cast_ray`** finds nothing before the first update.

@@ -158,3 +158,63 @@ fn uneven_scale_is_baked_on_blender_axes() {
     let full = placed * object.transform.scale;
     assert!((full - Vec3::new(1.0, -3.0, 6.0)).length() < 1e-3, "{full}");
 }
+
+#[test]
+fn fox_is_painted_by_its_texture() {
+    let model = fox();
+    let texture = model.parts()[0].texture.as_ref().unwrap();
+    let texels = texture.texels();
+    let mean = |channel: usize| {
+        let total: u64 = texels.iter().map(|texel| u64::from(texel[channel])).sum();
+        total / texels.len() as u64
+    };
+    assert!(mean(0) > mean(2) + 20, "a fox is more red than blue");
+}
+
+#[test]
+fn copies_of_a_material_keep_their_own_textures() {
+    let paint = |colour: [u8; 3]| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(1, 1, image::Rgb(colour))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        png.into_inner()
+    };
+    let [red, blue] = [paint([255, 0, 0]), paint([0, 0, 255])];
+    let json = format!(
+        r#"{{
+        "asset": {{"version": "2.0"}},
+        "nodes": [{{"mesh": 0}}],
+        "meshes": [{{"primitives": [
+            {{"attributes": {{"POSITION": 0}}, "material": 0}},
+            {{"attributes": {{"POSITION": 0}}, "material": 1}},
+            {{"attributes": {{"POSITION": 0}}, "material": 0}}]}}],
+        "materials": [
+            {{"name": "Sign",
+             "pbrMetallicRoughness": {{"baseColorTexture": {{"index": 0}}}}}},
+            {{"name": "Sign.001",
+             "pbrMetallicRoughness": {{"baseColorTexture": {{"index": 1}}}}}}],
+        "textures": [{{"source": 0}}, {{"source": 1}}],
+        "images": [{{"bufferView": 1, "mimeType": "image/png"}},
+            {{"bufferView": 2, "mimeType": "image/png"}}],
+        "accessors": [{{"bufferView": 0, "componentType": 5126, "count": 3,
+            "type": "VEC3", "min": [1, 2, 3], "max": [2, 3, 3]}}],
+        "bufferViews": [{{"buffer": 0, "byteLength": 36}},
+            {{"buffer": 0, "byteOffset": 36, "byteLength": {}}},
+            {{"buffer": 0, "byteOffset": {}, "byteLength": {}}}],
+        "buffers": [{{"byteLength": {}}}]
+    }}"#,
+        red.len(),
+        36 + red.len(),
+        blue.len(),
+        36 + red.len() + blue.len(),
+    );
+    let binary = [triangle_buffer(), red, blue].concat();
+    let model = Model::load(write_glb("signs", &json, &binary)).unwrap();
+    let colours = model.parts().iter().map(|part| {
+        let texture = part.texture.as_ref().unwrap();
+        (part.vertices.len(), texture.texels()[0])
+    });
+    let colours: Vec<_> = colours.collect();
+    assert_eq!(colours, [(6, [255, 0, 0]), (3, [0, 0, 255])]);
+}

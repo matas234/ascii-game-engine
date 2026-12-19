@@ -165,6 +165,21 @@ impl Material for Scales {
     }
 }
 
+/// Strands that lie along the body, coloured by the model's texture.
+#[derive(Settings)]
+pub struct Fur {
+    /// Multiplies the colour from the texture.
+    pub brightness: f32,
+}
+
+impl Material for Fur {
+    const SHADER: Shader = shader!("shaders/materials/fur.wgsl");
+
+    fn look(&self) -> Look {
+        Look::new(CellSize::Small).outlined(Outline::Silhouette)
+    }
+}
+
 #[derive(Settings)]
 pub struct Flame {
     pub glow: f32,
@@ -245,6 +260,10 @@ pub fn add_dragon_materials(world: &mut World) {
     materials.add("membrane", Cloth { flutter: 0.0 });
     materials.add("horn", MATTE);
     materials.add("eye", Plain { glow: 2.0, ..MATTE });
+}
+
+pub fn add_fox_materials(world: &mut World) {
+    world.materials.add("fox_material", Fur { brightness: 2.0 });
 }
 
 const MATTE: Plain = Plain {

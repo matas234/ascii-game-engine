@@ -19,6 +19,8 @@ const BURST: &str = include_str!("shaders/burst.wgsl");
 const FIELD: &str = include_str!("shaders/field.wgsl");
 const TEXT: &str = include_str!("shaders/text.wgsl");
 const HALO: &str = include_str!("shaders/halo.wgsl");
+const BLANK: &str = include_str!("shaders/blank.wgsl");
+const SHADE: &str = include_str!("shaders/shade.wgsl");
 const BLOOM: &str = include_str!("shaders/bloom.wgsl");
 
 #[derive(Debug, thiserror::Error)]
@@ -128,6 +130,14 @@ impl ShaderModules<'_> {
 
     pub fn halo(&self) -> Result<wgpu::ShaderModule, ShaderError> {
         self.module("halo.wgsl", &[FRAME, HALO])
+    }
+
+    pub fn blank(&self) -> Result<wgpu::ShaderModule, ShaderError> {
+        self.module("blank.wgsl", &[BLANK])
+    }
+
+    pub fn shade(&self) -> Result<wgpu::ShaderModule, ShaderError> {
+        self.module("shade.wgsl", &[FRAME, SHADE])
     }
 
     pub fn bloom(&self) -> Result<wgpu::ShaderModule, ShaderError> {

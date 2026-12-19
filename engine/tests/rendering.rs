@@ -1,8 +1,9 @@
 //! Draws small worlds without a window and looks at the pixels. Needs a graphics card.
 
 use std::error::Error;
+use std::sync::Arc;
 
-use engine::asset::{Model, ModelError, Part, Vertex};
+use engine::asset::{Model, ModelError, Part, Texture, Vertex};
 use engine::image::{Rgba, RgbaImage};
 use engine::offscreen::{Offscreen, OffscreenError};
 use engine::prelude::*;
@@ -96,6 +97,7 @@ fn block(size: Vec3) -> Result<Model, ModelError> {
         .collect();
     let part = Part {
         material: "checks".to_owned(),
+        texture: None,
         vertices,
         indices,
     };
@@ -123,7 +125,7 @@ fn stage() -> Result<Offscreen<Still>, OffscreenError> {
     })
 }
 
-fn picture(stage: &mut Offscreen<Still>) -> Result<RgbaImage, OffscreenError> {
+fn picture<G: Game>(stage: &mut Offscreen<G>) -> Result<RgbaImage, OffscreenError> {
     stage.draw(1.0)?;
     stage.picture()
 }
@@ -168,7 +170,25 @@ fn glyphs_do_not_shimmer_when_the_camera_moves() -> TestResult {
     Ok(())
 }
 
-fn zoom_out(stage: &mut Offscreen<Still>) {
+#[test]
+fn the_camera_glides_between_two_updates_unless_it_teleports() -> TestResult {
+    let mut stage = stage()?;
+    let before = picture(&mut stage)?;
+    stage.update(&Input::default());
+    pan(&mut stage, 8.0, 0.0);
+    for (between, moved) in [(0.0, 0), (0.25, -2), (0.5, -4), (1.0, -8)] {
+        stage.draw(between)?;
+        let changed = differing(&before, &stage.picture()?, [moved, 0]);
+        assert_eq!(changed, 0, "{between} of the way");
+    }
+    let there = stage.world.camera;
+    stage.world.teleport_camera(there);
+    stage.draw(0.0)?;
+    assert_eq!(differing(&before, &stage.picture()?, [-8, 0]), 0);
+    Ok(())
+}
+
+fn zoom_out<G>(stage: &mut Offscreen<G>) {
     stage.world.camera.projection = Projection::Orthographic {
         pixels_per_metre: 30.0,
     };
@@ -258,6 +278,70 @@ fn a_swarm_hides_behind_things() -> TestResult {
     Ok(())
 }
 
+/// The mean red, green and blue around a point 80 pixels from the middle both ways.
+fn quarter(picture: &RgbaImage, right: bool, low: bool) -> [f32; 3] {
+    let corner = |end: bool, side: u32| side / 2 - 104 + if end { 160 } else { 0 };
+    let (left, top) = (corner(right, SIZE[0]), corner(low, SIZE[1]));
+    let pixels =
+        (0..48 * 48).map(|at| picture.get_pixel(left + at % 48, top + at / 48));
+    let totals = pixels.fold([0.0; 3], |sum: [f32; 3], pixel| {
+        [0, 1, 2].map(|channel| sum[channel] + f32::from(pixel.0[channel]))
+    });
+    totals.map(|total| total / (48.0 * 48.0))
+}
+
+#[test]
+fn a_texture_colours_glyphs_the_right_way_up() -> TestResult {
+    const RED: [u8; 3] = [255, 0, 0];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const BLUE: [u8; 3] = [0, 0, 255];
+    const WHITE: [u8; 3] = [255; 3];
+    let texture = Arc::new(Texture::new([2, 2], vec![RED, GREEN, BLUE, WHITE])?);
+    let mut stage = Offscreen::new(SIZE, |world| {
+        world.materials.add("checks", Checks { side: 100.0 });
+        world.sky.ambient = Vec3::splat(2.0);
+        let axes = world.camera.axes();
+        let side = 5.0;
+        let corner = -(axes.right + axes.up) * side / 2.0;
+        let (corners, indices) = face(corner, axes.right * side, axes.up * side);
+        let vertices = corners.map(|vertex| Vertex {
+            uv: vertex.uv / side,
+            ..vertex
+        });
+        let part = Part {
+            material: "checks".to_owned(),
+            texture: Some(texture),
+            vertices: vertices.to_vec(),
+            indices: indices.to_vec(),
+        };
+        let sign = world.add_model(Model::new(vec![part], None)?)?;
+        world.spawn(Object::scenery(sign));
+        Ok(Still)
+    })?;
+    let picture = picture(&mut stage)?;
+    let [red, green, blue] = quarter(&picture, false, false);
+    assert!(
+        red > 2.0 * green.max(blue),
+        "top left: {red} {green} {blue}"
+    );
+    let [red, green, blue] = quarter(&picture, true, false);
+    assert!(
+        green > 2.0 * red.max(blue),
+        "top right: {red} {green} {blue}"
+    );
+    let [red, green, blue] = quarter(&picture, false, true);
+    assert!(
+        blue > 2.0 * red.max(green),
+        "bottom left: {red} {green} {blue}"
+    );
+    let [red, green, blue] = quarter(&picture, true, true);
+    assert!(
+        red.min(green).min(blue) > 5.0,
+        "bottom right: {red} {green} {blue}"
+    );
+    Ok(())
+}
+
 /// The width and height of everything lit.
 fn lit_size(picture: &RgbaImage) -> [u32; 2] {
     let lit = || {
@@ -335,5 +419,167 @@ fn a_broken_shader_is_an_error_that_names_its_file() -> TestResult {
     let message = error.to_string();
     assert!(message.contains("broken.wgsl"), "{message}");
     assert!(message.contains("missing_function"), "{message}");
+    Ok(())
+}
+
+/// Changed pixels for each lit one, from frame to frame while the camera moves.
+fn restlessness(
+    stage: &mut Offscreen<Still>,
+    step: fn(&mut Camera),
+) -> Result<f32, OffscreenError> {
+    const FRAMES: usize = 6;
+    let pictures = (0..FRAMES)
+        .map(|_| {
+            step(&mut stage.world.camera);
+            picture(stage)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let changes = pictures.windows(2).map(|pair| {
+        let lit = pair[0].pixels().filter(|pixel| is_lit(pixel)).count();
+        differing(&pair[0], &pair[1], [0, 0]) as f32 / lit as f32
+    });
+    Ok(changes.sum::<f32>() / (FRAMES - 1) as f32)
+}
+
+/// Looks at the floor 14 metres from the world's origin.
+fn far_stage() -> Result<Offscreen<Still>, OffscreenError> {
+    let mut stage = stage()?;
+    stage.world.camera.focus = vec3(10.0, 10.0, 0.0);
+    Ok(stage)
+}
+
+#[test]
+fn glyphs_stay_in_place_while_the_camera_turns() -> TestResult {
+    let changed = restlessness(&mut far_stage()?, |camera| camera.yaw += 0.002)?;
+    assert!(changed < 0.25, "{changed}");
+    Ok(())
+}
+
+#[test]
+fn glyphs_stay_in_place_while_the_camera_zooms() -> TestResult {
+    let zoom = |camera: &mut Camera| {
+        if let Projection::Orthographic { pixels_per_metre } = &mut camera.projection {
+            *pixels_per_metre *= 1.002;
+        }
+    };
+    let changed = restlessness(&mut far_stage()?, zoom)?;
+    assert!(changed < 0.25, "{changed}");
+    Ok(())
+}
+
+/// The test world with a panel over it.
+struct Paneled {
+    panel: Panel,
+    portrait: Option<Portrait>,
+}
+
+impl Game for Paneled {
+    fn update(&mut self, _: &mut World, _: &Input, _: &Tick) {}
+
+    fn ui(&mut self, _: &mut World, ui: &mut Ui) {
+        ui.panel(self.panel.clone(), |ui| {
+            if let Some(portrait) = self.portrait {
+                ui.portrait(portrait);
+            }
+        });
+    }
+}
+
+/// In the corner, 200 by 160 pixels.
+fn corner_panel(backdrop: Backdrop) -> Panel {
+    Panel::hud("corner").wide(20).high(10).backdrop(backdrop)
+}
+
+fn paneled(panel: Panel) -> Result<Offscreen<Paneled>, OffscreenError> {
+    let portrait = None;
+    let mut stage = Offscreen::new(SIZE, |world| {
+        fill(world)?;
+        Ok(Paneled { panel, portrait })
+    })?;
+    stage.update(&Input::default());
+    stage.draw(1.0)?;
+    Ok(stage)
+}
+
+/// How many pixels have ink in them, left and right of the panel's edge.
+fn lit_beside(picture: &RgbaImage) -> [usize; 2] {
+    let lit = picture
+        .enumerate_pixels()
+        .filter(|(.., pixel)| is_lit(pixel));
+    let is_behind = |x: u32, y: u32| x < 200 && y < 160;
+    let (behind, beside): (Vec<_>, Vec<_>) =
+        lit.partition(|(x, y, _)| is_behind(*x, *y));
+    [behind.len(), beside.len()]
+}
+
+#[test]
+fn a_panel_hides_or_dims_only_what_is_behind_it() -> TestResult {
+    let lit = |backdrop| -> Result<[usize; 2], OffscreenError> {
+        Ok(lit_beside(&paneled(corner_panel(backdrop))?.picture()?))
+    };
+    let [clear, beside] = lit(Backdrop::Clear)?;
+    assert!(clear > 1000, "{clear}");
+    assert_eq!(lit(Backdrop::Opaque)?, [0, beside]);
+    let [dimmed, still_beside] = lit(Backdrop::Dimmed(0.1))?;
+    assert!(dimmed > 0 && dimmed < clear, "{dimmed} of {clear}");
+    assert_eq!(still_beside, beside);
+    Ok(())
+}
+
+fn with_portrait() -> Result<(Offscreen<Paneled>, ObjectId), OffscreenError> {
+    let mut stage = paneled(corner_panel(Backdrop::Opaque))?;
+    let model = block(vec3(1.0, 1.3, 1.6))
+        .map_err(|error| OffscreenError::Start(Box::new(error)))?;
+    let model = stage.world.add_model(model);
+    let model = model.map_err(|error| OffscreenError::Start(Box::new(error)))?;
+    let object = stage.world.spawn(Object::actor(model).hidden());
+    let portrait = Portrait::of(object).turned(-0.7).from_above(0.6);
+    stage.game.portrait = Some(portrait);
+    stage.update(&Input::default());
+    stage.draw(1.0)?;
+    Ok((stage, object))
+}
+
+#[test]
+fn a_portrait_shows_an_object_that_the_world_does_not() -> TestResult {
+    let (mut stage, object) = with_portrait()?;
+    assert!(lit_beside(&stage.picture()?)[0] > 1000);
+    assert!(stage.counts()?.portrait_glyphs > 50);
+    stage.world.despawn(object);
+    stage.draw(1.0)?;
+    assert_eq!(lit_beside(&stage.picture()?)[0], 0);
+    Ok(())
+}
+
+/// Pixels where ink came or went. Shades of the same ink do not count.
+fn redrawn(before: &RgbaImage, after: &RgbaImage) -> usize {
+    let pairs = before.pixels().zip(after.pixels());
+    let differ = |(a, b): &(&Rgba<u8>, &Rgba<u8>)| {
+        a.0.iter().zip(&b.0).any(|(a, b)| a.abs_diff(*b) > 24)
+    };
+    pairs.filter(differ).count()
+}
+
+#[test]
+fn a_portrait_looks_the_same_wherever_the_camera_is() -> TestResult {
+    let (mut stage, _) = with_portrait()?;
+    // Leaves only the portrait, which has light of its own.
+    let black = Vec3::ZERO;
+    stage.world.sky = Sky {
+        sun_colour: black,
+        ambient: black,
+        ground_ambient: black,
+        ..Sky::default()
+    };
+    let before = picture(&mut stage)?;
+    stage.world.camera.focus += vec3(3.3, -2.7, 0.4);
+    stage.world.camera.yaw += 0.8;
+    assert_eq!(
+        redrawn(&before, &picture(&mut stage)?),
+        0,
+        "moved and turned"
+    );
+    zoom_out(&mut stage);
+    assert_eq!(redrawn(&before, &picture(&mut stage)?), 0, "zoomed out");
     Ok(())
 }

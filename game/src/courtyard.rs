@@ -9,10 +9,13 @@ use crate::bursts::Effects;
 use crate::chapel::Chapel;
 use crate::dragon::Dragon;
 use crate::fields::Trampling;
+use crate::fox::Fox;
 use crate::hero::{Hero, HeroError, Walk};
+use crate::hud;
 use crate::materials;
 use crate::pond::{self, Pond, Wake};
 use crate::props::{ABYSS, Props};
+use crate::sheet::Sheet;
 use crate::swarms::{Embers, Fireflies, Grass};
 
 const BLADES_PER_SQUARE_METRE: f32 = 9.0;
@@ -21,6 +24,7 @@ const BLADES_PER_SQUARE_METRE: f32 = 9.0;
 pub struct Courtyard {
     hero: Hero,
     dragon: Dragon,
+    fox: Fox,
     props: Props,
     start: Vec3,
     pond: Pond,
@@ -28,6 +32,7 @@ pub struct Courtyard {
     trampling: FieldId,
     wake: Wake,
     chapel: Chapel,
+    sheet: Sheet,
     quits: bool,
 }
 
@@ -47,6 +52,8 @@ pub enum CourtyardError {
     Joint(#[from] JointError),
     #[error("the dragon has no animation called {0}")]
     DragonClip(&'static str),
+    #[error("the fox has no animation called {0}")]
+    FoxClip(&'static str),
     #[error("the level has no marker called {0}")]
     MissingMarker(&'static str),
     #[error("marker {marker} is wrong")]
@@ -80,6 +87,7 @@ impl Courtyard {
         Ok(Self {
             hero: spawn_hero(world, start)?,
             dragon: Dragon::spawn(world, &level)?,
+            fox: Fox::spawn(world)?,
             props: Props::place(world)?,
             start,
             pond: Pond::fill(world, ripples),
@@ -87,6 +95,7 @@ impl Courtyard {
             trampling,
             wake: Wake::every(0.35),
             chapel: Chapel::new(add_zone(world, &level, "Chapel")?),
+            sheet: Sheet::default(),
             quits: false,
         })
     }
@@ -97,7 +106,14 @@ impl Courtyard {
         let ground = world.cast_ray(at.extend(ABOVE_HEADS), Vec3::NEG_Z, 10.0);
         let position = ground.map_or(at.extend(0.0), |hit| hit.position);
         self.hero.teleport(world, position);
-        world.camera.focus = position;
+        world.teleport_camera(Camera {
+            focus: position,
+            ..world.camera
+        });
+    }
+
+    pub fn open_sheet(&mut self) {
+        self.sheet.open();
     }
 
     #[cfg(test)]
@@ -188,27 +204,17 @@ impl Game for Courtyard {
             let from = self.dragon.position(world);
             self.hero.be_thrown(world, from);
         }
+        self.fox.update(world);
         self.chapel.update(world, self.hero.object());
         self.follow(world);
         turn_and_zoom(&mut world.camera, input, tick);
         self.quits = input.key_pressed(KeyCode::Escape);
     }
 
-    fn overlay(&self, world: &World, overlay: &mut Overlay) {
-        self.chapel.greet(world.seconds(), overlay);
-
-        const HINT_SECONDS: f32 = 10.0;
-        if world.seconds() > HINT_SECONDS {
-            return;
-        }
-        let hint =
-            "WASD walk   Shift run   Space jump   F strike   Q E turn   Esc quit";
-        let middle = vec2(overlay.size().x / 2.0, overlay.size().y - 40.0);
-        let style = TextStyle {
-            colour: Vec3::splat(0.6),
-            ..TextStyle::default()
-        };
-        overlay.centred_text(middle, hint, style);
+    fn ui(&mut self, world: &mut World, ui: &mut Ui) {
+        self.chapel.greet(world.seconds(), ui);
+        hud::show(world, &self.hero, ui);
+        self.sheet.show(&mut self.hero, ui);
     }
 
     fn wants_to_quit(&self) -> bool {

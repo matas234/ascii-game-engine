@@ -13,6 +13,8 @@ are what make it more than that.
 - 1 unit is 1 metre. Right-handed, z up, as in Blender. Models face -Y.
 - The camera is orthographic, turned 45 degrees and tilted 35 degrees down by
   default. `Projection::Orthographic` holds the zoom.
+- The camera glides between two updates, as objects do. Drawn only where updates put
+  it, the world would stand still for several frames and then jump, which looks blurred.
 - The camera and every moving object snap to whole pixels on screen. A still
   world then rasterises to the same pixels wherever the camera goes, so glyphs
   do not shimmer. This is the reason for the orthographic default.
@@ -27,6 +29,8 @@ are what make it more than that.
 3. **Geometry**: the 3D scene into a G-buffer: instance id, base colour, normal,
    surface coordinates and depth. Mirrors draw the reflected scene into the same
    buffer behind a stencil, so reflections become glyphs like anything else.
+   Textures are layers of one array, so drawing never rebinds them. They are read at the
+   level where a texel is about half a glyph wide.
 4. **Anchors**: a compute pass finds the pixels where a glyph belongs.
 5. **Glyphs**: one compute pass per material kind turns anchors into glyphs. Light
    is worked out here, per glyph and not per pixel, which is what makes it cheap.
@@ -34,7 +38,7 @@ are what make it more than that.
 6. **Halo**: a copy of the depth, brought forward around things that stand in front
    of others.
 7. **Text**: all glyphs in two indirect draws, tested against that depth, each cut to
-   the box of its ink. Then bloom.
+   the box of its ink. Then the panels over them, from the lowest up, and bloom.
 
 No step reads back to the CPU, and CPU cost does not depend on the glyph count.
 
@@ -46,7 +50,9 @@ plank, so lines on a surface read as lines while staying on the grid.
 Every material has a `Look`: a cell size, a layout and an outline.
 
 - `Layout::Grid`: upright rows and columns, pinned to the object's origin on
-  screen. Still scenery shares the world's origin. This is the bulk of a picture.
+  screen. Still scenery shares one grid. It is pinned to the world while the camera
+  pans, and to the point the camera looks at while it turns or zooms, so it never races
+  across the screen. This is the bulk of a picture.
 - `Layout::Surface`: a lattice in the surface's own uv, so glyphs ride on it as it
   bends and turns. Where the surface shrinks on screen, every second glyph
   fades out, so the spacing stays even and nothing pops.
@@ -76,6 +82,32 @@ A material is a Rust struct with the settings and a WGSL file with up to three
 functions: `displace` (per vertex), `paint` (per pixel) and `glyph` (per glyph).
 The settings derive generates the matching WGSL struct.
 In WGSL, `'#'` is a character and `" .:-=+*#"` a ramp of them.
+
+## Panels
+
+A panel is a small terminal: a canvas of cells in one letter size, with one character to a
+cell. Overlapping text cannot be expressed, and lines that meet become one character, such
+as `├`. Panels stand on one grid, so their frames line up. Only a panel that is being
+dragged leaves it: it follows the cursor by pixels in every frame, and settles on the
+nearest cell when it is let go.
+
+`Game::ui` describes every panel anew in each update. The widgets are then laid out, widths
+before heights because text wraps, so sizes may depend on what comes later. Answers to
+"was this clicked" come from the places of the last update, which is also what the player
+saw. The glyphs go to the graphics card only when they change. Frames between updates cost
+nothing, even while the camera moves, unless a panel is being dragged or stands above a
+point in the world. Those panels are moved in every frame.
+
+Backdrops only take light away from what is below, so nothing but glyphs reaches the
+screen. Panels are drawn from the lowest up, each with its backdrop, its portraits and its
+characters.
+
+A portrait is not a second renderer. Its panel hides that part of the world anyway, so the
+hidden render is emptied there and the object drawn in its place, moved so that the world's
+camera sees it as the portrait wants. Every pass then treats it like the world. Its glyphs go
+to the end of the glyph buffer, because they are drawn later, with their panel. Shaders
+see its positions and normals in the portrait's own axes, so it looks the same wherever the
+world's camera is.
 
 ## Wind and water
 
@@ -119,6 +151,6 @@ rendering tests, `game snapshot` and `game benchmark` all use it.
 
 ## Layers of the code
 
-`app` (window, input, clock) -> `scene` (what exists) -> `render` (how it is
-drawn). `asset`, `glyph` and `material` are used by both `scene` and `render`.
-`scene` never touches the GPU.
+`app` (window, input, clock) -> `scene` (what exists) -> `ui` (panels over it) ->
+`render` (how both are drawn). `asset`, `glyph` and `material` are used by both `scene` and `render`.
+`scene` and `ui` never touch the GPU.

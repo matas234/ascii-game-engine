@@ -1,4 +1,4 @@
-use std::f32::consts::FRAC_PI_4;
+use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 use glam::camera::rh::{proj, view};
 use glam::{Mat4, Vec2, Vec3};
@@ -50,6 +50,8 @@ pub struct View {
     pub orthographic: bool,
     /// Pixels to a metre at the camera's focus.
     pub pixels_per_metre: f32,
+    /// A point that lies on a pixel's corner. Others are snapped by whole pixels from it.
+    pin: Vec3,
 }
 
 // How far an orthographic camera sees in front of and behind its focus.
@@ -70,6 +72,44 @@ impl Default for Camera {
     }
 }
 
+impl Projection {
+    /// There is nothing between two kinds of projection, so that changes at once.
+    fn gliding_to(self, goal: Self, amount: f32) -> Self {
+        use Projection::{Orthographic, Perspective};
+        match (self, goal) {
+            (
+                Orthographic {
+                    pixels_per_metre: from,
+                },
+                Orthographic {
+                    pixels_per_metre: to,
+                },
+            ) => Orthographic {
+                pixels_per_metre: mix(from, to, amount),
+            },
+            (
+                Perspective {
+                    field_of_view: from,
+                    distance: near,
+                },
+                Perspective {
+                    field_of_view: to,
+                    distance: far,
+                },
+            ) => Perspective {
+                field_of_view: mix(from, to, amount),
+                distance: mix(near, far, amount),
+            },
+            (Orthographic { .. }, Perspective { .. })
+            | (Perspective { .. }, Orthographic { .. }) => goal,
+        }
+    }
+}
+
+fn mix(from: f32, to: f32, amount: f32) -> f32 {
+    from + (to - from) * amount
+}
+
 impl Camera {
     pub fn axes(&self) -> ViewAxes {
         let (yaw_sine, yaw_cosine) = self.yaw.sin_cos();
@@ -84,6 +124,22 @@ impl Camera {
         }
     }
 
+    /// A camera `amount` of the way to another one. It turns the shorter way around.
+    pub(crate) fn gliding_to(&self, goal: &Self, amount: f32) -> Self {
+        if amount >= 1.0 {
+            return *goal;
+        }
+        let turn = (goal.yaw - self.yaw + PI).rem_euclid(TAU) - PI;
+        Self {
+            // Written so that a still camera does not move by a rounding error.
+            focus: self.focus + (goal.focus - self.focus) * amount,
+            yaw: self.yaw + turn * amount,
+            pitch: mix(self.pitch, goal.pitch, amount),
+            projection: self.projection.gliding_to(goal.projection, amount),
+            full_size_zoom: goal.full_size_zoom,
+        }
+    }
+
     /// The size glyphs of a material or swarm have in a view of this camera.
     pub(crate) fn glyph_size(&self, full: CellSize, view: &View) -> CellSize {
         let is_full = view.pixels_per_metre >= self.full_size_zoom;
@@ -94,9 +150,13 @@ impl Camera {
     }
 
     pub fn view(&self, size: [u32; 2]) -> View {
+        self.pinned_view(size, Vec3::ZERO)
+    }
+
+    pub(crate) fn pinned_view(&self, size: [u32; 2], pin: Vec3) -> View {
         match self.projection {
             Projection::Orthographic { pixels_per_metre } => {
-                self.orthographic_view(size, pixels_per_metre)
+                self.orthographic_view(size, pixels_per_metre, pin)
             }
             Projection::Perspective {
                 field_of_view,
@@ -105,8 +165,9 @@ impl Camera {
         }
     }
 
-    /// The same view with `edge` more pixels on every side.
-    pub(crate) fn view_with_edge(&self, size: [u32; 2], edge: u32) -> View {
+    /// The same view with `edge` more pixels on every side and `pin` on a pixel's
+    /// corner.
+    pub(crate) fn view_with_edge(&self, size: [u32; 2], edge: u32, pin: Vec3) -> View {
         let larger = size.map(|side| side + 2 * edge);
         let widened = match self.projection {
             Projection::Orthographic { .. } => self.projection,
@@ -126,15 +187,20 @@ impl Camera {
             projection: widened,
             ..*self
         };
-        camera.view(larger)
+        camera.pinned_view(larger, pin)
     }
 
-    fn orthographic_view(&self, size: [u32; 2], pixels_per_metre: f32) -> View {
+    fn orthographic_view(
+        &self,
+        size: [u32; 2],
+        pixels_per_metre: f32,
+        pin: Vec3,
+    ) -> View {
         let axes = self.axes();
-        let focus = snapped(self.focus, &axes, pixels_per_metre);
+        let focus = snapped(self.focus, pin, &axes, pixels_per_metre);
         let eye = focus - axes.forward * DEPTH_REACH;
         // An odd size would put the focus between two pixels, so the halves are
-        // rounded apart to keep the world's origin on a pixel's corner.
+        // rounded apart to keep the pin on a pixel's corner.
         let [left, top] = size.map(|side| (side / 2) as f32 / pixels_per_metre);
         let [right, bottom] =
             size.map(|side| side.div_ceil(2) as f32 / pixels_per_metre);
@@ -147,6 +213,7 @@ impl Camera {
             size,
             orthographic: true,
             pixels_per_metre,
+            pin,
         }
     }
 
@@ -170,14 +237,15 @@ impl Camera {
             size,
             orthographic: false,
             pixels_per_metre: height / height_at_focus,
+            pin: Vec3::ZERO,
         }
     }
 }
 
-/// Moves a point by less than a pixel so it lands on a whole pixel on screen.
-fn snapped(point: Vec3, axes: &ViewAxes, pixels_per_metre: f32) -> Vec3 {
+/// Moves a point by less than a pixel so it lands whole pixels away from `pin`.
+fn snapped(point: Vec3, pin: Vec3, axes: &ViewAxes, pixels_per_metre: f32) -> Vec3 {
     let correction = |axis: Vec3| {
-        let pixels = point.dot(axis) * pixels_per_metre;
+        let pixels = (point - pin).dot(axis) * pixels_per_metre;
         axis * ((pixels.round() - pixels) / pixels_per_metre)
     };
     point + correction(axes.right) + correction(axes.up)
@@ -191,15 +259,13 @@ impl View {
         (clip * Vec2::new(0.5, -0.5) + 0.5) * size
     }
 
-    /// How far to shift the picture so that the world's origin lands on a multiple of
-    /// `alignment` pixels. At most half of that either way.
-    pub(crate) fn shift_to_align(&self, alignment: u32) -> Vec2 {
-        if !self.orthographic {
-            return Vec2::ZERO;
-        }
-        let step = alignment as f32;
-        let origin = self.to_pixels(Vec3::ZERO).round();
-        (origin / step).round() * step - origin
+    /// The point under a pixel that is as deep in the picture as another point.
+    pub(crate) fn point_under(&self, pixel: Vec2, beside: Vec3) -> Vec3 {
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
+        let clip = (pixel / size * 2.0 - 1.0) * Vec2::new(1.0, -1.0);
+        let depth = self.projection.project_point3(beside).z;
+        let unproject = self.projection.inverse();
+        unproject.project_point3(clip.extend(depth))
     }
 
     /// The same view with everything moved right and down by some pixels.
@@ -216,7 +282,7 @@ impl View {
     /// or cross the screen rasterise the same way in every frame.
     pub fn snapped(&self, point: Vec3) -> Vec3 {
         match self.orthographic {
-            true => snapped(point, &self.axes, self.pixels_per_metre),
+            true => snapped(point, self.pin, &self.axes, self.pixels_per_metre),
             false => point,
         }
     }
@@ -267,7 +333,7 @@ mod tests {
         let point = Vec3::new(1.0, 2.0, 0.5);
         for camera in [Camera::default(), perspective] {
             let inner = camera.view(SIZE).to_pixels(point);
-            let outer = camera.view_with_edge(SIZE, 12).to_pixels(point);
+            let outer = camera.view_with_edge(SIZE, 12, Vec3::ZERO).to_pixels(point);
             assert!((outer - inner - 12.0).length() < 0.01, "{inner} {outer}");
         }
     }
@@ -284,6 +350,24 @@ mod tests {
         let sizes = [160.0, 64.0, 44.0, 24.0].map(size_at);
         let (full, less, least) = (CellSize::Regular, CellSize::Small, CellSize::Tiny);
         assert_eq!(sizes, [full, full, less, least]);
+    }
+
+    #[test]
+    fn a_gliding_camera_turns_the_shorter_way_around() {
+        let start = Camera {
+            yaw: 0.1,
+            ..Camera::default()
+        };
+        let goal = Camera {
+            yaw: TAU - 0.1,
+            focus: Vec3::X,
+            ..start
+        };
+        let middle = start.gliding_to(&goal, 0.5);
+        assert!(middle.yaw.abs() < 1e-5, "{}", middle.yaw);
+        assert_eq!(middle.focus, Vec3::X * 0.5);
+        assert_eq!(start.gliding_to(&goal, 1.0), goal);
+        assert_eq!(start.gliding_to(&start, 0.3), start);
     }
 
     #[test]

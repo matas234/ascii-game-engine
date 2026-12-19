@@ -32,7 +32,7 @@ fn belongs(side: EdgeSide, pixel: vec2i) -> bool {
         return false;
     }
     let depth = textureLoad(depth_texture, pixel, 0);
-    if abs(depth - side.depth) > SAME_DEPTH_METRES * frame.depth_per_metre {
+    if abs(depth - side.depth) > SAME_DEPTH_METRES * metre * frame.depth_per_metre {
         return false;
     }
     if !side.wants_creases {
@@ -91,7 +91,11 @@ fn outline_glyph(side: EdgeSide, id: u32, edge: vec2f, is_steep_test: bool) {
     }
     let position = pixel_to_world(vec2f(side.pixel) + 0.5, side.depth);
     let colour = textureLoad(colour_texture, side.pixel, 0).rgb;
-    glyph.colour = colour * light_at(position, side.normal) * 1.3;
+    var normal = side.normal;
+    if is_portrait {
+        normal = portrait_direction(normal);
+    }
+    glyph.colour = colour * light_at(position, normal) * 1.3;
     // Half a stroke inside, so the line belongs to the object.
     let inside = normalize(into) * 1.0;
     emit(glyph, edge + inside, side.depth, side.normal, material.size);
@@ -104,6 +108,7 @@ fn try_edge(here: vec2i, beside: vec2i, is_steep_test: bool) {
         return;
     }
     let item = items[id - 1u];
+    begin_item(item);
     let material = materials[item.material];
     if material.outline == 0u {
         return;

@@ -45,8 +45,9 @@ pub(crate) struct ItemRecord {
     pub first_joint: u32,
     pub object: u32,
     pub mirror: u32,
-    pub seed: f32,
-    pub padding: u32,
+    /// 0 unless this is in a portrait.
+    pub portrait_metre: f32,
+    pub texture: u32,
 }
 
 #[repr(C)]

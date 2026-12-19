@@ -45,7 +45,20 @@ fn placed_vertex(input: VertexInput) -> Vertex {
     var vertex = skinned(input, item.first_joint);
     vertex.position = transform_point(item.rows, vertex.position);
     vertex.normal = normalize(transform_direction(item.rows, vertex.normal));
-    return displaced(vertex, materials[item.material].settings);
+    let settings = materials[item.material].settings;
+    if item.portrait_metre == 0.0 {
+        return displaced(vertex, settings);
+    }
+    return displaced_in_portrait(vertex, item, settings);
+}
+
+// As far as it would move in the world, for the size that the portrait has.
+fn displaced_in_portrait(vertex: Vertex, item: Item, settings: u32) -> Vertex {
+    let origin = vec3f(item.rows[0].w, item.rows[1].w, item.rows[2].w);
+    let place = (vertex.position - origin) / item.portrait_metre;
+    var moved = displaced(Vertex(place, vertex.normal, vertex.uv), settings);
+    moved.position = moved.position * item.portrait_metre + origin;
+    return moved;
 }
 
 @vertex
@@ -66,6 +79,14 @@ fn shadow_vertex_main(input: VertexInput) -> @builtin(position) vec4f {
     return frame.shadow_projection * vec4f(placed_vertex(input).position, 1.0);
 }
 
+// A texture's colour, averaged over about half a glyph. Finer detail would only make
+// glyphs flicker. Images count v from the top.
+fn texture_colour(uv: vec2f, item: Item) -> vec3f {
+    let blur = log2(f32(materials[item.material].cell.x) * 0.5);
+    let at = vec2f(uv.x, 1.0 - uv.y);
+    return textureSampleBias(textures, repeat_sampler, at, item.texture, blur).rgb;
+}
+
 fn surface_targets(in: Varyings) -> Targets {
     let item = items[in.item];
     // Thin sheets show their back, so the normal turns to face the camera.
@@ -77,7 +98,7 @@ fn surface_targets(in: Varyings) -> Targets {
     var normal = normalize(in.normal);
     normal = select(normal, -normal, dot(normal, towards) < 0.0);
     let pixel = painted(
-        Pixel(in.position, normal, in.uv, in.colour),
+        Pixel(in.position, normal, in.uv, in.colour * texture_colour(in.uv, item)),
         materials[item.material].settings,
     );
     return Targets(

@@ -16,6 +16,10 @@ const SWING_SPEED: f32 = 0.2;
 const SWING_IMPULSE: f32 = 220.0;
 /// Falls shorter than this, such as off a kerb, are no landing.
 const LANDING_SECONDS: f32 = 0.25;
+const HEALED_PER_SECOND: f32 = 0.02;
+/// What is left of the hero's health after a blow, at least.
+const LAST_BREATH: f32 = 0.05;
+const BLOW: f32 = 0.3;
 const THROWN_SPEED: f32 = 6.0;
 const THROWN_HEIGHT: f32 = 0.5;
 const STATURE: Capsule = Capsule {
@@ -34,6 +38,9 @@ pub struct Hero {
     control: Control,
     air_seconds: f32,
     has_landed: bool,
+    /// From 0 to 1.
+    health: f32,
+    pub torch_is_lit: bool,
 }
 
 enum Control {
@@ -102,6 +109,8 @@ impl Hero {
             control: Control::Steered,
             air_seconds: 0.0,
             has_landed: false,
+            health: 1.0,
+            torch_is_lit: true,
         })
     }
 
@@ -130,8 +139,10 @@ impl Hero {
 
     pub fn update(&mut self, world: &mut World, wanted: Walk, tick: &Tick) {
         if let Some(torch) = world.light_mut(self.torch) {
-            torch.strength = 12.0 + 2.0 * flicker(tick.time);
+            let burning = 12.0 + 2.0 * flicker(tick.time);
+            torch.strength = if self.torch_is_lit { burning } else { 0.0 };
         }
+        self.health = (self.health + HEALED_PER_SECOND * tick.seconds).min(1.0);
         if let Control::Steered = self.control {
             self.steer(world, wanted);
         }
@@ -199,11 +210,16 @@ impl Hero {
         self.swing.place(world)
     }
 
-    /// Flies away from who struck.
+    pub fn health(&self) -> f32 {
+        self.health
+    }
+
+    /// Is hurt and flies away from who struck.
     pub fn be_thrown(&mut self, world: &mut World, from: Vec3) {
         let away = (self.position(world) - from).truncate();
         self.velocity = away.normalize_or(Vec2::NEG_Y) * THROWN_SPEED;
         self.control = Control::Thrown;
+        self.health = (self.health - BLOW).max(LAST_BREATH);
         world.jump(self.object, THROWN_HEIGHT);
     }
 

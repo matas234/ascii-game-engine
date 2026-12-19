@@ -10,7 +10,6 @@ mod light;
 mod mirror;
 mod model_store;
 mod object;
-mod overlay;
 mod physics;
 mod swarm;
 mod transform;
@@ -31,8 +30,6 @@ pub use model_store::{ModelId, UnknownMaterial};
 pub(crate) use model_store::{Models, StoredModel};
 pub(crate) use object::Role;
 pub use object::{Object, ObjectId};
-pub(crate) use overlay::OverlayGlyph;
-pub use overlay::{Overlay, TextStyle};
 pub(crate) use physics::Physics;
 pub use physics::{
     Body, BodyError, Capsule, Crossing, Footing, RayHit, Region, Shape, Touch, Water,

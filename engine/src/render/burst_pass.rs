@@ -81,7 +81,7 @@ impl BurstPass {
                 .kinds
                 .entry(id)
                 .or_insert_with(|| UploadedKind::new(gpu, kind));
-            let size = world.camera.glyph_size(kind.size, &scene.view);
+            let size = scene.camera.glyph_size(kind.size, &scene.view);
             let record = KindRecord {
                 settings: scene.settings.len() as u32,
                 size: size.index() as u32,

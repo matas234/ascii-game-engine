@@ -31,7 +31,7 @@ impl Chapel {
         }
     }
 
-    pub fn greet(&self, now: f32, overlay: &mut Overlay) {
+    pub fn greet(&self, now: f32, ui: &mut Ui) {
         const SHOWN_SECONDS: f32 = 4.0;
         let shown = self.entered.map(|entered| (now - entered) / SHOWN_SECONDS);
         let Some(share) = shown.filter(|share| *share < 1.0) else {
@@ -39,12 +39,13 @@ impl Chapel {
         };
         // Comes up fast and fades slowly.
         let strength = (share * 8.0).min(1.0) * (1.0 - share);
-        let middle = overlay.size() * vec2(0.5, 0.2);
-        let style = TextStyle {
-            size: CellSize::Large,
-            colour: vec3(1.0, 0.85, 0.6) * strength,
-            glow: 0.4,
-        };
-        overlay.centred_text(middle, "T H E   C H A P E L", style);
+        let ink = Ink::new(vec3(1.0, 0.85, 0.6) * strength).glowing(0.4);
+        let panel = Panel::hud("chapel")
+            .fixed(Anchor::Top)
+            .shifted(0, 6)
+            .letters(CellSize::Large);
+        ui.panel(panel, |ui| {
+            ui.text(Text::new("T H E   C H A P E L").ink(ink))
+        });
     }
 }

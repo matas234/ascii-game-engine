@@ -9,6 +9,7 @@ mod frame_buffers;
 mod frame_layout;
 mod frame_scene;
 mod geometry_pass;
+mod glyph_grid;
 mod glyph_maker;
 mod gpu;
 mod gpu_timer;
@@ -26,6 +27,8 @@ mod shadow_pass;
 mod swarm_pass;
 mod targets;
 mod text_pass;
+mod texture_pool;
+mod ui_layers;
 
 pub use glyph_maker::GlyphCounts;
 pub use gpu::GpuError;

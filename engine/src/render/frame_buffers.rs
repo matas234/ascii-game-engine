@@ -12,13 +12,24 @@ pub(crate) struct FrameBuffers {
     settings: GrowingBuffer,
     lights: GrowingBuffer,
     joints: GrowingBuffer,
-    field_layers: wgpu::TextureView,
-    sampler: wgpu::Sampler,
+    images: FrameImages,
     pub bindings: Bindings,
 }
 
+/// The pictures that shaders sample, and how.
+struct FrameImages {
+    field_layers: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    textures: wgpu::TextureView,
+    repeat_sampler: wgpu::Sampler,
+}
+
 impl FrameBuffers {
-    pub fn new(gpu: &Gpu, field_layers: wgpu::TextureView) -> Self {
+    pub fn new(
+        gpu: &Gpu,
+        field_layers: wgpu::TextureView,
+        textures: wgpu::TextureView,
+    ) -> Self {
         let storage =
             |label| GrowingBuffer::new(gpu, label, wgpu::BufferUsages::STORAGE);
         let mut uniform = GrowingBuffer::new(gpu, "frame", wgpu::BufferUsages::UNIFORM);
@@ -26,18 +37,16 @@ impl FrameBuffers {
         let [items, materials, settings] =
             ["items", "materials", "settings"].map(storage);
         let [lights, joints] = ["lights", "joints"].map(storage);
-        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("linear"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let images = FrameImages {
+            field_layers,
+            sampler: sampler(gpu, wgpu::AddressMode::ClampToEdge),
+            textures,
+            repeat_sampler: sampler(gpu, wgpu::AddressMode::Repeat),
+        };
         let bindings = bind(
             gpu,
             [&uniform, &items, &materials, &settings, &lights, &joints],
-            &field_layers,
-            &sampler,
+            &images,
         );
         Self {
             uniform,
@@ -46,13 +55,22 @@ impl FrameBuffers {
             settings,
             lights,
             joints,
-            field_layers,
-            sampler,
+            images,
             bindings,
         }
     }
 
-    pub fn write(&mut self, gpu: &Gpu, scene: &FrameScene) {
+    /// Uploads a frame. `textures` is given when there is a new array of them.
+    pub fn write(
+        &mut self,
+        gpu: &Gpu,
+        scene: &FrameScene,
+        textures: Option<wgpu::TextureView>,
+    ) {
+        let has_textures = textures.is_some();
+        if let Some(textures) = textures {
+            self.images.textures = textures;
+        }
         let has_grown = [
             self.uniform.write(gpu, &[scene.uniform]),
             self.items.write(gpu, &scene.items),
@@ -61,7 +79,7 @@ impl FrameBuffers {
             self.lights.write(gpu, &scene.lights),
             self.joints.write(gpu, &scene.joints),
         ];
-        if has_grown.contains(&true) {
+        if has_textures || has_grown.contains(&true) {
             self.bindings = bind(
                 gpu,
                 [
@@ -72,8 +90,7 @@ impl FrameBuffers {
                     &self.lights,
                     &self.joints,
                 ],
-                &self.field_layers,
-                &self.sampler,
+                &self.images,
             );
         }
     }
@@ -82,8 +99,7 @@ impl FrameBuffers {
 fn bind(
     gpu: &Gpu,
     [uniform, items, materials, settings, lights, joints]: [&GrowingBuffer; 6],
-    field_layers: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
+    images: &FrameImages,
 ) -> Bindings {
     Bindings::new(
         &gpu.device,
@@ -96,8 +112,22 @@ fn bind(
             Slot::Storage(&settings.buffer),
             Slot::Storage(&lights.buffer),
             Slot::Storage(&joints.buffer),
-            Slot::TextureArray(field_layers),
-            Slot::Sampler(sampler),
+            Slot::TextureArray(&images.field_layers),
+            Slot::Sampler(&images.sampler),
+            Slot::TextureArray(&images.textures),
+            Slot::Sampler(&images.repeat_sampler),
         ],
     )
+}
+
+fn sampler(gpu: &Gpu, edges: wgpu::AddressMode) -> wgpu::Sampler {
+    gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("linear"),
+        address_mode_u: edges,
+        address_mode_v: edges,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    })
 }

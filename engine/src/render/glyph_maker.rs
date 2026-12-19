@@ -9,6 +9,8 @@ use super::shadow_pass::ShadowPass;
 use super::targets::Targets;
 
 pub(crate) const GLYPH_CAPACITY: u32 = 1 << 21;
+/// Room for the glyphs of portraits, after those of the world.
+const PORTRAIT_CAPACITY: u32 = 1 << 16;
 pub(crate) const ANCHOR_CAPACITY: u32 = 1 << 19;
 /// How many kinds of material the shaders count glyphs for.
 pub(crate) const MOST_KINDS: u32 = 64;
@@ -19,7 +21,7 @@ pub(crate) const PLACED_GLYPH_BYTES: u64 = 24;
 pub(crate) const DRAW_BYTES: u64 = 20;
 const ANCHOR_BYTES: u64 = 16;
 const DISPATCH_BYTES: u64 = 16;
-const TALLY_BYTES: u64 = (2 + 3 * MOST_KINDS as u64) * 4;
+const TALLY_BYTES: u64 = (3 + 3 * MOST_KINDS as u64) * 4;
 
 /// What one frame turned into, for measuring.
 #[repr(C)]
@@ -29,6 +31,8 @@ pub struct GlyphCounts {
     pub anchors: u32,
     /// Glyphs drawn, swarms and outlines included.
     pub glyphs: u32,
+    /// Glyphs of portraits in panels.
+    pub portrait_glyphs: u32,
 }
 
 /// Turns the hidden render into glyphs, on the graphics card from start to end.
@@ -69,11 +73,12 @@ impl GlyphMaker {
         let capacity = u64::from(ANCHOR_CAPACITY);
         let anchors = buffer("anchors", capacity * ANCHOR_BYTES, Usage::empty());
         let sorted = buffer("sorted anchors", capacity * 4, Usage::empty());
-        let placed_bytes = u64::from(GLYPH_CAPACITY) * PLACED_GLYPH_BYTES;
+        let most_placed = u64::from(GLYPH_CAPACITY + PORTRAIT_CAPACITY);
+        let placed_bytes = most_placed * PLACED_GLYPH_BYTES;
         let placed = buffer("glyphs", placed_bytes, Usage::empty());
         let dispatch_bytes = (u64::from(MOST_KINDS) + 1) * DISPATCH_BYTES;
         let dispatches = buffer("dispatches", dispatch_bytes, Usage::INDIRECT);
-        let text_draws = buffer("text draws", 2 * DRAW_BYTES, Usage::INDIRECT);
+        let text_draws = buffer("text draws", 4 * DRAW_BYTES, Usage::INDIRECT);
 
         let shared = [&tally, &anchors, &sorted].map(Slot::StorageMut);
         let [a, b, c] = shared;

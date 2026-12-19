@@ -6,8 +6,10 @@ use image::RgbaImage;
 
 use crate::Game;
 use crate::app::{Input, StageError, Tick};
+use crate::game::update;
 use crate::render::{GlyphCounts, Gpu, GpuError, RenderError, Renderer, read};
-use crate::scene::{Overlay, World};
+use crate::scene::World;
+use crate::ui::UiState;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const UPDATES_PER_SECOND: f32 = 60.0;
@@ -16,7 +18,7 @@ const UPDATES_PER_SECOND: f32 = 60.0;
 pub struct Offscreen<G> {
     pub game: G,
     pub world: World,
-    overlay: Overlay,
+    ui: UiState,
     renderer: Renderer,
     output: wgpu::Texture,
     updates: u64,
@@ -62,7 +64,7 @@ impl<G: Game> Offscreen<G> {
         Ok(Self {
             game: start(&mut world).map_err(OffscreenError::Start)?,
             world,
-            overlay: Overlay::default(),
+            ui: UiState::default(),
             renderer,
             output,
             updates: 0,
@@ -87,17 +89,17 @@ impl<G: Game> Offscreen<G> {
             number: self.updates,
         };
         self.updates += 1;
-        self.world.begin_tick(seconds);
-        self.game.update(&mut self.world, input, &tick);
+        let playing = (&mut self.game, &mut self.world, &mut self.ui);
+        update(playing, input, &tick, self.renderer.size());
     }
 
     /// Draws a moment `between` the last two updates, 0 to 1.
     pub fn draw(&mut self, between: f32) -> Result<(), OffscreenError> {
-        self.overlay.begin_frame(self.renderer.size());
-        self.game.overlay(&self.world, &mut self.overlay);
+        let seen = self.renderer.screen_view(&self.world, between);
+        self.ui.follow(None, &seen, between);
         let view = self.output.create_view(&Default::default());
         self.renderer
-            .render(&mut self.world, &self.overlay, between, &view)?;
+            .render(&mut self.world, &self.ui, between, &view)?;
         Ok(())
     }
 

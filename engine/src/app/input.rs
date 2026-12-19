@@ -6,7 +6,7 @@ pub use winit::event::MouseButton;
 pub use winit::keyboard::KeyCode;
 
 /// Held buttons, plus the presses and releases not yet seen by an update.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct ButtonState<Button> {
     held: HashSet<Button>,
     pressed: HashSet<Button>,
@@ -37,6 +37,12 @@ impl<Button: Copy + Eq + Hash> ButtonState<Button> {
         }
     }
 
+    fn forget(&mut self, button: Button) {
+        self.held.remove(&button);
+        self.pressed.remove(&button);
+        self.released.remove(&button);
+    }
+
     fn release_all(&mut self) {
         self.released.extend(self.held.drain());
     }
@@ -51,12 +57,27 @@ impl<Button: Copy + Eq + Hash> ButtonState<Button> {
 ///
 /// Presses, releases and scrolling are kept until the update that sees them
 /// ends, so a tap between two updates is never missed or seen twice.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Input {
     keys: ButtonState<KeyCode>,
     buttons: ButtonState<MouseButton>,
     cursor: Option<Vec2>,
     scroll: f32,
+}
+
+/// The part of the input that panels on the screen keep to themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Taken {
+    /// The cursor, its buttons and the wheel.
+    pub pointer: bool,
+    pub keys: TakenKeys,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TakenKeys {
+    None,
+    Only(KeyCode),
+    All,
 }
 
 impl Input {
@@ -91,7 +112,8 @@ impl Input {
         self.buttons.released.contains(&button)
     }
 
-    /// In pixels from the top left, or `None` while outside the window.
+    /// In pixels from the top left, or `None` while outside the window or over a
+    /// panel.
     pub fn cursor(&self) -> Option<Vec2> {
         self.cursor
     }
@@ -115,6 +137,22 @@ impl Input {
         };
         Vec2::new(axis(negative_x, positive_x), axis(negative_y, positive_y))
             .clamp_length_max(1.0)
+    }
+
+    /// The input that is left for the game.
+    pub(crate) fn without(&self, taken: &Taken) -> Self {
+        let mut left = self.clone();
+        match taken.keys {
+            TakenKeys::None => {}
+            TakenKeys::Only(key) => left.keys.forget(key),
+            TakenKeys::All => left.keys = ButtonState::default(),
+        }
+        if taken.pointer {
+            left.buttons = ButtonState::default();
+            left.cursor = None;
+            left.scroll = 0.0;
+        }
+        left
     }
 
     pub(crate) fn record_key(&mut self, key: KeyCode, down: bool) {

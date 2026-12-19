@@ -177,13 +177,22 @@ struct DrawArguments {
 // As in `text_pass.rs`.
 const GLYPHS_IN_BATCH = 4096u;
 
-@group(2) @binding(4) var<storage, read_write> text_draws: array<DrawArguments, 2>;
+@group(2) @binding(4) var<storage, read_write> text_draws: array<DrawArguments, 4>;
 
 @compute @workgroup_size(1)
 fn finish_glyphs() {
-    let count = min(atomicLoad(&tally.glyphs), frame.glyph_capacity);
+    write_draws(0u, 0u, min(atomicLoad(&tally.glyphs), frame.glyph_capacity));
+    let portraits = min(atomicLoad(&tally.portrait_glyphs), PORTRAIT_CAPACITY);
+    write_draws(2u, frame.glyph_capacity, portraits);
+}
+
+// Whole batches, then the glyphs that are left.
+fn write_draws(number: u32, first: u32, count: u32) {
     let batches = count / GLYPHS_IN_BATCH;
     let drawn = batches * GLYPHS_IN_BATCH;
-    text_draws[0] = DrawArguments(GLYPHS_IN_BATCH * 6u, batches, 0u, 0, 0u);
-    text_draws[1] = DrawArguments((count - drawn) * 6u, 1u, 0u, i32(drawn * 4u), 0u);
+    let corner = i32(first * 4u);
+    text_draws[number] =
+        DrawArguments(GLYPHS_IN_BATCH * 6u, batches, 0u, corner, 0u);
+    text_draws[number + 1u] =
+        DrawArguments((count - drawn) * 6u, 1u, 0u, corner + i32(drawn * 4u), 0u);
 }

@@ -11,10 +11,13 @@ struct Anchor {
 }
 
 const KINDS = 64u;
+// As in `glyph_maker.rs`.
+const PORTRAIT_CAPACITY = 65536u;
 
 struct Tally {
     anchors: atomic<u32>,
     glyphs: atomic<u32>,
+    portrait_glyphs: atomic<u32>,
     kinds: array<atomic<u32>, KINDS>,
     starts: array<u32, KINDS>,
     taken: array<atomic<u32>, KINDS>,

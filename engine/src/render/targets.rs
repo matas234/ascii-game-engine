@@ -17,7 +17,7 @@ pub(crate) const SURFACE_FORMATS: [wgpu::TextureFormat; 4] = [
 
 const BLOOM_LEVELS: u32 = 6;
 
-/// The world's origin always lands on a multiple of this many pixels. Passes at half
+/// The character grid always starts on a multiple of this many pixels. Passes at half
 /// size and less then see a still world the same way wherever the camera goes.
 pub(crate) const ALIGNMENT: u32 = 16;
 

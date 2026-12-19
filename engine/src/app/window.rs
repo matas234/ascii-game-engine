@@ -34,8 +34,9 @@ pub enum AppError {
 pub(crate) trait Stage {
     fn resize(&mut self, size: [u32; 2]);
     fn update(&mut self, tick: &Tick, input: &Input);
-    /// `between` is how far the frame is between the last two ticks, 0 to 1.
-    fn render(&mut self, between: f32) -> Result<(), StageError>;
+    /// `between` is how far the frame is between the last two ticks, 0 to 1. The
+    /// cursor may have moved since the last tick.
+    fn render(&mut self, between: f32, cursor: Option<Vec2>) -> Result<(), StageError>;
     fn wants_to_quit(&self) -> bool;
 }
 
@@ -229,7 +230,10 @@ impl Running {
         }
         let elapsed = self.lap();
         let between = self.run_updates(elapsed);
-        self.stage.render(between).map_err(AppError::Stage)?;
+        let cursor = self.input.cursor();
+        self.stage
+            .render(between, cursor)
+            .map_err(AppError::Stage)?;
         self.refresh_title(elapsed);
         // Windows runs its own loop while the window is dragged or resized and
         // skips about_to_wait, so the next frame is requested here as well.
@@ -303,7 +307,11 @@ mod tests {
 
         fn update(&mut self, _tick: &Tick, _input: &Input) {}
 
-        fn render(&mut self, _between: f32) -> Result<(), StageError> {
+        fn render(
+            &mut self,
+            _between: f32,
+            _cursor: Option<Vec2>,
+        ) -> Result<(), StageError> {
             self.rendered.set(self.rendered.get() + 1);
             match self.fail_on_render {
                 true => Err("render failed".into()),

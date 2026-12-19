@@ -1,19 +1,28 @@
+mod portraits;
+
 use glam::{Affine3A, Mat4, Vec3};
 
 use super::frame_layout::{
     FrameUniform, ItemRecord, JointRecord, LightRecord, MOST_FIELD_AREAS, MOST_MIRRORS,
     MaterialRecord, NO_JOINTS, rows,
 };
+use super::glyph_grid::GridView;
 use super::shadow::ShadowView;
+use super::texture_pool::TexturePool;
 use crate::asset::{JointPose, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
-    Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View, World,
+    Camera, Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View,
+    World,
 };
+use crate::ui::Rect;
 
 /// One frame of a world, flattened for the graphics card.
 pub(crate) struct FrameScene {
+    pub camera: Camera,
     pub view: View,
+    /// Where the character grid of scenery starts, in pixels.
+    scenery_grid: [i32; 2],
     pub uniform: FrameUniform,
     pub items: Vec<ItemRecord>,
     pub materials: Vec<MaterialRecord>,
@@ -32,6 +41,15 @@ pub(crate) struct Draws {
     pub mirrors: Vec<Draw>,
     /// The world's images in those mirrors.
     pub mirrored: Vec<Draw>,
+    /// Each has a part of the picture to itself.
+    pub portraits: Vec<PortraitDraws>,
+}
+
+/// One portrait in a panel.
+pub(crate) struct PortraitDraws {
+    /// In pixels of the picture.
+    pub area: Rect,
+    pub parts: Vec<Draw>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +70,7 @@ pub(crate) struct Capacities {
 /// An object ready to be drawn, once for itself and once for each mirror.
 struct Placed<'a> {
     stored: &'a StoredModel,
+    textures: &'a TexturePool,
     model: ModelId,
     matrix: Affine3A,
     origin: Vec3,
@@ -63,14 +82,18 @@ struct Placed<'a> {
 impl FrameScene {
     pub fn new(
         world: &World,
-        view: &View,
+        textures: &TexturePool,
+        seen: &GridView,
         between: f32,
         capacities: Capacities,
     ) -> Self {
-        let shadow = ShadowView::new(view, world.camera.focus, &world.sky);
+        let view = &seen.view;
+        let shadow = ShadowView::new(view, seen.camera.focus, &world.sky);
         let mut scene = Self {
+            camera: seen.camera,
             view: *view,
-            uniform: uniform(world, view, &shadow, between, capacities),
+            scenery_grid: seen.origin.to_array(),
+            uniform: uniform(world, seen, &shadow, between, capacities),
             items: Vec::new(),
             materials: Vec::new(),
             settings: Vec::new(),
@@ -80,7 +103,7 @@ impl FrameScene {
         };
         scene.add_materials(world, view);
         scene.add_field_areas(world);
-        scene.add_objects(world, view, between);
+        scene.add_objects(world, textures, view, between);
         scene.add_lights(world, between);
         scene
     }
@@ -88,7 +111,7 @@ impl FrameScene {
     fn add_materials(&mut self, world: &World, view: &View) {
         for stored in world.materials.iter() {
             let look = stored.look();
-            let size = world.camera.glyph_size(look.size, view);
+            let size = self.camera.glyph_size(look.size, view);
             self.materials.push(MaterialRecord {
                 cell: size.pixels(),
                 kind: stored.kind.0 as u32,
@@ -118,13 +141,19 @@ impl FrameScene {
         });
     }
 
-    fn add_objects(&mut self, world: &World, view: &View, between: f32) {
+    fn add_objects(
+        &mut self,
+        world: &World,
+        textures: &TexturePool,
+        view: &View,
+        between: f32,
+    ) {
         let visible = world.objects().values().filter(|object| object.visible);
         let placed: Vec<Placed> = (0..)
             .zip(visible)
             .filter_map(|(number, object)| {
                 let stored = world.models().get(object.model)?;
-                Some(self.place(object, stored, number, view, between))
+                Some(self.place((object, stored, number), textures, view, between))
             })
             .collect();
         placed
@@ -145,9 +174,8 @@ impl FrameScene {
 
     fn place<'a>(
         &mut self,
-        object: &Object,
-        stored: &'a StoredModel,
-        number: u32,
+        (object, stored, number): (&Object, &'a StoredModel, u32),
+        textures: &'a TexturePool,
         view: &View,
         between: f32,
     ) -> Placed<'a> {
@@ -161,6 +189,7 @@ impl FrameScene {
         };
         Placed {
             stored,
+            textures,
             model: object.model,
             matrix: transform.matrix(),
             origin: transform.position,
@@ -182,7 +211,7 @@ impl FrameScene {
     fn add_object(&mut self, object: &Placed, view: &View) {
         let is_seen = object.is_seen(&Affine3A::IDENTITY, view);
         for part in 0..object.stored.materials.len() {
-            let origin = object.grid_origin(&Affine3A::IDENTITY, view);
+            let origin = self.grid_origin(object, &Affine3A::IDENTITY, view);
             let draw = self.add_item(object, part, &object.matrix, origin, 0);
             self.draws.shadows.push(draw);
             if !is_seen {
@@ -206,7 +235,7 @@ impl FrameScene {
             return;
         }
         let matrix = *reflection * object.matrix;
-        let origin = object.grid_origin(reflection, view);
+        let origin = self.grid_origin(object, reflection, view);
         for part in 0..object.stored.materials.len() {
             if !self.is_mirror(object, part) {
                 let draw = self.add_item(object, part, &matrix, origin, mirror);
@@ -225,6 +254,7 @@ impl FrameScene {
     ) -> Draw {
         let MaterialIndex(material) = object.stored.materials[part];
         let item = self.items.len() as u32;
+        let texture = object.stored.model.parts()[part].texture.as_ref();
         self.items.push(ItemRecord {
             rows: rows(matrix),
             grid_origin,
@@ -232,14 +262,30 @@ impl FrameScene {
             first_joint: object.first_joint,
             object: object.number * (MOST_MIRRORS as u32 + 1) + mirror,
             mirror,
-            seed: 0.0,
-            padding: 0,
+            portrait_metre: 0.0,
+            texture: object.textures.layer_of(texture),
         });
         Draw {
             item,
             model: object.model,
             part,
             kind: self.materials[material].kind as usize,
+        }
+    }
+
+    /// Actors carry their own grid along. All scenery shares one.
+    fn grid_origin(
+        &self,
+        object: &Placed,
+        reflection: &Affine3A,
+        view: &View,
+    ) -> [i32; 2] {
+        match object.role {
+            Role::Scenery => self.scenery_grid,
+            Role::Actor => {
+                let origin = reflection.transform_point3(object.origin);
+                view.to_pixels(origin).round().as_ivec2().to_array()
+            }
         }
     }
 
@@ -297,15 +343,6 @@ impl Placed<'_> {
         (centre - mirror.point).dot(mirror.normal) > -radius
     }
 
-    fn grid_origin(&self, reflection: &Affine3A, view: &View) -> [i32; 2] {
-        let origin = match self.role {
-            Role::Scenery => Vec3::ZERO,
-            Role::Actor => self.origin,
-        };
-        let pixels = view.to_pixels(reflection.transform_point3(origin));
-        pixels.round().as_ivec2().to_array()
-    }
-
     /// The plane a mirror part lies in, taken from its first corner.
     fn mirror_plane(&self, part: usize) -> Option<MirrorPlane> {
         let corner = self.stored.model.parts()[part].vertices.first()?;
@@ -329,14 +366,14 @@ fn light_position(world: &World, light: &Light, between: f32) -> Option<Vec3> {
 
 fn uniform(
     world: &World,
-    view: &View,
+    GridView { camera, view, .. }: &GridView,
     shadow: &ShadowView,
     between: f32,
     capacities: Capacities,
 ) -> FrameUniform {
     // How far depth moves over one metre into the screen, at the focus.
     let depth_at = |point: Vec3| view.projection.project_point3(point).z;
-    let focus = world.camera.focus;
+    let focus = camera.focus;
     let depth_per_metre = depth_at(focus + view.axes.forward) - depth_at(focus);
     FrameUniform {
         view_projection: view.projection,

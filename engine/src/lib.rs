@@ -12,6 +12,7 @@ pub mod offscreen;
 pub mod prelude;
 mod render;
 pub mod scene;
+pub mod ui;
 
 pub use engine_derive::Settings;
 pub use game::{Game, run};
