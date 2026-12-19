@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "demo",
     "engine",
     "engine_derive",
     "game",
