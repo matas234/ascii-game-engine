@@ -1,4 +1,4 @@
-"""Builds knight.blend: an armoured torch bearer with Idle, Walk, Run and Jump."""
+"""Builds knight.blend: an armoured torch bearer with Idle, Walk, Run, Jump and Swing."""
 
 import math
 import sys
@@ -635,6 +635,62 @@ def jump_pose(armature: bpy.types.Object, phase: float) -> Pose:
     return pose
 
 
+@dataclass(frozen=True)
+class SwingKey:
+    """Where the right hand is and where the blade points at one moment."""
+
+    phase: float
+    hand: Vector
+    blade: Vector
+    twist: float
+
+
+# Starts and ends as in Idle. The blade cuts from high on the right to low on the left.
+SWING = (
+    SwingKey(0.00, HAND_R, SWORD_DIRECTION, 0),
+    SwingKey(0.28, Vector((-0.50, 0.02, 1.62)), Vector((-0.50, 0.45, 0.75)), -26),
+    SwingKey(0.40, Vector((-0.34, -0.42, 1.42)), Vector((-0.55, -0.75, 0.25)), -6),
+    SwingKey(0.48, Vector((-0.06, -0.52, 1.24)), Vector((0.10, -1.00, -0.10)), 14),
+    SwingKey(0.58, Vector((0.16, -0.40, 1.12)), Vector((0.85, -0.45, -0.35)), 30),
+    SwingKey(0.70, Vector((0.14, -0.38, 1.10)), Vector((0.88, -0.35, -0.40)), 28),
+    SwingKey(1.00, HAND_R, SWORD_DIRECTION, 0),
+)
+
+
+def swing_at(phase: float) -> SwingKey:
+    """Eases between the two keys around a phase."""
+    after = next(index for index, key in enumerate(SWING) if key.phase >= phase)
+    if after == 0:
+        return SWING[0]
+    start, end = SWING[after - 1], SWING[after]
+    share = (phase - start.phase) / (end.phase - start.phase)
+    return SwingKey(
+        phase,
+        start.hand.lerp(end.hand, share),
+        start.blade.normalized().slerp(end.blade.normalized(), share),
+        start.twist + (end.twist - start.twist) * share,
+    )
+
+
+def swing_pose(armature: bpy.types.Object, phase: float) -> Pose:
+    pose = idle_pose(armature, 0.0)
+    key = swing_at(phase)
+    lunge = smoothstep(phase / 0.4) * smoothstep((1 - phase) / 0.35)
+    pose.move("hips", pose.offsets["hips"] + Vector((0, -0.10, -0.05)) * lunge)
+    pose.rotate("hips", x=4 * lunge, z=key.twist * 0.25)
+    pose.rotate("spine", x=5 * lunge, z=key.twist * 0.35)
+    pose.rotate("chest", x=4 * lunge, z=key.twist * 0.6)
+    pose.rotate("head", z=-key.twist * 0.8)
+    elbow = Vector((-1.0, 0.35, -0.6))
+    pose.reach("upper_arm.R", "forearm.R", key.hand, elbow)
+    turn = SWORD_DIRECTION.rotation_difference(key.blade)
+    pose.set_world_rotation("hand.R", turn)
+    plant_foot(pose, LEFT, Step(-0.09 - 0.24 * lunge, 0, 0), 10)
+    plant_foot(pose, RIGHT, Step(0.07 + 0.08 * lunge, 0, 22 * lunge), 16)
+    steady_flame(pose, 0.0, 10 * lunge, 3)
+    return pose
+
+
 def main() -> None:
     reset_scene()
     bones = [*body_bones(), *limb_bones(LEFT), *limb_bones(RIGHT)]
@@ -646,6 +702,7 @@ def main() -> None:
         Clip("Walk", 30, lambda phase: walk_pose(armature, phase)),
         Clip("Run", 20, lambda phase: run_pose(armature, phase)),
         Clip("Jump", 20, lambda phase: jump_pose(armature, phase)),
+        Clip("Swing", 22, lambda phase: swing_pose(armature, phase)),
     ]
     for clip in clips:
         bake_clip(armature, clip, ["hips"])

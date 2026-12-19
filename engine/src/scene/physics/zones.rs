@@ -1,27 +1,37 @@
 use std::collections::BTreeSet;
 
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use rapier3d::prelude::{PhysicsWorld, QueryFilter, SharedShape};
 use slotmap::SlotMap;
 
 use super::convert::to_pose;
 use super::touches::object_of;
 use crate::asset::{Marker, PropertyError};
-use crate::scene::{ObjectId, Transform};
+use crate::scene::{JointId, ObjectId, Skeletons, Transform};
 
 slotmap::new_key_type! {
     /// Names a zone in a world.
     pub struct ZoneId;
 }
 
-/// A region that stops nothing but notices the characters and moving bodies in it.
-#[derive(Clone, Debug, PartialEq)]
+/// A region that stops nothing but notices the characters and moving bodies in it: a
+/// room, a pressure plate, or the blade of a sword.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zone {
-    transform: Transform,
+    place: ZonePlace,
+    /// Where the region's middle is, along the axes of the place.
+    shift: Vec3,
     region: Region,
+    notices_solids: bool,
 }
 
-/// The shape of a zone, centred on its place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ZonePlace {
+    At(Transform),
+    Joint(JointId),
+}
+
+/// The shape of a zone, around its middle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Region {
     /// `size` is the whole width, depth and height.
@@ -49,7 +59,37 @@ pub enum Way {
 
 impl Zone {
     pub fn at(transform: Transform, region: Region) -> Self {
-        Self { transform, region }
+        Self::placed(ZonePlace::At(transform), region)
+    }
+
+    /// Moves with a joint as the object's animation plays, such as a blade or a jaw. It
+    /// does not notice the object itself.
+    pub fn on_joint(joint: JointId, region: Region) -> Self {
+        Self::placed(ZonePlace::Joint(joint), region)
+    }
+
+    fn placed(place: ZonePlace, region: Region) -> Self {
+        Self {
+            place,
+            shift: Vec3::ZERO,
+            region,
+            notices_solids: false,
+        }
+    }
+
+    /// Moves the region along the axes of its place. A joint's z axis runs along its
+    /// bone.
+    pub fn shifted(self, shift: Vec3) -> Self {
+        Self { shift, ..self }
+    }
+
+    /// Notices solid bodies as well, such as walls and the ground, where the region cuts
+    /// their surface. They are hollow inside.
+    pub fn noticing_solids(self) -> Self {
+        Self {
+            notices_solids: true,
+            ..self
+        }
     }
 
     /// A zone where an empty stands in Blender. Its `radius` property makes it a ball,
@@ -112,10 +152,10 @@ impl Zones {
     }
 
     /// Finds out what crossed since the last time.
-    pub fn watch(&mut self, rapier: &PhysicsWorld) {
+    pub fn watch(&mut self, rapier: &PhysicsWorld, skeletons: Skeletons) {
         self.crossings.clear();
         for (zone, watched) in &mut self.zones {
-            let now = watched.zone.overlapping(rapier);
+            let now = watched.zone.overlapping(rapier, skeletons);
             let before = std::mem::replace(&mut watched.inside, now);
             let crossed =
                 |way| move |&object: &ObjectId| Crossing { zone, object, way };
@@ -127,11 +167,40 @@ impl Zones {
 }
 
 impl Zone {
-    fn overlapping(&self, rapier: &PhysicsWorld) -> BTreeSet<ObjectId> {
-        let shape = self.region.shape(self.transform.scale);
-        let pose = to_pose(&self.transform);
-        let filter = QueryFilter::exclude_fixed();
-        let found = rapier.intersect_shape(pose, &*shape, filter);
-        found.map(|(_, collider)| object_of(collider)).collect()
+    fn overlapping(
+        &self,
+        rapier: &PhysicsWorld,
+        skeletons: Skeletons,
+    ) -> BTreeSet<ObjectId> {
+        let Some(transform) = self.transform(skeletons) else {
+            return BTreeSet::new();
+        };
+        let shape = self.region.shape(transform.scale);
+        let filter = match self.notices_solids {
+            true => QueryFilter::default(),
+            false => QueryFilter::exclude_fixed(),
+        };
+        rapier
+            .intersect_shape(to_pose(&transform), &*shape, filter)
+            .map(|(_, collider)| object_of(collider))
+            .filter(|&object| Some(object) != self.owner())
+            .collect()
+    }
+
+    /// `None` once the object with the joint is gone.
+    fn transform(&self, skeletons: Skeletons) -> Option<Transform> {
+        let place = match self.place {
+            ZonePlace::At(transform) => transform.matrix(),
+            ZonePlace::Joint(joint) => skeletons.matrix(joint, 1.0)?,
+        };
+        let shifted = place * Affine3A::from_translation(self.shift);
+        Some(Transform::from_matrix(shifted.into()))
+    }
+
+    fn owner(&self) -> Option<ObjectId> {
+        match self.place {
+            ZonePlace::At(_) => None,
+            ZonePlace::Joint(joint) => Some(joint.object),
+        }
     }
 }

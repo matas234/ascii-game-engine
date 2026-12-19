@@ -14,7 +14,16 @@ pub(crate) struct Animation {
 #[derive(Clone, Copy, Debug)]
 struct Playing {
     clip: ClipId,
+    ending: Ending,
     seconds: f32,
+}
+
+/// What happens when a clip comes to its end.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Ending {
+    Loop,
+    /// Keeps the last pose.
+    Hold,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -24,24 +33,29 @@ struct Fade {
 }
 
 impl Animation {
-    pub fn new(clip: ClipId) -> Self {
+    pub fn new(clip: ClipId, ending: Ending) -> Self {
         Self {
             speed: 1.0,
-            current: Playing { clip, seconds: 0.0 },
+            current: Playing::start(clip, ending),
             fading: None,
             tick_seconds: 0.0,
         }
     }
 
-    pub fn fade_to(&mut self, clip: ClipId) {
+    pub fn fade_to(&mut self, clip: ClipId, ending: Ending) {
         if self.current.clip == clip {
+            self.current.ending = ending;
             return;
         }
         self.fading = Some(Fade {
             from: self.current,
             elapsed: 0.0,
         });
-        self.current = Playing { clip, seconds: 0.0 };
+        self.current = Playing::start(clip, ending);
+    }
+
+    pub fn seconds_into(&self, clip: ClipId) -> Option<f32> {
+        (self.current.clip == clip).then_some(self.current.seconds)
     }
 
     pub fn advance(&mut self, seconds: f32) {
@@ -65,8 +79,20 @@ impl Animation {
 }
 
 impl Playing {
+    fn start(clip: ClipId, ending: Ending) -> Self {
+        Self {
+            clip,
+            ending,
+            seconds: 0.0,
+        }
+    }
+
     fn pose(&self, rig: &Rig, offset: f32) -> Vec<JointPose> {
-        rig.pose(self.clip, (self.seconds + offset).max(0.0))
+        let seconds = (self.seconds + offset).max(0.0);
+        match self.ending {
+            Ending::Loop => rig.pose(self.clip, seconds),
+            Ending::Hold => rig.held_pose(self.clip, seconds),
+        }
     }
 }
 

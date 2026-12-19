@@ -102,6 +102,10 @@ Zones are not bodies. After each step, every zone asks Rapier's search tree what
 it and compares the answer with the last one. Characters and bodies at rest count that
 way, which Rapier's own sensors leave out by default, and rays pass through.
 
+`scene/joint.rs` works out where a joint is. Lights, zones and the renderer all use it, so
+a sword hits where it is drawn. A zone looks once in each step and not in between, so a
+fast blade needs a region wide enough to leave no gaps.
+
 ## Without a window
 
 `Offscreen` plays a game and returns pictures, frame times and glyph counts. The

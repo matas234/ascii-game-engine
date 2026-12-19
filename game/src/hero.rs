@@ -1,6 +1,8 @@
-use engine::asset::{ClipId, Model};
+use engine::asset::{ClipId, Model, Rig};
 use engine::prelude::*;
-use engine::scene::{BodyError, LightId, ModelId};
+use engine::scene::{BodyError, JointError, LightId, ModelId};
+
+use crate::strike::{Edge, Strike};
 
 const WALK_SPEED: f32 = 1.9;
 const RUN_SPEED: f32 = 4.2;
@@ -8,6 +10,12 @@ const RUN_SPEED: f32 = 4.2;
 const WALK_CLIP_SPEED: f32 = 0.94;
 const RUN_CLIP_SPEED: f32 = 2.84;
 const JUMP_HEIGHT: f32 = 1.0;
+/// How much of its speed the hero keeps during a swing.
+const SWING_SPEED: f32 = 0.2;
+/// What a swing gives to what it hits, in kilogram metres a second.
+const SWING_IMPULSE: f32 = 220.0;
+const THROWN_SPEED: f32 = 6.0;
+const THROWN_HEIGHT: f32 = 0.5;
 const STATURE: Capsule = Capsule {
     radius: 0.3,
     height: 1.8,
@@ -19,7 +27,15 @@ pub struct Hero {
     object: ObjectId,
     torch: LightId,
     clips: Clips,
+    swing: Strike,
     velocity: Vec2,
+    control: Control,
+}
+
+enum Control {
+    Steered,
+    /// Flies where a blow sent it, until it lands.
+    Thrown,
 }
 
 /// What the player wants the hero to do.
@@ -29,6 +45,7 @@ pub struct Walk {
     pub direction: Vec2,
     pub runs: bool,
     pub jumps: bool,
+    pub swings: bool,
 }
 
 struct Clips {
@@ -36,12 +53,15 @@ struct Clips {
     walk: ClipId,
     run: ClipId,
     jump: ClipId,
+    swing: ClipId,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum HeroError {
     #[error("the knight has no animation called {0}")]
     MissingClip(&'static str),
+    #[error(transparent)]
+    Joint(#[from] JointError),
     #[error(transparent)]
     Body(#[from] BodyError),
 }
@@ -53,19 +73,29 @@ impl Hero {
         model: ModelId,
         position: Vec3,
     ) -> Result<Self, HeroError> {
-        let clips = Clips::of(knight)?;
+        let rig = knight.rig().ok_or(HeroError::MissingClip("Idle"))?;
+        let clips = Clips::of(rig)?;
         let knight = Object::actor(model).at(position).playing(clips.idle);
         let object = world.spawn(knight);
         world.add_body(object, &Body::Character(STATURE))?;
-        let torch = Light::on_joint(object, "torch_tip")
+        let torch = Light::on_joint(world.joint(object, "torch_tip")?)
             .coloured(TORCH)
             .reaching(11.0)
             .with_shadows();
+        let blade = Edge {
+            joint: world.joint(object, "sword")?,
+            region: Region::Box {
+                size: vec3(0.2, 0.2, 0.95),
+            },
+            reach: Vec3::Z * 0.56,
+        };
         Ok(Self {
             object,
+            swing: Strike::new(object, rig, clips.swing, 0.3..0.62, blade),
             torch: world.add_light(torch),
             clips,
             velocity: Vec2::ZERO,
+            control: Control::Steered,
         })
     }
 
@@ -93,22 +123,64 @@ impl Hero {
     }
 
     pub fn update(&mut self, world: &mut World, wanted: Walk, tick: &Tick) {
-        let speed = if wanted.runs { RUN_SPEED } else { WALK_SPEED };
-        self.velocity = self.velocity.lerp(wanted.direction * speed, 0.2);
         if let Some(torch) = world.light_mut(self.torch) {
             torch.strength = 12.0 + 2.0 * flicker(tick.time);
         }
-        if wanted.jumps {
-            world.jump(self.object, JUMP_HEIGHT);
+        if let Control::Steered = self.control {
+            self.steer(world, wanted);
         }
         let footing = world.walk(self.object, self.velocity);
-        let Some(object) = world.object_mut(self.object) else {
+        let footing = footing.unwrap_or(Footing::Ground);
+        if footing == Footing::Ground {
+            self.control = Control::Steered;
+        }
+        if self.swing.is_on(world) {
             return;
+        }
+        if let Some(object) = world.object_mut(self.object) {
+            self.animate(object, footing);
+        }
+    }
+
+    fn steer(&mut self, world: &mut World, wanted: Walk) {
+        let is_swinging = self.swing.is_on(world);
+        let speed = match wanted.runs {
+            _ if is_swinging => WALK_SPEED * SWING_SPEED,
+            true => RUN_SPEED,
+            false => WALK_SPEED,
         };
-        if wanted.direction != Vec2::ZERO {
+        self.velocity = self.velocity.lerp(wanted.direction * speed, 0.2);
+        if is_swinging {
+            return;
+        }
+        if wanted.direction != Vec2::ZERO
+            && let Some(object) = world.object_mut(self.object)
+        {
             object.face(self.velocity.extend(0.0));
         }
-        self.animate(object, footing.unwrap_or(Footing::Ground));
+        if wanted.swings {
+            self.swing.begin(world);
+        } else if wanted.jumps {
+            world.jump(self.object, JUMP_HEIGHT);
+        }
+    }
+
+    /// Sends what the blade hit flying.
+    pub fn strike(&mut self, world: &mut World) {
+        let forward = world
+            .object(self.object)
+            .map_or(Vec3::ZERO, |object| object.transform.rotation * Vec3::NEG_Y);
+        let impulse = (forward + Vec3::Z * 0.4) * SWING_IMPULSE;
+        let hits = self.swing.hits(world);
+        hits.into_iter().for_each(|hit| world.push(hit, impulse));
+    }
+
+    /// Flies away from who struck.
+    pub fn be_thrown(&mut self, world: &mut World, from: Vec3) {
+        let away = (self.position(world) - from).truncate();
+        self.velocity = away.normalize_or(Vec2::NEG_Y) * THROWN_SPEED;
+        self.control = Control::Thrown;
+        world.jump(self.object, THROWN_HEIGHT);
     }
 
     fn animate(&self, object: &mut Object, footing: Footing) {
@@ -125,16 +197,14 @@ impl Hero {
 }
 
 impl Clips {
-    fn of(knight: &Model) -> Result<Self, HeroError> {
-        let find = |name| {
-            let rig = knight.rig().ok_or(HeroError::MissingClip(name))?;
-            rig.clip(name).ok_or(HeroError::MissingClip(name))
-        };
+    fn of(rig: &Rig) -> Result<Self, HeroError> {
+        let find = |name| rig.clip(name).ok_or(HeroError::MissingClip(name));
         Ok(Self {
             idle: find("Idle")?,
             walk: find("Walk")?,
             run: find("Run")?,
             jump: find("Jump")?,
+            swing: find("Swing")?,
         })
     }
 }

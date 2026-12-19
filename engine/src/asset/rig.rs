@@ -25,7 +25,7 @@ pub struct JointPose {
     pub scale: Vec3,
 }
 
-/// A looping animation.
+/// An animation.
 #[derive(Clone, Debug)]
 pub struct Clip {
     pub name: String,
@@ -121,13 +121,17 @@ impl Rig {
 
     /// The clip at `seconds`, wrapping around its length.
     pub fn pose(&self, clip: ClipId, seconds: f32) -> Vec<JointPose> {
+        self.held_pose(clip, looped_time(seconds, self.seconds(clip)))
+    }
+
+    /// The clip at `seconds`, keeping the last pose after its end.
+    pub fn held_pose(&self, clip: ClipId, seconds: f32) -> Vec<JointPose> {
         let mut pose = self.rest_pose();
         let Some(clip) = self.clips.get(clip.0) else {
             return pose;
         };
-        let time = looped_time(seconds, clip.seconds);
         for track in &clip.tracks {
-            apply_track(track, time, &mut pose[track.joint]);
+            apply_track(track, seconds, &mut pose[track.joint]);
         }
         pose
     }
@@ -301,12 +305,13 @@ mod tests {
     }
 
     #[test]
-    fn pose_interpolates_and_loops() {
+    fn pose_interpolates_and_loops_or_holds() {
         let rig = arm();
         let clip = rig.clip("slide").unwrap();
         assert_eq!(rig.seconds(clip), 2.0);
         assert_eq!(rig.pose(clip, 1.0)[1].translation.x, 2.0);
         assert_eq!(rig.pose(clip, 3.0)[1].translation.x, 2.0);
+        assert_eq!(rig.held_pose(clip, 3.0)[1].translation.x, 3.0);
         assert_eq!(rig.pose(clip, 0.0)[0], rig.joints()[0].rest);
     }
 

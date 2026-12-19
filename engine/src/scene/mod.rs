@@ -4,6 +4,7 @@
 mod animation;
 mod camera;
 mod field;
+mod joint;
 mod light;
 mod mirror;
 mod model_store;
@@ -19,6 +20,8 @@ pub use field::{
     Area, FIELD_CELLS, FieldId, FieldRule, Fields, MOST_FIELDS, Stamp, TooManyFields,
 };
 pub(crate) use field::{FieldKey, StoredField};
+pub(crate) use joint::Skeletons;
+pub use joint::{JointError, JointId};
 pub use light::{Light, LightId, LightPlace, Sky};
 pub(crate) use mirror::MirrorPlane;
 pub use model_store::{ModelId, UnknownMaterial};

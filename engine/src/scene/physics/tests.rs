@@ -1,4 +1,5 @@
 mod floating;
+mod hits;
 mod jumps;
 mod zones;
 

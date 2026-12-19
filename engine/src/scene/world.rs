@@ -5,9 +5,10 @@ use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
 
 use super::{
-    Body, BodyError, Camera, Crossing, Fields, Footing, Light, LightId, ModelId,
-    Models, Object, ObjectId, Physics, RayHit, Sky, StoredModel, Swarms, Touch,
-    UnknownMaterial, Water, WaterId, Zone, ZoneId,
+    Body, BodyError, Camera, Crossing, Fields, Footing, JointError, JointId, Light,
+    LightId, ModelId, Models, Object, ObjectId, Physics, RayHit, Skeletons, Sky,
+    StoredModel, Swarms, Touch, Transform, UnknownMaterial, Water, WaterId, Zone,
+    ZoneId,
 };
 use crate::asset::{Level, Model};
 use crate::material::Materials;
@@ -77,6 +78,18 @@ impl World {
 
     pub fn object_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
         self.objects.get_mut(id)
+    }
+
+    /// Finds a joint of an animated object by its bone's name in Blender.
+    pub fn joint(&self, object: ObjectId, name: &str) -> Result<JointId, JointError> {
+        self.skeletons().find(object, name)
+    }
+
+    /// Where a joint is now. Its z axis runs along the bone. `None` once the object is
+    /// gone.
+    pub fn joint_transform(&self, joint: JointId) -> Option<Transform> {
+        let matrix = self.skeletons().matrix(joint, 1.0)?;
+        Some(Transform::from_matrix(matrix.into()))
     }
 
     /// Makes an object take part in physics, in place of any body it had. The body
@@ -186,12 +199,19 @@ impl World {
         self.objects
             .values_mut()
             .for_each(|object| object.begin_tick(seconds));
-        self.physics.step(&mut self.objects, seconds);
+        self.physics.step(&mut self.objects, &self.models, seconds);
     }
 
     /// Game time `amount` of the way from the last update to this one.
     pub(crate) fn seconds_between(&self, amount: f32) -> f32 {
         self.seconds + self.tick_seconds * (amount - 1.0)
+    }
+
+    pub(crate) fn skeletons(&self) -> Skeletons<'_> {
+        Skeletons {
+            objects: &self.objects,
+            models: &self.models,
+        }
     }
 
     pub(crate) fn models(&self) -> &Models {

@@ -27,7 +27,7 @@ use self::convert::{from_pose, from_rapier, to_pose, to_rapier};
 use self::touches::{TouchCollector, object_of, tag_of};
 use self::water::{Hollow, Waters};
 use self::zones::Zones;
-use super::{Object, ObjectId, Transform};
+use super::{Models, Object, ObjectId, Skeletons, Transform};
 use crate::asset::Model;
 
 const GRAVITY: f32 = 9.81;
@@ -131,7 +131,12 @@ impl Physics {
 
     /// Moves time on. Bodies follow their objects first, then moving objects follow
     /// their bodies.
-    pub fn step(&mut self, objects: &mut SlotMap<ObjectId, Object>, seconds: f32) {
+    pub fn step(
+        &mut self,
+        objects: &mut SlotMap<ObjectId, Object>,
+        models: &Models,
+        seconds: f32,
+    ) {
         self.bodies.iter().for_each(|(id, attached)| {
             if let Some(object) = objects.get(id) {
                 attached.follow(&object.transform, &mut self.rapier);
@@ -147,7 +152,8 @@ impl Physics {
                 attached.lead(&mut object.transform, &self.rapier);
             }
         });
-        self.zones.watch(&self.rapier);
+        self.zones
+            .watch(&self.rapier, Skeletons { objects, models });
     }
 
     fn float(&mut self, seconds: f32) {

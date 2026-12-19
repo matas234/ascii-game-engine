@@ -70,8 +70,9 @@ fn a_chapel_wall_stops_the_hero() -> TestResult {
 
 #[test]
 fn the_dragon_is_in_the_way() -> TestResult {
-    let end = end(&walk(vec2(-14.0, 8.0), &NORTH, 5.0)?);
-    assert!((8.0..13.0).contains(&end.y), "{end}");
+    let places = walk(vec2(-14.0, 8.0), &NORTH, 5.0)?;
+    let furthest = places.iter().map(|place| place.y).fold(8.0, f32::max);
+    assert!(furthest < 13.0, "{furthest}");
     Ok(())
 }
 
@@ -119,5 +120,35 @@ fn crates_and_a_barrel_float_in_the_pond() -> TestResult {
     });
     assert_eq!(floating.next(), Some(0));
     assert!(floating.skip(180).all(|count| count == 3));
+    Ok(())
+}
+
+#[test]
+fn a_swing_sends_a_crate_flying() -> TestResult {
+    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let idle = Input::default();
+    (0..120).for_each(|_| stage.update(&idle));
+    // A crate lies a step to the south, where the hero looks at first.
+    stage.game.place_hero(&mut stage.world, vec2(-9.4, -12.1));
+    let before = stage.game.props().positions(&stage.world);
+    let swing = Input::holding([KeyCode::KeyF]);
+    (0..60).for_each(|_| stage.update(&swing));
+    let after = stage.game.props().positions(&stage.world);
+    let moved = before.iter().zip(&after).map(|(a, b)| a.distance(*b));
+    let furthest = moved.fold(0.0, f32::max);
+    assert!(furthest > 0.7, "{furthest}");
+    Ok(())
+}
+
+#[test]
+fn the_dragon_bites_who_comes_too_close() -> TestResult {
+    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let idle = Input::default();
+    stage.update(&idle);
+    let from = vec2(-14.0, 9.4);
+    stage.game.place_hero(&mut stage.world, from);
+    (0..180).for_each(|_| stage.update(&idle));
+    let end = stage.game.hero_position(&stage.world);
+    assert!(end.truncate().distance(from) > 1.5, "{end}");
     Ok(())
 }

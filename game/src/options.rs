@@ -9,7 +9,7 @@ usage: game                        play
        game benchmark [SHOT]       measure the frame time
 
 SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS
-      --action jump";
+      --action jump|strike";
 
 pub enum Mode {
     Play,
@@ -34,6 +34,7 @@ pub struct Shot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Jump,
+    Strike,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -109,6 +110,7 @@ fn set(shot: &mut Shot, option: &str, value: &str) -> Result<(), OptionError> {
 fn action(name: &str) -> Option<Action> {
     match name {
         "jump" => Some(Action::Jump),
+        "strike" => Some(Action::Strike),
         _ => None,
     }
 }

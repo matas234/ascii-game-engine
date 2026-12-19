@@ -1,6 +1,6 @@
 use glam::{Quat, Vec3};
 
-use super::animation::Animation;
+use super::animation::{Animation, Ending};
 use super::model_store::ModelId;
 use super::transform::Transform;
 use crate::asset::ClipId;
@@ -73,12 +73,28 @@ impl Object {
         self
     }
 
-    /// Fades over to a clip. Does nothing if it is already playing.
+    /// Fades over to a clip and loops it. Goes on if it is already playing.
     pub fn play(&mut self, clip: ClipId) {
+        self.animate(clip, Ending::Loop);
+    }
+
+    /// Fades over to a clip and keeps its last pose, such as for a sword swing. Goes on
+    /// if it is already playing, so play another clip before playing it again.
+    pub fn play_once(&mut self, clip: ClipId) {
+        self.animate(clip, Ending::Hold);
+    }
+
+    fn animate(&mut self, clip: ClipId, ending: Ending) {
         match &mut self.animation {
-            Some(animation) => animation.fade_to(clip),
-            None => self.animation = Some(Animation::new(clip)),
+            Some(animation) => animation.fade_to(clip, ending),
+            None => self.animation = Some(Animation::new(clip, ending)),
         }
+    }
+
+    /// How many seconds of a clip have played since it began, loops included. `None`
+    /// while another one plays.
+    pub fn seconds_into(&self, clip: ClipId) -> Option<f32> {
+        self.animation.as_ref()?.seconds_into(clip)
     }
 
     pub fn set_animation_speed(&mut self, speed: f32) {

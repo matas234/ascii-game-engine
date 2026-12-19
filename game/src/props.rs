@@ -51,6 +51,12 @@ impl Props {
     }
 
     #[cfg(test)]
+    pub fn positions(&self, world: &World) -> Vec<Vec3> {
+        let props = self.props.iter();
+        props.filter_map(|prop| prop.position(world)).collect()
+    }
+
+    #[cfg(test)]
     pub fn floating(&self, world: &World) -> usize {
         let props = self.props.iter();
         props.filter(|prop| prop.is_afloat(world)).count()

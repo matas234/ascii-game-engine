@@ -1,4 +1,4 @@
-"""Builds dragon.blend: a horned, winged dragon with Idle and Roar."""
+"""Builds dragon.blend: a horned, winged dragon with Idle, Roar and Bite."""
 
 import math
 import sys
@@ -695,6 +695,25 @@ def roar_pose(armature: bpy.types.Object, phase: float) -> Pose:
     return pose
 
 
+def bite_pose(armature: bpy.types.Object, phase: float) -> Pose:
+    """Rears, stretches its neck out with open jaws and snaps. Starts as in Idle."""
+    pose = idle_pose(armature, 0.0)
+    rear = window(phase, (0.0, 0.26), (0.28, 0.42))
+    lunge = window(phase, (0.28, 0.44), (0.62, 1.0))
+    gape = window(phase, (0.10, 0.28), (0.46, 0.54))
+    pose.move("hips", pose.offsets["hips"] + Vector((0, -0.35, -0.16)) * lunge)
+    pose.rotate("chest", x=-5 * rear + 6 * lunge)
+    for bone, lift, drop in zip(NECK, (-12, -10, -6, -2), (10, 26, 20, 8)):
+        pose.rotate(bone, x=lift * rear + drop * lunge)
+    pose.rotate("head", x=14 * rear - 60 * lunge)
+    pose.rotate("jaw", x=36 * gape)
+    for index, bone in enumerate(TAIL):
+        pose.rotate(bone, x=3 * lunge, z=6 * wave(phase, 1, 0.05 * index) * lunge)
+    spread_wings(pose, 18 * lunge, 6 * lunge, 12 * lunge)
+    plant_feet(pose)
+    return pose
+
+
 def main() -> None:
     reset_scene()
     bones = [*trunk_bones(), *(bone for side in SIDES for bone in wing_bones(side))]
@@ -704,6 +723,7 @@ def main() -> None:
     clips = [
         Clip("Idle", 120, lambda phase: idle_pose(armature, phase)),
         Clip("Roar", 75, lambda phase: roar_pose(armature, phase)),
+        Clip("Bite", 36, lambda phase: bite_pose(armature, phase)),
     ]
     for clip in clips:
         bake_clip(armature, clip, ["hips", "ribs.L", "ribs.R"])

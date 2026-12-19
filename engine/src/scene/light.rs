@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use super::object::ObjectId;
+use super::JointId;
 
 slotmap::new_key_type! {
     /// Names a light in a world.
@@ -24,10 +24,7 @@ pub struct Light {
 pub enum LightPlace {
     At(Vec3),
     /// Moves with a joint of an animated object.
-    Joint {
-        object: ObjectId,
-        joint: String,
-    },
+    Joint(JointId),
 }
 
 impl Light {
@@ -35,11 +32,8 @@ impl Light {
         Self::placed(LightPlace::At(position))
     }
 
-    pub fn on_joint(object: ObjectId, joint: impl Into<String>) -> Self {
-        Self::placed(LightPlace::Joint {
-            object,
-            joint: joint.into(),
-        })
+    pub fn on_joint(joint: JointId) -> Self {
+        Self::placed(LightPlace::Joint(joint))
     }
 
     fn placed(place: LightPlace) -> Self {

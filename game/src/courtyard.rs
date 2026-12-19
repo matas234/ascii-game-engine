@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
 
 use engine::app::StageError;
-use engine::asset::{AssetError, ClipId, LevelObject, Marker, PropertyError};
+use engine::asset::{AssetError, LevelObject, Marker, PropertyError};
 use engine::prelude::*;
-use engine::scene::{BodyError, Sky, TooManyFields, UnknownMaterial};
+use engine::scene::{BodyError, JointError, Sky, TooManyFields, UnknownMaterial};
 
 use crate::chapel::Chapel;
+use crate::dragon::Dragon;
 use crate::fields::Trampling;
 use crate::hero::{Hero, HeroError, Walk};
 use crate::materials;
@@ -28,13 +29,6 @@ pub struct Courtyard {
     quits: bool,
 }
 
-struct Dragon {
-    object: ObjectId,
-    lair: ZoneId,
-    idle: ClipId,
-    roar: ClipId,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum CourtyardError {
     #[error(transparent)]
@@ -47,6 +41,8 @@ pub enum CourtyardError {
     Hero(#[from] HeroError),
     #[error(transparent)]
     Body(#[from] BodyError),
+    #[error(transparent)]
+    Joint(#[from] JointError),
     #[error("the dragon has no animation called {0}")]
     DragonClip(&'static str),
     #[error("the level has no marker called {0}")]
@@ -113,6 +109,11 @@ impl Courtyard {
     }
 
     #[cfg(test)]
+    pub fn props(&self) -> &Props {
+        &self.props
+    }
+
+    #[cfg(test)]
     pub fn floating_props(&self, world: &World) -> usize {
         self.props.floating(world)
     }
@@ -151,13 +152,17 @@ impl Game for Courtyard {
     fn update(&mut self, world: &mut World, input: &Input, tick: &Tick) {
         let wanted = wanted_walk(&world.camera, input);
         self.hero.update(world, wanted, tick);
+        self.hero.strike(world);
         if self.hero.position(world).z < ABYSS {
             self.hero.teleport(world, self.start);
         }
         self.props.update(world, &self.pond, tick);
         self.trample(world);
         self.wade(world, tick);
-        self.dragon.update(world, self.hero.object());
+        if self.dragon.update(world, self.hero.object()) {
+            let from = self.dragon.position(world);
+            self.hero.be_thrown(world, from);
+        }
         self.chapel.update(world, self.hero.object());
         self.follow(world);
         turn_and_zoom(&mut world.camera, input, tick);
@@ -172,7 +177,7 @@ impl Game for Courtyard {
             return;
         }
         let hint =
-            "WASD walk   Shift run   Space jump   Q E turn   wheel zoom   Esc quit";
+            "WASD walk   Shift run   Space jump   F strike   Q E turn   Esc quit";
         let middle = vec2(overlay.size().x / 2.0, overlay.size().y - 40.0);
         let style = TextStyle {
             colour: Vec3::splat(0.6),
@@ -183,36 +188,6 @@ impl Game for Courtyard {
 
     fn wants_to_quit(&self) -> bool {
         self.quits
-    }
-}
-
-impl Dragon {
-    fn spawn(world: &mut World, level: &Level) -> Result<Self, CourtyardError> {
-        materials::add_dragon_materials(world);
-        let dragon = Model::load(asset("models/dragon.blend"))?;
-        let clip = |name| {
-            let found = dragon.rig().and_then(|rig| rig.clip(name));
-            found.ok_or(CourtyardError::DragonClip(name))
-        };
-        let (idle, roar) = (clip("Idle")?, clip("Roar")?);
-        let model = world.add_model(dragon)?;
-        let place = find(level, "Dragon")?.transform;
-        let object = Object::actor(model).placed(place).playing(idle);
-        let object = world.spawn(object);
-        world.add_body(object, &Body::Solid { passable: &[] })?;
-        Ok(Self {
-            object,
-            lair: add_zone(world, level, "Dragon's lair")?,
-            idle,
-            roar,
-        })
-    }
-
-    fn update(&self, world: &mut World, hero: ObjectId) {
-        let is_near = world.objects_in(self.lair).any(|object| object == hero);
-        if let Some(object) = world.object_mut(self.object) {
-            object.play(if is_near { self.roar } else { self.idle });
-        }
     }
 }
 
@@ -233,7 +208,7 @@ fn spawn_hero(world: &mut World, position: Vec3) -> Result<Hero, CourtyardError>
 }
 
 fn wanted_walk(camera: &Camera, input: &Input) -> Walk {
-    use KeyCode::{KeyA, KeyD, KeyS, KeyW, ShiftLeft, Space};
+    use KeyCode::{KeyA, KeyD, KeyF, KeyS, KeyW, ShiftLeft, Space};
     let keys = input.direction(KeyA, KeyD, KeyS, KeyW);
     let axes = camera.axes();
     let up = axes.forward.truncate().normalize_or_zero();
@@ -241,6 +216,7 @@ fn wanted_walk(camera: &Camera, input: &Input) -> Walk {
         direction: axes.right.truncate() * keys.x + up * keys.y,
         runs: input.key_held(ShiftLeft),
         jumps: input.key_pressed(Space),
+        swings: input.key_pressed(KeyF) || input.button_pressed(MouseButton::Left),
     }
 }
 
@@ -312,7 +288,7 @@ fn release_fireflies(world: &mut World, marker: &Marker) {
     world.swarms.add(roots, fireflies);
 }
 
-fn find<'a>(
+pub fn find<'a>(
     level: &'a Level,
     name: &'static str,
 ) -> Result<&'a Marker, CourtyardError> {
@@ -320,7 +296,7 @@ fn find<'a>(
     marker.ok_or(CourtyardError::MissingMarker(name))
 }
 
-fn add_zone(
+pub fn add_zone(
     world: &mut World,
     level: &Level,
     name: &'static str,

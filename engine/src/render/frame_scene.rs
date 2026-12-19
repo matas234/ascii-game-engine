@@ -5,11 +5,10 @@ use super::frame_layout::{
     MaterialRecord, NO_JOINTS, rows,
 };
 use super::shadow::ShadowView;
-use crate::asset::{JointPose, Model, Rig};
+use crate::asset::{JointPose, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
-    Light, LightPlace, MirrorPlane, ModelId, Object, ObjectId, Role, StoredModel, View,
-    World,
+    Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View, World,
 };
 
 /// One frame of a world, flattened for the graphics card.
@@ -157,7 +156,7 @@ impl FrameScene {
             transform.position = view.snapped(transform.position);
         }
         let first_joint = match stored.model.rig() {
-            Some(rig) => self.add_joints(rig, &pose(object, rig, between)),
+            Some(rig) => self.add_joints(rig, &object.pose(rig, between)),
             None => NO_JOINTS,
         };
         Placed {
@@ -318,35 +317,14 @@ impl Placed<'_> {
     }
 }
 
-fn pose(object: &Object, rig: &Rig, between: f32) -> Vec<JointPose> {
-    match &object.animation {
-        Some(animation) => animation.pose(rig, between),
-        None => rig.rest_pose(),
-    }
-}
-
 fn light_position(world: &World, light: &Light, between: f32) -> Option<Vec3> {
-    match &light.place {
-        LightPlace::At(position) => Some(*position),
-        LightPlace::Joint { object, joint } => {
-            joint_position(world, *object, joint, between)
+    match light.place {
+        LightPlace::At(position) => Some(position),
+        LightPlace::Joint(joint) => {
+            let matrix = world.skeletons().matrix(joint, between)?;
+            Some(matrix.translation.into())
         }
     }
-}
-
-fn joint_position(
-    world: &World,
-    object: ObjectId,
-    joint: &str,
-    between: f32,
-) -> Option<Vec3> {
-    let object = world.object(object)?;
-    let model: &Model = world.model(object.model)?;
-    let rig = model.rig()?;
-    let in_model = rig.model_transforms(&pose(object, rig, between));
-    let joint = in_model.get(rig.joint(joint)?)?;
-    let matrix = object.between(between).matrix() * *joint;
-    Some(matrix.translation.into())
 }
 
 fn uniform(

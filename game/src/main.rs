@@ -2,12 +2,14 @@ mod chapel;
 mod courtyard;
 #[cfg(test)]
 mod courtyard_tests;
+mod dragon;
 mod fields;
 mod hero;
 mod materials;
 mod options;
 mod pond;
 mod props;
+mod strike;
 mod studio;
 mod swarms;
 

@@ -55,7 +55,7 @@ fn play(shot: &Shot) -> Result<Offscreen<Courtyard>, OffscreenError> {
 }
 
 fn held_keys(shot: &Shot) -> Input {
-    use KeyCode::{KeyA, KeyD, KeyS, KeyW, Space};
+    use KeyCode::{KeyA, KeyD, KeyF, KeyS, KeyW, Space};
     let key = |amount: f32, negative, positive| match amount {
         0.0 => None,
         _ if amount < 0.0 => Some(negative),
@@ -64,6 +64,7 @@ fn held_keys(shot: &Shot) -> Input {
     let pressed = [key(shot.walk.x, KeyA, KeyD), key(shot.walk.y, KeyS, KeyW)];
     let action = shot.action.map(|action| match action {
         Action::Jump => Space,
+        Action::Strike => KeyF,
     });
     Input::holding(pressed.into_iter().flatten().chain(action))
 }

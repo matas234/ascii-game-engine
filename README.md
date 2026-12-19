@@ -14,7 +14,8 @@ You get:
 - **Moving effects**: waves around a wader, grass in the wind, mirrors, glow
 - **Light** from a sun and from lamps, with shadows
 - **Physics**: solid ground, things to push, characters that walk and
-  jump, water to float in, zones that notice who comes in
+  jump, water to float in, zones that notice who comes in,
+  blades and jaws that hit where you see them
 - **Blender files** as models and levels, animations included
 
 ## Run the demo
@@ -29,6 +30,7 @@ cargo run --release -p game
 | --- | --- |
 | W A S D | walk, with Shift to run |
 | Space | jump |
+| F or left click | swing the sword |
 | Q E | turn the camera |
 | Mouse wheel | zoom |
 | F11 | fullscreen |
@@ -134,7 +136,6 @@ In a window, the driver may hold frames back to suit the monitor.
 
 - Sound.
 - Textures: a model's colour comes from its materials and vertex colours.
-- Hit shapes that follow an animation.
 - Grass, sparks and other swarms in mirrors.
 - A steady picture while the camera turns or zooms. It holds still while panning.
 

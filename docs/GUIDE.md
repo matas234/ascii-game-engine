@@ -160,6 +160,27 @@ let chapel = world.add_zone(Zone::at(middle, Region::Box { size }));
 To place one in Blender, add an empty with a `radius`, or with a `size` of three numbers,
 and pass its marker to `Zone::from_marker`.
 
+### Swords and jaws
+
+*Copy from `game/src/strike.rs`.*
+
+A zone can follow a joint, so a blow lands where the animation shows it.
+
+```rust
+let sword = world.joint(knight, "sword")?;
+let size = vec3(0.2, 0.2, 0.95);
+let blade = Zone::on_joint(sword, Region::Box { size }).shifted(Vec3::Z * 0.56);
+```
+
+- `world.joint` finds a joint by its bone's name in Blender. `Light::on_joint` takes the
+  same joint, and `world.joint_transform` tells where it is.
+- The z axis of a joint runs along its bone.
+- The zone does not notice the object it belongs to. Add `.noticing_solids()` to hit
+  walls, the ground and other solid bodies.
+- Add the zone when the blow gets dangerous and remove it afterwards.
+- `object.play_once(swing)` plays a clip and keeps its last pose.
+  `object.seconds_into(swing)` tells how far it has come.
+
 ## Models and levels
 
 *Copy from `assets/`, where Python scripts build the demo's `.blend` files.*
