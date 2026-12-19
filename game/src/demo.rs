@@ -286,6 +286,11 @@ fn wanted_walk(camera: &Camera, input: &Input) -> Walk {
     }
 }
 
+/// Pixels to a metre. Glyphs keep their size, so zoomed out any further the hero would
+/// have too few of them to read as a figure.
+const FARTHEST_ZOOM: f32 = 48.0;
+const CLOSEST_ZOOM: f32 = 160.0;
+
 fn turn_and_zoom(camera: &mut Camera, input: &Input, tick: &Tick) {
     const TURN_SPEED: f32 = 1.2;
     let held = |key| f32::from(input.key_held(key));
@@ -293,7 +298,7 @@ fn turn_and_zoom(camera: &mut Camera, input: &Input, tick: &Tick) {
     camera.yaw += turn * TURN_SPEED * tick.seconds;
     if let Projection::Orthographic { pixels_per_metre } = &mut camera.projection {
         let zoomed = *pixels_per_metre * 1.1_f32.powf(input.scroll());
-        *pixels_per_metre = zoomed.clamp(24.0, 160.0);
+        *pixels_per_metre = zoomed.clamp(FARTHEST_ZOOM, CLOSEST_ZOOM);
     }
 }
 

@@ -1,5 +1,5 @@
-/// How big a material's characters are on screen, in pixels. They shrink once the
-/// camera zooms out past `Camera::full_size_zoom`.
+/// How big a material's characters are on screen, in pixels, however far the camera is
+/// zoomed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CellSize {
     /// Reads as texture more than as text, for heroes and faces.
@@ -24,18 +24,6 @@ impl CellSize {
             Self::Regular => [10, 16],
             Self::Large => [14, 24],
         }
-    }
-
-    /// The size nearest to this one scaled down. There are only these few because a
-    /// glyph is crisp, and holds still, only on whole pixels.
-    pub(crate) fn shrunk(self, scale: f32) -> Self {
-        let height = |size: Self| size.pixels()[1] as f32;
-        let wanted = height(self) * scale;
-        let away = |size: &Self| (height(*size) - wanted).abs();
-        Self::ALL
-            .into_iter()
-            .min_by(|a, b| away(a).total_cmp(&away(b)))
-            .unwrap_or(self)
     }
 
     pub const fn index(self) -> usize {

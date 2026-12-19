@@ -78,7 +78,7 @@ impl SwarmPass {
             let record = SwarmRecord {
                 count: uploaded.count,
                 settings: scene.settings.len() as u32,
-                size: scene.camera.glyph_size(swarm.size, &scene.view).index() as u32,
+                size: swarm.size.index() as u32,
                 seed: 0,
                 place: swarm.place,
                 padding: 0,

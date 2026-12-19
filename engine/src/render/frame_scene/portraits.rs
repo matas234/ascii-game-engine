@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Affine3A, IVec2, Mat3, Quat, Vec2, Vec3, ivec2};
 
 use super::{FrameScene, Placed, PortraitDraws};
-use crate::render::frame_layout::{MaterialRecord, NO_JOINTS};
+use crate::render::frame_layout::NO_JOINTS;
 use crate::render::texture_pool::TexturePool;
 use crate::scene::{Camera, Role, StoredModel, View, ViewAxes, World};
 use crate::ui::{PlacedPortrait, Portrait, Rect};
@@ -30,8 +30,6 @@ impl FrameScene {
         if portraits.is_empty() {
             return;
         }
-        let first_material = self.materials.len() as u32;
-        self.add_full_size_materials(world);
         for (number, placed) in (FIRST_NUMBER..).zip(portraits) {
             let picture = Rect::at(IVec2::ZERO, size_of(&self.view));
             let moved = |area: Rect| Rect {
@@ -46,22 +44,8 @@ impl FrameScene {
             let portrait = (&placed.portrait, area, number);
             let placed = self.place_portrait(world, textures, portrait, between);
             let Some(object) = placed else { continue };
-            self.add_portrait(&object, area.low, visible, first_material);
+            self.add_portrait(&object, area.low, visible);
         }
-    }
-
-    /// Glyphs shrink when the world's camera zooms out, but not those of portraits.
-    fn add_full_size_materials(&mut self, world: &World) {
-        let looks = world.materials.iter().map(|stored| stored.look());
-        let full: Vec<MaterialRecord> = looks
-            .zip(&self.materials)
-            .map(|(look, record)| MaterialRecord {
-                cell: look.size.pixels(),
-                size: look.size.index() as u32,
-                ..*record
-            })
-            .collect();
-        self.materials.extend(full);
     }
 
     fn place_portrait<'a>(
@@ -91,19 +75,12 @@ impl FrameScene {
         })
     }
 
-    fn add_portrait(
-        &mut self,
-        object: &Placed,
-        grid: IVec2,
-        visible: Rect,
-        first_material: u32,
-    ) {
+    fn add_portrait(&mut self, object: &Placed, grid: IVec2, visible: Rect) {
         let first_item = self.items.len();
         let parts = (0..object.stored.materials.len())
             .map(|part| self.add_item(object, part, &object.matrix, grid.into(), 0))
             .collect();
         for item in &mut self.items[first_item..] {
-            item.material += first_material;
             item.portrait_metre = object.matrix.x_axis.length();
         }
         self.draws.portraits.push(PortraitDraws {
