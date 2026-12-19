@@ -1,6 +1,10 @@
 use glam::{Vec2, Vec3};
 
+use std::path::Path;
+
+use super::gltf_model::ModelBuilder;
 use super::rig::Rig;
+use super::{AssetError, GltfFile, load_gltf_path};
 
 /// Triangles grouped by material, and the skeleton that moves them if there is
 /// one.
@@ -46,6 +50,18 @@ impl Model {
             .iter()
             .try_for_each(|part| part.check(joint_count))
             .map(|()| Self { parts, rig })
+    }
+
+    /// Merges every mesh of a `.blend`, `.glb` or `.gltf` file, with node
+    /// transforms baked into the vertices.
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, AssetError> {
+        let file = GltfFile::open(&load_gltf_path(path.as_ref())?)?;
+        let mut builder = ModelBuilder::default();
+        for node in file.document.nodes() {
+            let Some(mesh) = node.mesh() else { continue };
+            builder.add(&file, mesh, node.skin(), file.world(node.index()))?;
+        }
+        builder.finish()
     }
 
     pub fn parts(&self) -> &[Part] {

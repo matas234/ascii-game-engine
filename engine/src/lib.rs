@@ -6,6 +6,7 @@ extern crate self as engine;
 pub mod asset;
 pub mod glyph;
 pub mod material;
+pub mod scene;
 
 pub use engine_derive::Settings;
 pub use glam;
