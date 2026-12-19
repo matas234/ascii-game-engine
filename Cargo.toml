@@ -6,6 +6,7 @@ members = [
     "game",
     "glyphs",
     "glyphs_derive",
+    "glyphs_physics",
     "glyphs_ui",
 ]
 exclude = ["attic"]
