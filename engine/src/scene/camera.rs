@@ -1,0 +1,237 @@
+use std::f32::consts::FRAC_PI_4;
+
+use glam::camera::rh::{proj, view};
+use glam::{Mat4, Vec2, Vec3};
+
+/// Looks at `focus` from above. Angles are in radians.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// The point in the middle of the screen.
+    pub focus: Vec3,
+    /// Which way the camera looks along the ground, anticlockwise from +x.
+    pub yaw: f32,
+    /// How far the camera looks down. A quarter turn looks straight down.
+    pub pitch: f32,
+    pub projection: Projection,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Projection {
+    /// No perspective. A still world scrolls without any shimmer.
+    Orthographic { pixels_per_metre: f32 },
+    /// `distance` is from the camera to its focus, in metres.
+    Perspective { field_of_view: f32, distance: f32 },
+}
+
+/// Directions of the screen in the world, unit length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewAxes {
+    pub right: Vec3,
+    pub up: Vec3,
+    /// Into the screen.
+    pub forward: Vec3,
+}
+
+/// A camera fixed to a screen size and snapped to its pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub projection: Mat4,
+    pub axes: ViewAxes,
+    /// The camera's position. Far behind the scene when orthographic.
+    pub eye: Vec3,
+    pub size: [u32; 2],
+    pub orthographic: bool,
+    /// Pixels to a metre at the camera's focus.
+    pub pixels_per_metre: f32,
+}
+
+// How far an orthographic camera sees in front of and behind its focus.
+const DEPTH_REACH: f32 = 150.0;
+const NEAR_PLANE: f32 = 0.2;
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            focus: Vec3::ZERO,
+            yaw: FRAC_PI_4,
+            pitch: 35_f32.to_radians(),
+            projection: Projection::Orthographic {
+                pixels_per_metre: 64.0,
+            },
+        }
+    }
+}
+
+impl Camera {
+    pub fn axes(&self) -> ViewAxes {
+        let (yaw_sine, yaw_cosine) = self.yaw.sin_cos();
+        let (pitch_sine, pitch_cosine) = self.pitch.sin_cos();
+        let along_ground = Vec3::new(yaw_cosine, yaw_sine, 0.0);
+        let right = Vec3::new(yaw_sine, -yaw_cosine, 0.0);
+        let forward = along_ground * pitch_cosine - Vec3::Z * pitch_sine;
+        ViewAxes {
+            right,
+            up: right.cross(forward),
+            forward,
+        }
+    }
+
+    pub fn view(&self, size: [u32; 2]) -> View {
+        match self.projection {
+            Projection::Orthographic { pixels_per_metre } => {
+                self.orthographic_view(size, pixels_per_metre)
+            }
+            Projection::Perspective {
+                field_of_view,
+                distance,
+            } => self.perspective_view(size, field_of_view, distance),
+        }
+    }
+
+    fn orthographic_view(&self, size: [u32; 2], pixels_per_metre: f32) -> View {
+        let axes = self.axes();
+        let focus = snapped(self.focus, &axes, pixels_per_metre);
+        let eye = focus - axes.forward * DEPTH_REACH;
+        // An odd size would put the focus between two pixels, so the halves are
+        // rounded apart to keep the world's origin on a pixel's corner.
+        let [left, top] = size.map(|side| (side / 2) as f32 / pixels_per_metre);
+        let [right, bottom] =
+            size.map(|side| side.div_ceil(2) as f32 / pixels_per_metre);
+        let depth = 2.0 * DEPTH_REACH;
+        let lens = proj::directx::orthographic(-left, right, -bottom, top, 0.0, depth);
+        View {
+            projection: lens * view::look_to_mat4(eye, axes.forward, axes.up),
+            axes,
+            eye,
+            size,
+            orthographic: true,
+            pixels_per_metre,
+        }
+    }
+
+    fn perspective_view(
+        &self,
+        size: [u32; 2],
+        field_of_view: f32,
+        distance: f32,
+    ) -> View {
+        let axes = self.axes();
+        let eye = self.focus - axes.forward * distance;
+        let [width, height] = size.map(|side| side.max(1) as f32);
+        let far = distance + 2.0 * DEPTH_REACH;
+        let lens =
+            proj::directx::perspective(field_of_view, width / height, NEAR_PLANE, far);
+        let height_at_focus = 2.0 * distance * (field_of_view / 2.0).tan();
+        View {
+            projection: lens * view::look_to_mat4(eye, axes.forward, axes.up),
+            axes,
+            eye,
+            size,
+            orthographic: false,
+            pixels_per_metre: height / height_at_focus,
+        }
+    }
+}
+
+/// Moves a point by less than a pixel so it lands on a whole pixel on screen.
+fn snapped(point: Vec3, axes: &ViewAxes, pixels_per_metre: f32) -> Vec3 {
+    let correction = |axis: Vec3| {
+        let pixels = point.dot(axis) * pixels_per_metre;
+        axis * ((pixels.round() - pixels) / pixels_per_metre)
+    };
+    point + correction(axes.right) + correction(axes.up)
+}
+
+impl View {
+    /// Where a point lands on screen, in pixels from the top left.
+    pub fn to_pixels(&self, point: Vec3) -> Vec2 {
+        let clip = self.projection.project_point3(point).truncate();
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
+        (clip * Vec2::new(0.5, -0.5) + 0.5) * size
+    }
+
+    /// Moves a point by less than a pixel so that things which follow the camera
+    /// or cross the screen rasterise the same way in every frame.
+    pub fn snapped(&self, point: Vec3) -> Vec3 {
+        match self.orthographic {
+            true => snapped(point, &self.axes, self.pixels_per_metre),
+            false => point,
+        }
+    }
+
+    /// Whether a ball may be visible.
+    pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
+        let [width, height] = self.size.map(|side| side as f32);
+        if !self.orthographic {
+            return self.is_in_front(centre, radius);
+        }
+        let reach = radius * self.pixels_per_metre;
+        let at = self.to_pixels(centre);
+        at.x > -reach && at.y > -reach && at.x < width + reach && at.y < height + reach
+    }
+
+    fn is_in_front(&self, centre: Vec3, radius: f32) -> bool {
+        (centre - self.eye).dot(self.axes.forward) > -radius
+    }
+
+    /// The point under a pixel on the level plane at `height`, such as where the
+    /// cursor touches the ground. `None` when the camera looks along the plane.
+    pub fn ground_under(&self, pixel: Vec2, height: f32) -> Option<Vec3> {
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
+        let clip = (pixel / size * 2.0 - 1.0) * Vec2::new(1.0, -1.0);
+        let unproject = self.projection.inverse();
+        let near = unproject.project_point3(clip.extend(0.0));
+        let direction = unproject.project_point3(clip.extend(1.0)) - near;
+        let is_level = direction.z.abs() < f32::EPSILON;
+        (!is_level).then(|| near + direction * ((height - near.z) / direction.z))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: [u32; 2] = [1280, 721];
+
+    #[test]
+    fn the_default_camera_looks_north_east_and_down() {
+        let axes = Camera::default().axes();
+        assert!(axes.forward.x > 0.0 && axes.forward.y > 0.0);
+        assert!(axes.forward.z < 0.0);
+        assert!(axes.up.z > 0.0, "up on screen is up in the world");
+        assert!(axes.right.z.abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_world_origin_stays_on_a_pixel_corner() {
+        (0..50).for_each(|step| {
+            let camera = Camera {
+                focus: Vec3::new(0.013, -0.031, 0.007) * step as f32,
+                ..Camera::default()
+            };
+            let at = camera.view(SIZE).to_pixels(Vec3::ZERO);
+            assert!((at - at.round()).length() < 1e-2, "{at}");
+        });
+    }
+
+    #[test]
+    fn the_ground_under_a_point_is_that_point() {
+        let view = Camera::default().view(SIZE);
+        let point = Vec3::new(2.0, -3.0, 0.5);
+        let found = view.ground_under(view.to_pixels(point), 0.5);
+        assert!(found.is_some_and(|found| found.distance(point) < 1e-2));
+    }
+
+    #[test]
+    fn perspective_keeps_the_focus_in_the_middle() {
+        let camera = Camera {
+            projection: Projection::Perspective {
+                field_of_view: 0.5,
+                distance: 20.0,
+            },
+            ..Camera::default()
+        };
+        let at = camera.view([800, 600]).to_pixels(Vec3::ZERO);
+        assert!((at - Vec2::new(400.0, 300.0)).length() < 1e-2);
+    }
+}

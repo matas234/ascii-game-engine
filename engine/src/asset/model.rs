@@ -74,6 +74,15 @@ impl Model {
 }
 
 impl Part {
+    pub fn triangles(&self) -> impl Iterator<Item = [Vertex; 3]> {
+        let vertex = |&index: &u32| self.vertices[index as usize];
+        self.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(move |corners| corners.each_ref().map(vertex))
+    }
+
     fn check(&self, joint_count: usize) -> Result<(), ModelError> {
         let in_range = |&index: &u32| (index as usize) < self.vertices.len();
         if !self.indices.iter().all(in_range) {

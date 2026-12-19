@@ -1,5 +1,33 @@
-//! What exists in the world, with no knowledge of the GPU.
+//! What exists in a game: objects, lights, fields, swarms and the camera. Nothing
+//! here touches the GPU.
 
-pub mod transform;
+mod animation;
+mod camera;
+mod field;
+mod light;
+mod mirror;
+mod model_store;
+mod object;
+mod overlay;
+mod swarm;
+mod transform;
+mod world;
 
+pub use camera::{Camera, Projection, View, ViewAxes};
+pub use field::{
+    Area, FIELD_CELLS, FieldId, FieldRule, Fields, MOST_FIELDS, Stamp, TooManyFields,
+};
+pub(crate) use field::{FieldKey, StoredField};
+pub use light::{Light, LightId, LightPlace, Sky};
+pub(crate) use mirror::MirrorPlane;
+pub use model_store::{ModelId, UnknownMaterial};
+pub(crate) use model_store::{Models, StoredModel};
+pub(crate) use object::Role;
+pub use object::{Object, ObjectId};
+pub(crate) use overlay::OverlayGlyph;
+pub use overlay::{Overlay, TextStyle};
+pub(crate) use swarm::StoredSwarm;
+pub use swarm::{Root, SwarmId, SwarmRule, Swarms};
 pub use transform::Transform;
+pub(crate) use transform::uniform_scale;
+pub use world::World;

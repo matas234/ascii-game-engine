@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 
 use super::gltf_model::ModelBuilder;
 use super::{AssetError, GltfFile, Model, Properties, load_gltf_path};
-use crate::scene::{Transform, transform::uniform_scale};
+use crate::scene::{Transform, uniform_scale};
 
 /// A world made in Blender: the models it uses, where they stand, and the
 /// named empties that mark places and carry settings.
