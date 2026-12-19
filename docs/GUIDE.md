@@ -235,7 +235,7 @@ In Blender:
 
 ### Fill, add and remove a level
 
-*Copy from `game/src/grounds.rs` and `game/src/courtyard.rs`.*
+*Copy from `game/src/grounds.rs` and `game/src/place.rs`.*
 
 You fill a `Level` with the same verbs as a `World`, on any thread. Then you add it whole
 and remove it whole.
@@ -264,6 +264,42 @@ world.remove_level(yard);
 - Add each material once, at the start. Levels share them by name, and an unknown one is an
   error before any of the level is added.
 - Use `world.remove_model` for models that you added yourself.
+
+### Go through a door
+
+*Copy from `game/src/journey.rs` and `Demo::enter` in `game/src/demo.rs`.*
+
+`Loading` fills the next level on another thread while the game goes on. It works for
+anything slow.
+
+```rust
+self.next = Loading::start(|| dungeon());
+
+// In each update:
+if let Some(level) = self.next.take() {
+    self.enter(world, &level?)?;
+}
+```
+
+- `take` gives the result once, as soon as it is there. `wait` waits for it, and `is_busy`
+  is for a loading screen.
+- A panic in the function comes out of `take` or `wait`.
+- Add the new level before you remove the old one, so the hero can stay if that fails.
+
+A level that comes back is as it was made. To find it as the hero left it, keep its memory:
+
+```rust
+let memory = world.level(yard).map(|level| level.memory());
+world.remove_level(yard);
+// Later:
+let yard = world.add_level(&level, Vec3::ZERO)?;
+world.recall(yard, &memory.unwrap_or_default());
+```
+
+- A `LevelMemory` holds where the level's own objects are and which are gone. It leaves out
+  speeds, animations and what `add_to_level` added.
+- It can be saved with serde. It knows objects by name, so renaming one makes old saves
+  forget it.
 
 ## Panels
 
@@ -328,8 +364,9 @@ it with `Object::actor(model).hidden()`.
 
 ```sh
 cargo run --release -p game -- snapshot pond.png --at -6,-1.5 --walk 1,0.6
+cargo run --release -p game -- snapshot dungeon.png --place dungeon
 cargo run --release -p game -- benchmark --size 2560x1440
 ```
 
-Both use `Offscreen`, which plays a game and returns pictures, timings and glyph counts.
-Use it in tests too, as `game/src/courtyard_tests.rs` does.
+They use `Offscreen`, which plays a game and returns pictures, timings and glyph counts.
+Use it in tests too, as `game/src/demo_tests.rs` does.

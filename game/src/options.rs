@@ -3,13 +3,16 @@ use std::str::FromStr;
 
 use engine::prelude::*;
 
+use crate::place::Place;
+
 const USAGE: &str = "\
 usage: game                        play
        game snapshot FILE [SHOT]   save a picture
        game benchmark [SHOT]       measure the frame time
 
 SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS
-      --action jump|strike  --show sheet|wind  --wind STRENGTH";
+      --action jump|strike  --show sheet|wind  --wind STRENGTH
+      --place courtyard|dungeon";
 
 pub enum Mode {
     Play,
@@ -21,6 +24,7 @@ pub enum Mode {
 #[derive(Clone, Debug)]
 pub struct Shot {
     pub size: [u32; 2],
+    pub place: Place,
     /// Where the hero starts, if not at the level's start.
     pub at: Option<Vec2>,
     /// Keys held meanwhile: x is D or A, y is W or S.
@@ -60,6 +64,7 @@ impl Default for Shot {
     fn default() -> Self {
         Self {
             size: [1600, 900],
+            place: Place::Courtyard,
             at: None,
             walk: Vec2::ZERO,
             seconds: 1.0,
@@ -108,6 +113,7 @@ fn set(shot: &mut Shot, option: &str, value: &str) -> Result<(), OptionError> {
     let point = || pair(value, ',').map(Vec2::from).ok_or_else(bad_value);
     match option {
         "--size" => shot.size = pair(value, 'x').ok_or_else(bad_value)?,
+        "--place" => shot.place = place(value).ok_or_else(bad_value)?,
         "--at" => shot.at = Some(point()?),
         "--walk" => shot.walk = point()?,
         "--seconds" => shot.seconds = number()?,
@@ -118,6 +124,14 @@ fn set(shot: &mut Shot, option: &str, value: &str) -> Result<(), OptionError> {
         _ => return Err(OptionError::Unknown(option.to_owned())),
     }
     Ok(())
+}
+
+fn place(name: &str) -> Option<Place> {
+    match name {
+        "courtyard" => Some(Place::Courtyard),
+        "dungeon" => Some(Place::Dungeon),
+        _ => None,
+    }
 }
 
 fn action(name: &str) -> Option<Action> {

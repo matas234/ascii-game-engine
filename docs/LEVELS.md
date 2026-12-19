@@ -1,7 +1,7 @@
 # Levels and open worlds
 
-The design for levels that come and go while playing. Step 1 of [Steps](#steps) is built,
-and the [guide](GUIDE.md#fill-add-and-remove-a-level) tells how to use it. Read
+The design for levels that come and go while playing. Steps 1 and 2 of [Steps](#steps)
+are built, and the [guide](GUIDE.md#fill-add-and-remove-a-level) tells how to use them. Read
 [Notes for building it](#notes-for-building-it) before the next one.
 
 ## The idea
@@ -153,9 +153,8 @@ fn update(&mut self, world: &mut World, hero: ObjectId) -> Result<(), DungeonErr
     let Some((place, level)) = self.next.take() else {
         return Ok(());
     };
-    let level = level?;
+    let id = world.add_level(&level?, Vec3::ZERO)?;     // if this fails, the hero stays
     self.leave(world);                                  // saves its memory, then removes it
-    let id = world.add_level(&level, Vec3::ZERO)?;
     if let Some(memory) = self.memories.get(&place) {
         world.recall(id, memory);
     }
@@ -319,7 +318,7 @@ Each ends with the tests, clippy and something to look at.
    characters. The courtyard moves over to it. Also the check at 16 km: draw the same scene
    there and at the origin, and compare shimmer while panning, a walking character, and
    crates coming to rest.
-2. `Loading`, `LevelMemory`, and a door into a small dungeon.
+2. Built: `Loading`, `LevelMemory`, and a door into a small dungeon.
 3. Skip what is far away. Measure with many copies of the courtyard.
 4. Moving fields and `Tiles`. An example with a large generated world.
 

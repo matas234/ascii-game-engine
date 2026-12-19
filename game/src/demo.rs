@@ -1,146 +1,100 @@
+use std::collections::HashMap;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use engine::app::StageError;
-use engine::asset::{AssetError, PropertyError};
 use engine::prelude::*;
-use engine::scene::{BodyError, JointError, Sky, TooManyFields, UnknownMaterial};
 
 use crate::bursts::Effects;
-use crate::chapel::Chapel;
-use crate::dragon::Dragon;
+use crate::courtyard::Animals;
+use crate::error::DemoError;
 use crate::fields::{Sway, Trampling};
-use crate::fox::Fox;
-use crate::grounds::{self, Bending};
-use crate::hero::{Hero, HeroError, Walk};
+use crate::grounds::Bending;
+use crate::hero::{Hero, Walk};
 use crate::hud;
+use crate::journey::Journey;
 use crate::materials;
+use crate::place::{DOORSTEP, Here, Place};
 use crate::pond::{self, Pond, Wake};
-use crate::props::{ABYSS, Props};
+use crate::props::ABYSS;
+#[cfg(test)]
+use crate::props::Props;
 use crate::sheet::Sheet;
 use crate::weather::Weather;
 
-/// A moonlit courtyard with a chapel, a pond and a dragon.
-pub struct Courtyard {
+/// A knight in a moonlit courtyard, with a dungeon under it.
+pub struct Demo {
     hero: Hero,
-    dragon: Dragon,
-    fox: Fox,
-    props: Props,
-    start: Vec3,
+    here: Here,
+    journey: Journey,
+    /// Set on arrival, because the keys that led through a door lead back through the
+    /// next one. Lasts until the player lets go of them.
+    holds_still: bool,
+    /// How the hero left each place.
+    memories: HashMap<Place, LevelMemory>,
+    animals: Animals,
     pond: Pond,
     effects: Effects,
-    trampling: FieldId,
+    bending: Bending,
     wake: Wake,
-    chapel: Chapel,
     sheet: Sheet,
     weather: Weather,
     quits: bool,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum CourtyardError {
-    #[error(transparent)]
-    Asset(#[from] AssetError),
-    #[error(transparent)]
-    Material(#[from] UnknownMaterial),
-    #[error(transparent)]
-    Fields(#[from] TooManyFields),
-    #[error(transparent)]
-    Hero(#[from] HeroError),
-    #[error(transparent)]
-    Body(#[from] BodyError),
-    #[error(transparent)]
-    Joint(#[from] JointError),
-    #[error("the dragon has no animation called {0}")]
-    DragonClip(&'static str),
-    #[error("the fox has no animation called {0}")]
-    FoxClip(&'static str),
-    #[error("the level has no marker called {0}")]
-    MissingMarker(&'static str),
-    #[error("the level has no zone called {0}")]
-    MissingZone(&'static str),
-    #[error("the level is gone already")]
-    Gone,
-    #[error("marker {marker} is wrong")]
-    Marker {
-        marker: String,
-        source: PropertyError,
-    },
-}
-
-/// The models of those who live in the courtyard.
-struct Animals {
-    dragon: Model,
-    fox: Model,
-}
-
-impl Animals {
-    fn load() -> Result<Self, CourtyardError> {
-        Ok(Self {
-            dragon: Model::load(asset("models/dragon.blend"))?,
-            fox: Model::load(asset("models/fox.glb"))?,
-        })
-    }
-
-    fn spawn(
-        &self,
-        world: &mut World,
-        level: LevelId,
-    ) -> Result<(Dragon, Fox), CourtyardError> {
-        let dragon = Dragon::spawn(world, &self.dragon, level)?;
-        Ok((dragon, Fox::spawn(world, &self.fox)?))
-    }
-}
-
-impl Courtyard {
+impl Demo {
     pub fn start(world: &mut World) -> Result<Self, StageError> {
         Ok(Self::build(world)?)
     }
 
-    fn build(world: &mut World) -> Result<Self, CourtyardError> {
+    fn build(world: &mut World) -> Result<Self, DemoError> {
         let everywhere = Area::around(Vec2::ZERO, Vec2::splat(40.0));
         let ripples = world.fields.add(Pond::area(), Pond::waves())?;
         let trampling = world.fields.add(everywhere, Trampling { memory: 0.99 })?;
         let sway = world.fields.add(everywhere, SPRINGY)?;
+        let bending = Bending { trampling, sway };
         materials::add_all(world, ripples);
-        world.sky = moonlight();
+        world.sky = Place::Courtyard.sky();
         world.wind = breeze();
 
-        let level = grounds::fill(Bending { trampling, sway })?;
-        let start = find(&level, "Player start")?.transform.position;
+        let level = Place::Courtyard.level(bending)?;
         let animals = Animals::load()?;
-        let id = world.add_level(&level, Vec3::ZERO)?;
-        let spawned = world.add_to_level(id, |world| animals.spawn(world, id));
-        let (dragon, fox) = spawned.ok_or(CourtyardError::Gone)??;
-        let here = world.level(id).ok_or(CourtyardError::Gone)?;
-        let chapel = here.zone("Chapel");
-        let chapel = chapel.ok_or(CourtyardError::MissingZone("Chapel"))?;
-        let props = Props::of(here);
-        world.camera.focus = start;
+        let first = (Place::Courtyard, &level);
+        let here = Here::settle(world, first, "Player start", &animals)?;
+        world.camera.focus = here.entrance();
         Ok(Self {
-            hero: spawn_hero(world, start)?,
-            dragon,
-            fox,
-            props,
-            start,
+            hero: spawn_hero(world, here.entrance())?,
+            here,
+            journey: Journey::default(),
+            holds_still: false,
+            memories: HashMap::new(),
+            animals,
             pond: Pond::new(world, ripples),
             effects: Effects::add(world),
-            trampling,
+            bending,
             wake: Wake::every(0.35),
-            chapel: Chapel::new(chapel),
             sheet: Sheet::default(),
             weather: Weather::default(),
             quits: false,
         })
     }
 
+    /// Takes the hero to the door of a place at once, for pictures.
+    pub fn visit(&mut self, world: &mut World, place: Place) -> Result<(), DemoError> {
+        self.enter(world, place, &place.level(self.bending)?)
+    }
+
     /// Puts the hero on the ground somewhere at once, for pictures.
     pub fn place_hero(&self, world: &mut World, at: Vec2) {
         const ABOVE_HEADS: f32 = 2.5;
         let ground = world.cast_ray(at.extend(ABOVE_HEADS), Vec3::NEG_Z, 10.0);
-        let position = ground.map_or(at.extend(0.0), |hit| hit.position);
-        self.hero.teleport(world, position);
+        self.bring_hero(world, ground.map_or(at.extend(0.0), |hit| hit.position));
+    }
+
+    fn bring_hero(&self, world: &mut World, to: Vec3) {
+        self.hero.teleport(world, to);
         world.teleport_camera(Camera {
-            focus: position,
+            focus: to,
             ..world.camera
         });
     }
@@ -165,18 +119,73 @@ impl Courtyard {
 
     #[cfg(test)]
     pub fn hero_is_in_the_chapel(&self, world: &World) -> bool {
-        let mut inside = world.objects_in(self.chapel.zone());
-        inside.any(|object| object == self.hero.object())
+        self.here.is_in_the_chapel(world, self.hero.object())
     }
 
     #[cfg(test)]
     pub fn props(&self) -> &Props {
-        &self.props
+        self.here.props()
     }
 
     #[cfg(test)]
     pub fn floating_props(&self, world: &World) -> usize {
-        self.props.floating(world)
+        self.here.props().floating(world)
+    }
+
+    #[cfg(test)]
+    pub fn place(&self) -> Place {
+        self.here.place()
+    }
+
+    fn wanted_walk(&mut self, camera: &Camera, input: &Input) -> Walk {
+        let wanted = wanted_walk(camera, input);
+        self.holds_still &= wanted.direction != Vec2::ZERO;
+        match self.holds_still || self.journey.is_under_way() {
+            true => Walk::default(),
+            false => wanted,
+        }
+    }
+
+    /// Goes through the door when the hero does, and arrives once the next place has
+    /// loaded. Stays here if that fails.
+    fn travel(&mut self, world: &mut World, tick: &Tick) {
+        if !self.journey.is_under_way()
+            && self.here.is_left_by(world, self.hero.object())
+        {
+            self.journey.begin(self.here.place().beyond(), self.bending);
+        }
+        let Some((place, level)) = self.journey.arrive(tick.seconds) else {
+            return;
+        };
+        let entered = level.and_then(|level| self.enter(world, place, &level));
+        match entered {
+            Ok(()) => self.holds_still = true,
+            Err(error) => {
+                log::error!("cannot enter {place:?}: {}", describe(&error));
+            }
+        }
+    }
+
+    /// Puts another place in the world instead of this one, as the hero left it.
+    fn enter(
+        &mut self,
+        world: &mut World,
+        place: Place,
+        level: &Level,
+    ) -> Result<(), DemoError> {
+        let next = Here::settle(world, (place, level), DOORSTEP, &self.animals)?;
+        let last = std::mem::replace(&mut self.here, next);
+        self.memories.insert(last.place(), last.leave(world));
+        if let Some(memory) = self.memories.get(&place) {
+            self.here.recall(world, memory);
+        }
+        world.sky = place.sky();
+        self.bring_hero(world, self.here.entrance());
+        Ok(())
+    }
+
+    fn is_in_the_pond(&self, feet: Vec3) -> bool {
+        self.here.place() == Place::Courtyard && feet.z < pond::LEVEL
     }
 
     fn trample(&self, world: &mut World) {
@@ -190,14 +199,14 @@ impl Courtyard {
             radius: 0.45,
             value: vec4(pushed.x, pushed.y, 0.0, 0.0),
         };
-        world.fields.stamp(self.trampling, stamp);
+        world.fields.stamp(self.bending.trampling, stamp);
     }
 
     fn wade(&mut self, world: &mut World, tick: &Tick) {
         let position = self.hero.position(world);
         let speed = self.hero.velocity().length();
         let is_due = self.wake.moves(speed * tick.seconds);
-        if is_due && position.z < pond::LEVEL {
+        if is_due && self.is_in_the_pond(position) {
             self.pond.press(world, position, 0.4, 0.35);
             self.pond.splash(world, position, speed * 0.2);
         }
@@ -209,7 +218,7 @@ impl Courtyard {
             return;
         }
         let feet = self.hero.position(world);
-        if feet.z < pond::LEVEL {
+        if self.is_in_the_pond(feet) {
             self.pond.press(world, feet, 0.6, 0.5);
             self.pond.splash(world, feet, LANDING_SPEED);
         } else {
@@ -223,33 +232,31 @@ impl Courtyard {
     }
 }
 
-impl Game for Courtyard {
+impl Game for Demo {
     fn update(&mut self, world: &mut World, input: &Input, tick: &Tick) {
-        let wanted = wanted_walk(&world.camera, input);
+        let wanted = self.wanted_walk(&world.camera, input);
         self.hero.update(world, wanted, tick);
         if let Some(position) = self.hero.strike(world) {
             self.effects.strike_sparks(world, position);
         }
         if self.hero.position(world).z < ABYSS {
-            self.hero.teleport(world, self.start);
+            self.hero.teleport(world, self.here.entrance());
         }
-        self.props.update(world, &self.pond, tick);
-        self.trample(world);
+        self.here.update(world, &mut self.hero, &self.pond, tick);
+        if self.here.place() == Place::Courtyard {
+            self.trample(world);
+        }
         self.wade(world, tick);
         self.land(world);
-        if self.dragon.update(world, self.hero.object()) {
-            let from = self.dragon.position(world);
-            self.hero.be_thrown(world, from);
-        }
-        self.fox.update(world);
-        self.chapel.update(world, self.hero.object());
         self.follow(world);
         turn_and_zoom(&mut world.camera, input, tick);
+        self.travel(world, tick);
         self.quits = input.key_pressed(KeyCode::Escape);
     }
 
     fn ui(&mut self, world: &mut World, ui: &mut Ui) {
-        self.chapel.greet(world.seconds(), ui);
+        self.here.greet(world.seconds(), ui);
+        self.journey.show(ui);
         hud::show(world, &self.hero, ui);
         self.sheet.show(&mut self.hero, ui);
         self.weather.show(&mut world.wind, ui);
@@ -260,7 +267,7 @@ impl Game for Courtyard {
     }
 }
 
-fn spawn_hero(world: &mut World, position: Vec3) -> Result<Hero, CourtyardError> {
+fn spawn_hero(world: &mut World, position: Vec3) -> Result<Hero, DemoError> {
     let knight = Model::load(asset("models/knight.blend"))?;
     let model = world.add_model(knight.clone())?;
     Ok(Hero::new(world, &knight, model, position)?)
@@ -290,15 +297,6 @@ fn turn_and_zoom(camera: &mut Camera, input: &Input, tick: &Tick) {
     }
 }
 
-fn moonlight() -> Sky {
-    Sky {
-        sun_direction: vec3(0.35, 0.75, -0.8).normalize(),
-        sun_colour: vec3(0.42, 0.55, 0.85),
-        ambient: vec3(0.1, 0.13, 0.22),
-        ground_ambient: vec3(0.03, 0.03, 0.05),
-    }
-}
-
 const SPRINGY: Sway = Sway {
     give: 0.2,
     stiffness: 60.0,
@@ -313,14 +311,12 @@ fn breeze() -> Wind {
     }
 }
 
-pub fn find<'a>(
-    level: &'a Level,
-    name: &'static str,
-) -> Result<&'a Marker, CourtyardError> {
-    let marker = level.marker(name);
-    marker.ok_or(CourtyardError::MissingMarker(name))
-}
-
 pub fn asset(path: &str) -> PathBuf {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets")).join(path)
+}
+
+/// An error and everything that caused it.
+pub fn describe(error: &dyn Error) -> String {
+    let causes = std::iter::successors(error.source(), |&cause| cause.source());
+    causes.fold(error.to_string(), |text, cause| format!("{text}: {cause}"))
 }

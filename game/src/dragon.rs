@@ -1,7 +1,7 @@
 use engine::asset::ClipId;
 use engine::prelude::*;
 
-use crate::courtyard::CourtyardError;
+use crate::error::DemoError;
 use crate::strike::{Edge, Strike};
 
 /// How long it roars before it bites again.
@@ -27,18 +27,15 @@ impl Dragon {
         world: &mut World,
         dragon: &Model,
         level: LevelId,
-    ) -> Result<Self, CourtyardError> {
-        let here = world.level(level).ok_or(CourtyardError::Gone)?;
+    ) -> Result<Self, DemoError> {
+        let here = world.level(level).ok_or(DemoError::Gone)?;
         let place = here.marker("Dragon");
-        let place = place.ok_or(CourtyardError::MissingMarker("Dragon"))?;
+        let place = place.ok_or(DemoError::MissingMarker("Dragon"))?;
         let lair = here.zone("Dragon's lair");
-        let lair = lair.ok_or(CourtyardError::MissingZone("Dragon's lair"))?;
+        let lair = lair.ok_or(DemoError::MissingZone("Dragon's lair"))?;
         let place = place.transform;
-        let rig = dragon
-            .rig()
-            .ok_or(CourtyardError::DragonClip("Idle"))?
-            .clone();
-        let clip = |name| rig.clip(name).ok_or(CourtyardError::DragonClip(name));
+        let rig = dragon.rig().ok_or(DemoError::DragonClip("Idle"))?.clone();
+        let clip = |name| rig.clip(name).ok_or(DemoError::DragonClip(name));
         let (idle, roar) = (clip("Idle")?, clip("Roar")?);
         let model = world.add_model(dragon.clone())?;
         let object = Object::actor(model).placed(place).playing(idle);

@@ -1,15 +1,14 @@
 use engine::prelude::*;
 use engine::scene::{BodyError, LevelView};
 
-use crate::courtyard::{CourtyardError, asset};
+use crate::demo::asset;
+use crate::error::DemoError;
 use crate::pond::{Pond, Wake};
 
-/// The chapel's floor, where things can be stacked at once.
-const FLOOR: f32 = 0.3;
 const CRATE: &str = "crate";
 const BARREL: &str = "barrel";
-const CRATE_SIDE: f32 = 0.8;
-const BARREL_HEIGHT: f32 = 0.96;
+pub const CRATE_SIDE: f32 = 0.8;
+pub const BARREL_HEIGHT: f32 = 0.96;
 const CRATE_KILOGRAMS: f32 = 60.0;
 const BARREL_KILOGRAMS: f32 = 50.0;
 /// Below everything. What gets here has fallen off the edge of the world.
@@ -28,13 +27,17 @@ struct Prop {
 
 impl Props {
     /// Puts them into the level.
-    pub fn fill(level: &mut Level) -> Result<(), CourtyardError> {
+    pub fn fill(
+        level: &mut Level,
+        crate_spots: impl IntoIterator<Item = Vec3>,
+        barrel_spots: impl IntoIterator<Item = Vec3>,
+    ) -> Result<(), DemoError> {
         let crates = Model::load(asset("models/crate.blend"))?;
         let barrels = Model::load(asset("models/barrel.blend"))?;
-        for spot in crate_spots() {
+        for spot in crate_spots {
             spawn(level, CRATE, &crates, spot, CRATE_KILOGRAMS)?;
         }
-        for spot in barrel_spots() {
+        for spot in barrel_spots {
             spawn(level, BARREL, &barrels, spot, BARREL_KILOGRAMS)?;
         }
         Ok(())
@@ -113,29 +116,6 @@ impl Prop {
             pond.press(world, position, 0.6, depth);
         }
     }
-}
-
-/// A small pyramid in the chapel, and crates dropped on the grass and into the pond.
-fn crate_spots() -> impl Iterator<Item = Vec3> {
-    let pyramid = [(0.0, 0.0), (1.0, 0.0), (0.5, 1.0)];
-    let stacked = pyramid.map(|(along, level)| {
-        let x = 15.5 + along * (CRATE_SIDE + 0.06);
-        vec3(x, 7.0, FLOOR + CRATE_SIDE * (level + 0.5))
-    });
-    let dropped = [vec3(-10.6, -12.4, 1.6), vec3(-9.4, -13.4, 1.6)];
-    let adrift = [vec3(-5.2, 2.6, 0.8), vec3(-2.4, -0.6, 1.1)];
-    stacked.into_iter().chain(dropped).chain(adrift)
-}
-
-fn barrel_spots() -> impl Iterator<Item = Vec3> {
-    let chapel = FLOOR + BARREL_HEIGHT / 2.0;
-    [
-        vec3(17.6, 7.2, chapel),
-        vec3(18.3, 7.6, chapel),
-        vec3(-10.2, -10.9, 1.6),
-        vec3(-4.0, 3.4, 1.4),
-    ]
-    .into_iter()
 }
 
 fn spawn(
