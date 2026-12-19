@@ -3,3 +3,5 @@
 mod settings;
 
 pub use settings::{Field, Settings};
+#[doc(hidden)]
+pub use settings::{FieldInfo, settings_wgsl};
