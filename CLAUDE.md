@@ -79,4 +79,4 @@ rate is no measure, because the driver caps it.
 # Git
 
 - Small commits with short, plain subjects. Push only when asked.
-- Never commit `REF1.mp4` and `REF2.mp4`. They are reference videos for the look.
+- Never commit `REF1.mp4`, `REF2.mp4` and `grass_ref.mp4`. They are reference videos for the look.

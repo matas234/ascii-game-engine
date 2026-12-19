@@ -31,3 +31,18 @@ pub struct Trampling {
 impl FieldRule for Trampling {
     const SHADER: Shader = shader!("shaders/fields/trampling.wgsl");
 }
+
+/// How far grass leans in the wind. It swings like a spring.
+#[derive(Settings)]
+pub struct Sway {
+    /// How far each metre a second of wind bends it.
+    pub give: f32,
+    /// How fast it swings back.
+    pub stiffness: f32,
+    /// How soon it stops swinging.
+    pub damping: f32,
+}
+
+impl FieldRule for Sway {
+    const SHADER: Shader = shader!("shaders/fields/sway.wgsl");
+}

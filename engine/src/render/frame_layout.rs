@@ -1,7 +1,9 @@
 //! The structs shared with `shaders/frame.wgsl`, byte for byte.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Affine3A, Mat4, Vec3};
+use glam::{Affine3A, Mat4, Vec2, Vec3};
+
+use crate::scene::{GustDrift, Wind};
 
 pub(crate) const MOST_MIRRORS: usize = 4;
 pub(crate) const MOST_FIELD_AREAS: usize = 16;
@@ -31,9 +33,36 @@ pub(crate) struct FrameUniform {
     pub ground_ambient: Vec3,
     pub orthographic: u32,
     pub size: [u32; 2],
-    pub wind: [f32; 2],
+    pub padding: [u32; 2],
+    pub wind: WindRecord,
     pub mirror_planes: [[f32; 4]; MOST_MIRRORS],
     pub field_areas: [[f32; 4]; MOST_FIELD_AREAS],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct WindRecord {
+    towards: Vec2,
+    strength: f32,
+    gusts: f32,
+    volatility: f32,
+    gusts_per_metre: f32,
+    travelled: f32,
+    changed: f32,
+}
+
+impl WindRecord {
+    pub fn new(wind: &Wind, drift: GustDrift) -> Self {
+        Self {
+            towards: wind.towards(),
+            strength: wind.strength.max(0.0),
+            gusts: wind.gusts.clamp(0.0, 1.0),
+            volatility: wind.volatility.clamp(0.0, 1.0),
+            gusts_per_metre: wind.gusts_per_metre(),
+            travelled: drift.travelled,
+            changed: drift.changed,
+        }
+    }
 }
 
 #[repr(C)]

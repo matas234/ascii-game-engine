@@ -8,7 +8,7 @@ use engine::scene::{BodyError, JointError, Sky, TooManyFields, UnknownMaterial};
 use crate::bursts::Effects;
 use crate::chapel::Chapel;
 use crate::dragon::Dragon;
-use crate::fields::Trampling;
+use crate::fields::{Sway, Trampling};
 use crate::fox::Fox;
 use crate::hero::{Hero, HeroError, Walk};
 use crate::hud;
@@ -16,9 +16,11 @@ use crate::materials;
 use crate::pond::{self, Pond, Wake};
 use crate::props::{ABYSS, Props};
 use crate::sheet::Sheet;
-use crate::swarms::{Embers, Fireflies, Grass};
+use crate::swarms::{Embers, Fireflies, Flowers, Grass};
+use crate::weather::Weather;
 
-const BLADES_PER_SQUARE_METRE: f32 = 9.0;
+const BLADES_PER_SQUARE_METRE: f32 = 160.0;
+const FLOWERS_PER_SQUARE_METRE: f32 = 0.7;
 
 /// A moonlit courtyard with a chapel, a pond and a dragon.
 pub struct Courtyard {
@@ -33,6 +35,7 @@ pub struct Courtyard {
     wake: Wake,
     chapel: Chapel,
     sheet: Sheet,
+    weather: Weather,
     quits: bool,
 }
 
@@ -74,11 +77,13 @@ impl Courtyard {
         let ripples = world.fields.add(Pond::area(), Pond::waves())?;
         let trampling = world.fields.add(everywhere, Trampling { memory: 0.99 })?;
 
-        materials::add_level_materials(world, ripples, trampling);
+        materials::add_level_materials(world, ripples);
         build_walls(world, &level)?;
         world.sky = moonlight();
-        world.wind = vec2(1.1, 0.5);
-        grow_grass(world, &level, trampling);
+        world.wind = breeze();
+        let sway = world.fields.add(everywhere, SPRINGY)?;
+        grow_grass(world, &level, trampling, sway);
+        grow_flowers(world, &level, trampling, sway);
         light_braziers(world, &level)?;
         release_fireflies(world, find(&level, "Fireflies")?);
 
@@ -96,6 +101,7 @@ impl Courtyard {
             wake: Wake::every(0.35),
             chapel: Chapel::new(add_zone(world, &level, "Chapel")?),
             sheet: Sheet::default(),
+            weather: Weather::default(),
             quits: false,
         })
     }
@@ -114,6 +120,10 @@ impl Courtyard {
 
     pub fn open_sheet(&mut self) {
         self.sheet.open();
+    }
+
+    pub fn open_weather(&mut self) {
+        self.weather.open();
     }
 
     #[cfg(test)]
@@ -215,6 +225,7 @@ impl Game for Courtyard {
         self.chapel.greet(world.seconds(), ui);
         hud::show(world, &self.hero, ui);
         self.sheet.show(&mut self.hero, ui);
+        self.weather.show(&mut world.wind, ui);
     }
 
     fn wants_to_quit(&self) -> bool {
@@ -271,20 +282,53 @@ fn moonlight() -> Sky {
     }
 }
 
-fn grow_grass(world: &mut World, level: &Level, trampling: FieldId) {
+const SPRINGY: Sway = Sway {
+    give: 0.2,
+    stiffness: 60.0,
+    damping: 3.5,
+};
+
+fn breeze() -> Wind {
+    Wind {
+        direction: 5.6,
+        strength: 1.8,
+        ..Wind::default()
+    }
+}
+
+fn turf_roots(level: &Level, per_square_metre: f32, seed: u64) -> Vec<Root> {
     let roots_on = |object: &LevelObject| {
         let model = &level.models[object.model];
-        let transform = &object.transform;
-        Root::on_model(model, "turf", transform, BLADES_PER_SQUARE_METRE, 1)
+        Root::on_model(model, "turf", &object.transform, per_square_metre, seed)
     };
-    let roots = level.objects.iter().flat_map(roots_on).collect();
+    level.objects.iter().flat_map(roots_on).collect()
+}
+
+fn grow_grass(world: &mut World, level: &Level, trampling: FieldId, sway: FieldId) {
     let grass = Grass {
         trampling,
-        height: 0.3,
-        give: 0.5,
-        tip: vec3(0.3, 0.5, 0.12),
+        sway,
+        height: 0.24,
+        fresh: vec3(0.16, 0.42, 0.17),
+        faded: vec3(0.26, 0.34, 0.24),
+        sparse_zoom: 64.0,
+        full_zoom: 120.0,
     };
+    let roots = turf_roots(level, BLADES_PER_SQUARE_METRE, 1);
     world.swarms.add(roots, grass);
+}
+
+fn grow_flowers(world: &mut World, level: &Level, trampling: FieldId, sway: FieldId) {
+    let flowers = Flowers {
+        trampling,
+        sway,
+        colour: vec3(0.75, 0.8, 0.66),
+        height: 0.2,
+        wide: 0.15,
+        sparse_zoom: 64.0,
+    };
+    let places = turf_roots(level, FLOWERS_PER_SQUARE_METRE, 2);
+    world.swarms.add(Flowers::roots(places), flowers);
 }
 
 fn light_braziers(world: &mut World, level: &Level) -> Result<(), CourtyardError> {

@@ -5,10 +5,10 @@ use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
 
 use super::{
-    Body, BodyError, Bursts, Camera, Crossing, Fields, Footing, JointError, JointId,
-    Light, LightId, ModelId, Models, Object, ObjectId, Physics, RayHit, Skeletons, Sky,
-    StoredModel, Swarms, Touch, Transform, UnknownMaterial, Water, WaterId, Zone,
-    ZoneId,
+    Body, BodyError, Bursts, Camera, Crossing, Fields, Footing, GustDrift, JointError,
+    JointId, Light, LightId, ModelId, Models, Object, ObjectId, Physics, RayHit,
+    Skeletons, Sky, StoredModel, Swarms, Touch, Transform, UnknownMaterial, Water,
+    WaterId, Wind, Zone, ZoneId,
 };
 use crate::asset::{Level, Model};
 use crate::material::Materials;
@@ -24,9 +24,8 @@ pub struct World {
     pub fields: Fields,
     pub swarms: Swarms,
     pub bursts: Bursts,
-    /// Which way the wind blows along the ground and how fast, in metres a second.
-    /// Shaders feel it through `wind_at`.
-    pub wind: Vec2,
+    pub wind: Wind,
+    gust_drift: GustDrift,
     models: Models,
     objects: SlotMap<ObjectId, Object>,
     lights: SlotMap<LightId, Light>,
@@ -211,6 +210,7 @@ impl World {
         self.last_camera = Some(self.camera);
         self.seconds += seconds;
         self.tick_seconds = seconds;
+        self.gust_drift = self.gust_drift.after(&self.wind, seconds);
         self.fields.begin_tick();
         self.bursts.begin_tick(self.seconds, seconds);
         self.objects
@@ -222,6 +222,12 @@ impl World {
     /// Game time `amount` of the way from the last update to this one.
     pub(crate) fn seconds_between(&self, amount: f32) -> f32 {
         self.seconds + self.tick_seconds * (amount - 1.0)
+    }
+
+    /// The gusts `amount` of the way from the last update to this one.
+    pub(crate) fn gust_drift_between(&self, amount: f32) -> GustDrift {
+        let seconds = self.tick_seconds * (amount - 1.0);
+        self.gust_drift.after(&self.wind, seconds)
     }
 
     pub(crate) fn skeletons(&self) -> Skeletons<'_> {

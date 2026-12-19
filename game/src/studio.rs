@@ -6,7 +6,7 @@ use engine::offscreen::{Offscreen, OffscreenError};
 use engine::prelude::*;
 
 use crate::courtyard::Courtyard;
-use crate::options::{Action, Shot};
+use crate::options::{Action, Shot, Window};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StudioError {
@@ -50,8 +50,13 @@ fn play(shot: &Shot) -> Result<Offscreen<Courtyard>, OffscreenError> {
         stage.update(&Input::default());
         stage.game.place_hero(&mut stage.world, at);
     }
-    if shot.shows_sheet {
-        stage.game.open_sheet();
+    match shot.window {
+        Some(Window::Sheet) => stage.game.open_sheet(),
+        Some(Window::Wind) => stage.game.open_weather(),
+        None => {}
+    }
+    if let Some(strength) = shot.wind {
+        stage.world.wind.strength = strength;
     }
     stage.play(shot.seconds, &held_keys(shot))?;
     Ok(stage)

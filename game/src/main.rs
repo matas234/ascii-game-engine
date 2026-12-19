@@ -16,6 +16,7 @@ mod sheet;
 mod strike;
 mod studio;
 mod swarms;
+mod weather;
 
 use std::error::Error;
 use std::process::ExitCode;

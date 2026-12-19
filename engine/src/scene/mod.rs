@@ -13,6 +13,7 @@ mod object;
 mod physics;
 mod swarm;
 mod transform;
+mod wind;
 mod world;
 
 pub use burst::{Burst, BurstId, BurstRule, Bursts, MOST_LIVE_BURSTS};
@@ -39,4 +40,6 @@ pub(crate) use swarm::StoredSwarm;
 pub use swarm::{Root, SwarmId, SwarmRule, Swarms};
 pub use transform::Transform;
 pub(crate) use transform::uniform_scale;
+pub(crate) use wind::GustDrift;
+pub use wind::Wind;
 pub use world::World;

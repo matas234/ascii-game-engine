@@ -84,14 +84,16 @@ impl Material for Dirt {
     const SHADER: Shader = shader!("shaders/materials/dirt.wgsl");
 }
 
-/// Short grass. A swarm of taller blades stands on it.
+/// The ground under the grass, whose blades are a swarm.
 #[derive(Settings)]
 pub struct Turf {
-    pub trampling: FieldId,
     /// Colour of dry patches.
     pub dry: Vec3,
-    /// How much of the ground shows, 0 to 1.
-    pub bare: f32,
+    pub moss: Vec3,
+    /// How much of the ground has moss on it, 0 to 1.
+    pub spread: f32,
+    /// The share of the other cells that hold a crumb of earth.
+    pub crumbs: f32,
 }
 
 impl Material for Turf {
@@ -202,7 +204,7 @@ impl Material for StainedGlass {
     const SHADER: Shader = shader!("shaders/materials/stained_glass.wgsl");
 }
 
-pub fn add_level_materials(world: &mut World, ripples: FieldId, trampling: FieldId) {
+pub fn add_level_materials(world: &mut World, ripples: FieldId) {
     let blocks = |width, height, brightness| Blocks {
         size: CellSize::Regular,
         block: vec2(width, height),
@@ -218,9 +220,10 @@ pub fn add_level_materials(world: &mut World, ripples: FieldId, trampling: Field
         moon: vec2(0.1, 0.15),
     };
     let turf = Turf {
-        trampling,
         dry: vec3(0.22, 0.2, 0.05),
-        bare: 0.3,
+        moss: vec3(0.26, 0.38, 0.3),
+        spread: 0.45,
+        crumbs: 0.15,
     };
     let materials = &mut world.materials;
     materials.add("flagstone", blocks(1.7, 1.2, 1.3));

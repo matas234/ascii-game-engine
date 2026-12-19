@@ -25,6 +25,9 @@ where an update puts it. `world.teleport_camera(camera)` moves it at once.
 Use `Object::scenery` for what stays put and `Object::actor` for what moves. Scenery
 shares one character grid, so pieces line up. An actor carries its own grid along.
 
+`world.wind` is a `Wind` with a `direction`, `strength`, `gusts`, `volatility` and
+`gust_size`. Change it at any time. Press G in the demo to try them.
+
 ## Materials
 
 *Copy from `game/src/materials.rs` and `game/shaders/materials/`.*

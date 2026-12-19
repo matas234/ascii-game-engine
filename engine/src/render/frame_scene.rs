@@ -4,7 +4,7 @@ use glam::{Affine3A, Mat4, Vec3};
 
 use super::frame_layout::{
     FrameUniform, ItemRecord, JointRecord, LightRecord, MOST_FIELD_AREAS, MOST_MIRRORS,
-    MaterialRecord, NO_JOINTS, rows,
+    MaterialRecord, NO_JOINTS, WindRecord, rows,
 };
 use super::glyph_grid::GridView;
 use super::shadow::ShadowView;
@@ -396,11 +396,12 @@ fn uniform(
         ground_ambient: world.sky.ground_ambient,
         orthographic: view.orthographic.into(),
         size: view.size,
-        wind: world.wind.to_array(),
+        padding: [0; 2],
+        wind: WindRecord::new(&world.wind, world.gust_drift_between(between)),
         mirror_planes: [[0.0; 4]; MOST_MIRRORS],
         field_areas: [[0.0; 4]; MOST_FIELD_AREAS],
     }
 }
 
 // The layouts promise this; a mismatch would scramble every shader's input.
-const _: () = assert!(size_of::<FrameUniform>() == 3 * size_of::<Mat4>() + 144 + 320);
+const _: () = assert!(size_of::<FrameUniform>() == 3 * size_of::<Mat4>() + 176 + 320);

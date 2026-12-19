@@ -1,5 +1,19 @@
 // What every pass may read: the camera, the items drawn, materials and lights.
 
+struct Wind {
+    // Along the ground, 1 long.
+    towards: vec2f,
+    // Metres a second, on average.
+    strength: f32,
+    gusts: f32,
+    volatility: f32,
+    gusts_per_metre: f32,
+    // How many gusts have passed over a point.
+    travelled: f32,
+    // How many times the pattern of gusts has turned into another one.
+    changed: f32,
+}
+
 struct Frame {
     view_projection: mat4x4f,
     inverse_view_projection: mat4x4f,
@@ -23,8 +37,8 @@ struct Frame {
     ground_ambient: vec3f,
     orthographic: u32,
     size: vec2u,
-    // Metres a second along the ground, between gusts.
-    wind: vec2f,
+    padding: vec2u,
+    wind: Wind,
     mirror_planes: array<vec4f, 4>,
     field_areas: array<vec4f, 16>,
 }

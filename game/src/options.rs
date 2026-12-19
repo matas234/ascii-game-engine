@@ -9,7 +9,7 @@ usage: game                        play
        game benchmark [SHOT]       measure the frame time
 
 SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS
-      --action jump|strike  --show sheet";
+      --action jump|strike  --show sheet|wind  --wind STRENGTH";
 
 pub enum Mode {
     Play,
@@ -29,7 +29,15 @@ pub struct Shot {
     pub pixels_per_metre: f32,
     /// What the hero keeps doing besides walking.
     pub action: Option<Action>,
-    pub shows_sheet: bool,
+    pub window: Option<Window>,
+    /// Metres a second, if not the level's own.
+    pub wind: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Window {
+    Sheet,
+    Wind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +65,8 @@ impl Default for Shot {
             seconds: 1.0,
             pixels_per_metre: 64.0,
             action: None,
-            shows_sheet: false,
+            window: None,
+            wind: None,
         }
     }
 }
@@ -103,8 +112,8 @@ fn set(shot: &mut Shot, option: &str, value: &str) -> Result<(), OptionError> {
         "--walk" => shot.walk = point()?,
         "--seconds" => shot.seconds = number()?,
         "--zoom" => shot.pixels_per_metre = number()?,
-        "--show" if value == "sheet" => shot.shows_sheet = true,
-        "--show" => return Err(bad_value()),
+        "--show" => shot.window = Some(window(value).ok_or_else(bad_value)?),
+        "--wind" => shot.wind = Some(number()?),
         "--action" => shot.action = Some(action(value).ok_or_else(bad_value)?),
         _ => return Err(OptionError::Unknown(option.to_owned())),
     }
@@ -115,6 +124,14 @@ fn action(name: &str) -> Option<Action> {
     match name {
         "jump" => Some(Action::Jump),
         "strike" => Some(Action::Strike),
+        _ => None,
+    }
+}
+
+fn window(name: &str) -> Option<Window> {
+    match name {
+        "sheet" => Some(Window::Sheet),
+        "wind" => Some(Window::Wind),
         _ => None,
     }
 }

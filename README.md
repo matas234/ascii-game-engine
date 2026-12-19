@@ -32,6 +32,7 @@ cargo run --release -p game
 | W A S D | walk, with Shift to run |
 | Space | jump |
 | F or left click | swing the sword |
+| G | change the wind |
 | Q E | turn the camera |
 | Mouse wheel | zoom |
 | F11 | fullscreen |

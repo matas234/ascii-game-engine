@@ -26,7 +26,7 @@ pub fn show(world: &World, hero: &Hero, ui: &mut Ui) {
             .shifted(0, -1)
             .backdrop(SMOKED);
         ui.panel(hint, |ui| {
-            ui.text("WASD walk   Shift run   Space jump   F strike   C character");
+            ui.text("WASD walk  Shift run  Space jump  F strike  C character  G wind");
         });
     }
 }
