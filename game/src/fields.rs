@@ -9,6 +9,8 @@ pub struct Ripples {
     pub stiffness: f32,
     /// The share of motion left after each step.
     pub damping: f32,
+    /// How strongly water is pulled back to its resting height.
+    pub level: f32,
 }
 
 impl FieldRule for Ripples {

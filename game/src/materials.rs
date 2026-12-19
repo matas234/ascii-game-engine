@@ -103,6 +103,9 @@ pub struct Water {
     pub ripples: FieldId,
     /// How rough the water is when nothing touches it.
     pub swell: f32,
+    /// How strongly the height of a wave shows.
+    pub crests: f32,
+    pub foam: Vec3,
     pub sky: Vec3,
     /// The middle of the water, on the ground.
     pub middle: Vec2,
@@ -193,6 +196,8 @@ pub fn add_level_materials(world: &mut World, ripples: FieldId, trampling: Field
     let water = Water {
         ripples,
         swell: 0.12,
+        crests: 14.0,
+        foam: vec3(0.4, 0.6, 0.75),
         sky: vec3(0.03, 0.07, 0.14),
         middle: vec2(-4.0, 1.0),
         moon: vec2(0.1, 0.15),

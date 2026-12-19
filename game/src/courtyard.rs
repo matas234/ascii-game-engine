@@ -62,8 +62,9 @@ impl Courtyard {
     fn build(world: &mut World) -> Result<Self, CourtyardError> {
         let level = Level::load(asset("levels/courtyard.blend"))?;
         let waves = Ripples {
-            stiffness: 0.5,
-            damping: 0.992,
+            stiffness: 0.4,
+            damping: 0.994,
+            level: 0.004,
         };
         let pond = Area::around(vec2(-4.0, 1.0), Vec2::splat(13.0));
         let everywhere = Area::around(Vec2::ZERO, Vec2::splat(40.0));

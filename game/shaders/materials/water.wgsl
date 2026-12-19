@@ -31,12 +31,13 @@ fn glyph(surface: Surface, settings: Settings) -> Glyph {
     colour += surface.colour * surface.light * 0.5;
 
     let height = field(settings.ripples, ground).x;
-    let crest = saturate(length(waves) * 1.2 + abs(height) * 3.0);
-    colour += vec3f(0.5, 0.7, 0.8) * crest * crest * (surface.light + 0.1);
+    let crest = clamp(height * settings.crests, -1.0, 1.0);
+    colour *= 1.0 + crest * 0.6;
+    colour += settings.foam * max(crest, 0.0) * (surface.light + 0.15);
     // Short dashes that drift sideways, each row at its own pace.
     let row = floor(surface.position.x * 3.1 - surface.position.y * 3.1);
     let drift = noise(vec2f(dot(ground, vec2f(1.1, 0.9)) + surface.seconds * 0.3, row));
-    let bright = pow(saturate(luminance(colour) * 1.3 + crest * 0.4), 0.5);
-    let shape = pick(" .--~~==≈", bright * mix(0.55, 1.25, drift));
+    let bright = pow(saturate(luminance(colour) * 1.3), 0.5);
+    let shape = pick(" .--~~==≈", bright * mix(0.55, 1.25, drift) + crest * 0.35);
     return glyph_of(shape, colour * 1.6);
 }
