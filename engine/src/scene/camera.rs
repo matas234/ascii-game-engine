@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 use glam::camera::rh::{proj, view};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{DVec3, Mat4, Vec2, Vec3};
 
 use crate::glyph::CellSize;
 
@@ -42,7 +42,11 @@ pub struct ViewAxes {
 /// A camera fixed to a screen size and snapped to its pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
-    pub projection: Mat4,
+    /// Takes local points, which count from `origin`.
+    pub(crate) projection: Mat4,
+    /// Whole metres near the focus. Far out in the world, `f32` is too coarse to
+    /// multiply places by the projection.
+    pub(crate) origin: Vec3,
     pub axes: ViewAxes,
     /// The camera's position. Far behind the scene when orthographic.
     pub eye: Vec3,
@@ -197,7 +201,13 @@ impl Camera {
         pin: Vec3,
     ) -> View {
         let axes = self.axes();
-        let focus = snapped(self.focus, pin, &axes, pixels_per_metre);
+        let origin = self.focus.round();
+        let pixels = Pixels {
+            axes,
+            per_metre: pixels_per_metre,
+            from_pin: origin.as_dvec3() - pin.as_dvec3(),
+        };
+        let focus = pixels.snapped(self.focus - origin);
         let eye = focus - axes.forward * DEPTH_REACH;
         // An odd size would put the focus between two pixels, so the halves are
         // rounded apart to keep the pin on a pixel's corner.
@@ -208,8 +218,9 @@ impl Camera {
         let lens = proj::directx::orthographic(-left, right, -bottom, top, 0.0, depth);
         View {
             projection: lens * view::look_to_mat4(eye, axes.forward, axes.up),
+            origin,
             axes,
-            eye,
+            eye: eye + origin,
             size,
             orthographic: true,
             pixels_per_metre,
@@ -224,7 +235,8 @@ impl Camera {
         distance: f32,
     ) -> View {
         let axes = self.axes();
-        let eye = self.focus - axes.forward * distance;
+        let origin = self.focus.round();
+        let eye = self.focus - origin - axes.forward * distance;
         let [width, height] = size.map(|side| side.max(1) as f32);
         let far = distance + 2.0 * DEPTH_REACH;
         let lens =
@@ -232,8 +244,9 @@ impl Camera {
         let height_at_focus = 2.0 * distance * (field_of_view / 2.0).tan();
         View {
             projection: lens * view::look_to_mat4(eye, axes.forward, axes.up),
+            origin,
             axes,
-            eye,
+            eye: eye + origin,
             size,
             orthographic: false,
             pixels_per_metre: height / height_at_focus,
@@ -242,25 +255,46 @@ impl Camera {
     }
 }
 
-/// Moves a point by less than a pixel so it lands whole pixels away from `pin`.
-fn snapped(point: Vec3, pin: Vec3, axes: &ViewAxes, pixels_per_metre: f32) -> Vec3 {
-    let correction = |axis: Vec3| {
-        let pixels = (point - pin).dot(axis) * pixels_per_metre;
-        axis * ((pixels.round() - pixels) / pixels_per_metre)
-    };
-    point + correction(axes.right) + correction(axes.up)
+/// The pixels of an orthographic view, laid out in the world.
+struct Pixels {
+    axes: ViewAxes,
+    per_metre: f32,
+    /// The way from a point on a pixel's corner to the origin of local points.
+    from_pin: DVec3,
+}
+
+impl Pixels {
+    /// Moves a local point by less than a pixel so it lands on a pixel's corner.
+    fn snapped(&self, local: Vec3) -> Vec3 {
+        let per_metre = f64::from(self.per_metre);
+        let from_pin = self.from_pin + local.as_dvec3();
+        let correction = |axis: Vec3| {
+            let pixels = from_pin.dot(axis.as_dvec3()) * per_metre;
+            axis * ((pixels.round() - pixels) / per_metre) as f32
+        };
+        local + correction(self.axes.right) + correction(self.axes.up)
+    }
 }
 
 impl View {
+    /// The point counted from `origin`.
+    pub(crate) fn local(&self, point: Vec3) -> Vec3 {
+        point - self.origin
+    }
+
     /// Where a point lands on screen, in pixels from the top left.
     pub fn to_pixels(&self, point: Vec3) -> Vec2 {
-        let clip = self.projection.project_point3(point).truncate();
+        self.local_to_pixels(self.local(point))
+    }
+
+    pub(crate) fn local_to_pixels(&self, local: Vec3) -> Vec2 {
+        let clip = self.projection.project_point3(local).truncate();
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
         (clip * Vec2::new(0.5, -0.5) + 0.5) * size
     }
 
-    /// The point under a pixel that is as deep in the picture as another point.
-    pub(crate) fn point_under(&self, pixel: Vec2, beside: Vec3) -> Vec3 {
+    /// The local point under a pixel that is as deep in the picture as another one.
+    pub(crate) fn local_under(&self, pixel: Vec2, beside: Vec3) -> Vec3 {
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
         let clip = (pixel / size * 2.0 - 1.0) * Vec2::new(1.0, -1.0);
         let depth = self.projection.project_point3(beside).z;
@@ -281,25 +315,38 @@ impl View {
     /// Moves a point by less than a pixel so that things which follow the camera
     /// or cross the screen rasterise the same way in every frame.
     pub fn snapped(&self, point: Vec3) -> Vec3 {
+        self.local_snapped(self.local(point)) + self.origin
+    }
+
+    pub(crate) fn local_snapped(&self, local: Vec3) -> Vec3 {
+        let pixels = Pixels {
+            axes: self.axes,
+            per_metre: self.pixels_per_metre,
+            from_pin: self.origin.as_dvec3() - self.pin.as_dvec3(),
+        };
         match self.orthographic {
-            true => snapped(point, self.pin, &self.axes, self.pixels_per_metre),
-            false => point,
+            true => pixels.snapped(local),
+            false => local,
         }
     }
 
     /// Whether a ball may be visible.
     pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
+        self.sees_local(self.local(centre), radius)
+    }
+
+    pub(crate) fn sees_local(&self, centre: Vec3, radius: f32) -> bool {
         let [width, height] = self.size.map(|side| side as f32);
         if !self.orthographic {
             return self.is_in_front(centre, radius);
         }
         let reach = radius * self.pixels_per_metre;
-        let at = self.to_pixels(centre);
+        let at = self.local_to_pixels(centre);
         at.x > -reach && at.y > -reach && at.x < width + reach && at.y < height + reach
     }
 
     fn is_in_front(&self, centre: Vec3, radius: f32) -> bool {
-        (centre - self.eye).dot(self.axes.forward) > -radius
+        (centre - self.local(self.eye)).dot(self.axes.forward) > -radius
     }
 
     /// The point under a pixel on the level plane at `height`, such as where the
@@ -311,7 +358,8 @@ impl View {
         let near = unproject.project_point3(clip.extend(0.0));
         let direction = unproject.project_point3(clip.extend(1.0)) - near;
         let is_level = direction.z.abs() < f32::EPSILON;
-        (!is_level).then(|| near + direction * ((height - near.z) / direction.z))
+        let depth = (height - self.origin.z - near.z) / direction.z;
+        (!is_level).then(|| near + direction * depth + self.origin)
     }
 }
 

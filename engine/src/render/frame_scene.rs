@@ -68,7 +68,8 @@ pub(crate) struct Capacities {
     pub anchors: u32,
 }
 
-/// An object ready to be drawn, once for itself and once for each mirror.
+/// An object ready to be drawn, once for itself and once for each mirror. Its place is
+/// local to the view.
 struct Placed<'a> {
     stored: &'a StoredModel,
     textures: &'a TexturePool,
@@ -180,8 +181,9 @@ impl FrameScene {
         between: f32,
     ) -> Placed<'a> {
         let mut transform = object.between(between);
+        transform.position = view.local(transform.position);
         if object.role == Role::Actor {
-            transform.position = view.snapped(transform.position);
+            transform.position = view.local_snapped(transform.position);
         }
         let first_joint = match stored.model.rig() {
             Some(rig) => self.add_joints(rig, &object.pose(rig, between)),
@@ -283,7 +285,7 @@ impl FrameScene {
             Role::Scenery => self.scenery_grid,
             Role::Actor => {
                 let origin = reflection.transform_point3(object.origin);
-                view.to_pixels(origin).round().as_ivec2().to_array()
+                view.local_to_pixels(origin).round().as_ivec2().to_array()
             }
         }
     }
@@ -328,7 +330,7 @@ impl Placed<'_> {
         let bounds = self.stored.model.bounds();
         let matrix = *reflection * self.matrix;
         let scale = self.matrix.x_axis.length();
-        view.sees(
+        view.sees_local(
             matrix.transform_point3(bounds.centre),
             bounds.radius * scale,
         )
@@ -378,7 +380,7 @@ fn uniform(
 ) -> FrameUniform {
     // How far depth moves over one metre into the screen, at the focus.
     let depth_at = |point: Vec3| view.projection.project_point3(point).z;
-    let focus = camera.focus;
+    let focus = view.local(camera.focus);
     let depth_per_metre = depth_at(focus + view.axes.forward) - depth_at(focus);
     FrameUniform {
         view_projection: view.projection,
@@ -390,7 +392,7 @@ fn uniform(
         pixels_per_metre: view.pixels_per_metre,
         forward: view.axes.forward,
         depth_per_metre,
-        eye: view.eye,
+        eye: view.local(view.eye),
         light_count: 0,
         sun_direction: world.sky.sun_direction.normalize_or(Vec3::NEG_Z),
         glyph_capacity: capacities.glyphs,
@@ -402,6 +404,8 @@ fn uniform(
         orthographic: view.orthographic.into(),
         size: view.size,
         padding: [0; 2],
+        origin: view.origin,
+        more_padding: 0,
         wind: WindRecord::new(&world.wind, world.gust_drift_between(between)),
         mirror_planes: [[0.0; 4]; MOST_MIRRORS],
         field_areas: [[0.0; 4]; MOST_FIELD_AREAS],
@@ -409,4 +413,4 @@ fn uniform(
 }
 
 // The layouts promise this; a mismatch would scramble every shader's input.
-const _: () = assert!(size_of::<FrameUniform>() == 3 * size_of::<Mat4>() + 176 + 320);
+const _: () = assert!(size_of::<FrameUniform>() == 3 * size_of::<Mat4>() + 192 + 320);

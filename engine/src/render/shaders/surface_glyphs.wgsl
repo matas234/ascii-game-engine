@@ -96,7 +96,7 @@ fn unmirrored(place: Place, mirror: u32) -> Place {
         return place;
     }
     let plane = frame.mirror_planes[mirror - 1u];
-    let height = dot(plane, vec4f(place.position, 1.0));
+    let height = dot(plane, vec4f(place.position - frame.origin, 1.0));
     return Place(
         place.position - 2.0 * height * plane.xyz,
         reflect(place.normal, plane.xyz),

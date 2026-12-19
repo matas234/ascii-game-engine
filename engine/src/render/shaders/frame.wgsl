@@ -14,6 +14,9 @@ struct Wind {
     changed: f32,
 }
 
+// Far out in the world, f32 is too coarse to multiply places by a matrix. So the
+// matrices, the eye, the mirrors and the items have local points, which count from
+// `origin`. Everything else is in the world.
 struct Frame {
     view_projection: mat4x4f,
     inverse_view_projection: mat4x4f,
@@ -38,6 +41,9 @@ struct Frame {
     orthographic: u32,
     size: vec2u,
     padding: vec2u,
+    // Whole metres, near what the camera looks at.
+    origin: vec3f,
+    more_padding: u32,
     wind: Wind,
     mirror_planes: array<vec4f, 4>,
     field_areas: array<vec4f, 16>,
@@ -45,7 +51,7 @@ struct Frame {
 
 // One part of one object.
 struct Item {
-    // The rows of the matrix from the model to the world.
+    // The rows of the matrix from the model to local points.
     rows: array<vec4f, 3>,
     grid_origin: vec2i,
     material: u32,
@@ -112,12 +118,12 @@ fn transform_direction(rows: array<vec4f, 3>, direction: vec3f) -> vec3f {
 fn pixel_to_world(pixel: vec2f, depth: f32) -> vec3f {
     let clip = (pixel / vec2f(frame.size) * 2.0 - 1.0) * vec2f(1.0, -1.0);
     let point = frame.inverse_view_projection * vec4f(clip, depth, 1.0);
-    return point.xyz / point.w;
+    return point.xyz / point.w + frame.origin;
 }
 
 // Pixels from the top left, and depth.
 fn world_to_pixel(point: vec3f) -> vec3f {
-    let clip = frame.view_projection * vec4f(point, 1.0);
+    let clip = frame.view_projection * vec4f(point - frame.origin, 1.0);
     let device = clip.xyz / clip.w;
     let screen = (device.xy * vec2f(0.5, -0.5) + 0.5) * vec2f(frame.size);
     return vec3f(screen, device.z);

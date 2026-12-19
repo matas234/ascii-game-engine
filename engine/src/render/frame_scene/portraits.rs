@@ -74,7 +74,8 @@ impl FrameScene {
         let object = world.object(portrait.object)?;
         let stored = world.models().get(object.model)?;
         let middle = (area.low + area.high).as_vec2() / 2.0;
-        let origin = self.view.point_under(middle, self.camera.focus);
+        let focus = self.view.local(self.camera.focus);
+        let origin = self.view.local_under(middle, focus);
         let first_joint = match stored.model.rig() {
             Some(rig) => self.add_joints(rig, &object.pose(rig, between)),
             None => NO_JOINTS,

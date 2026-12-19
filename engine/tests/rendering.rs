@@ -1,5 +1,8 @@
 //! Draws small worlds without a window and looks at the pixels. Needs a graphics card.
 
+#[path = "rendering/levels.rs"]
+mod levels;
+
 use std::error::Error;
 use std::sync::Arc;
 

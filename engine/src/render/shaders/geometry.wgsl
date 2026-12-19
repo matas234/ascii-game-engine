@@ -12,6 +12,7 @@ struct VertexInput {
 
 struct Varyings {
     @builtin(position) clip: vec4f,
+    // Local, as are all vertices here until a material sees them.
     @location(0) position: vec3f,
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
@@ -47,9 +48,17 @@ fn placed_vertex(input: VertexInput) -> Vertex {
     vertex.normal = normalize(transform_direction(item.rows, vertex.normal));
     let settings = materials[item.material].settings;
     if item.portrait_metre == 0.0 {
-        return displaced(vertex, settings);
+        return displaced_in_world(vertex, settings);
     }
     return displaced_in_portrait(vertex, item, settings);
+}
+
+// Adds only the difference, so that what a material leaves alone is not rounded.
+fn displaced_in_world(vertex: Vertex, settings: u32) -> Vertex {
+    let place = vertex.position + frame.origin;
+    var moved = displaced(Vertex(place, vertex.normal, vertex.uv), settings);
+    moved.position = vertex.position + (moved.position - place);
+    return moved;
 }
 
 // As far as it would move in the world, for the size that the portrait has.
@@ -101,8 +110,9 @@ fn surface_targets(in: Varyings) -> Targets {
     );
     var normal = normalize(in.normal);
     normal = select(normal, -normal, dot(normal, towards) < 0.0);
+    let position = in.position + frame.origin;
     let pixel = painted(
-        Pixel(in.position, normal, in.uv, in.colour * texture_colour(in.uv, item)),
+        Pixel(position, normal, in.uv, in.colour * texture_colour(in.uv, item)),
         materials[item.material].settings,
     );
     return Targets(
