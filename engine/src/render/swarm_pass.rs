@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
@@ -11,16 +12,7 @@ use super::growing_buffer::GrowingBuffer;
 use super::pipelines::{self, layout};
 use super::shader_modules::{GameShader, ShaderError, ShaderModules};
 use crate::material::Shader;
-use crate::scene::{Root, StoredSwarm, SwarmId, World};
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct RootRecord {
-    position: Vec3,
-    colour: [u8; 4],
-    normal: Vec3,
-    padding: u32,
-}
+use crate::scene::{PackedRoot, StoredSwarm, SwarmId, World};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -29,6 +21,8 @@ struct SwarmRecord {
     settings: u32,
     size: u32,
     seed: u32,
+    place: Vec3,
+    padding: u32,
 }
 
 /// Places and shades the free glyphs of every swarm.
@@ -41,6 +35,8 @@ pub(crate) struct SwarmPass {
 struct UploadedSwarm {
     shader: Shader,
     count: u32,
+    source: Arc<[PackedRoot]>,
+    roots: wgpu::Buffer,
     record: GrowingBuffer,
     bindings: Bindings,
 }
@@ -69,18 +65,23 @@ impl SwarmPass {
         world: &World,
         scene: &mut FrameScene,
     ) -> Result<(), ShaderError> {
-        self.swarms
-            .retain(|id, _| world.swarms.iter().any(|(other, _)| other == *id));
+        self.swarms.retain(|id, _| world.swarms.contains(*id));
         for (id, swarm) in world.swarms.iter() {
-            let uploaded = self
-                .swarms
-                .entry(id)
-                .or_insert_with(|| UploadedSwarm::new(gpu, swarm));
+            if !self.swarms.contains_key(&id) {
+                let roots = self.roots_of(gpu, swarm);
+                let uploaded = UploadedSwarm::new(gpu, swarm, roots);
+                self.swarms.insert(id, uploaded);
+            }
+            let Some(uploaded) = self.swarms.get_mut(&id) else {
+                continue;
+            };
             let record = SwarmRecord {
                 count: uploaded.count,
                 settings: scene.settings.len() as u32,
                 size: scene.camera.glyph_size(swarm.size, &scene.view).index() as u32,
                 seed: 0,
+                place: swarm.place,
+                padding: 0,
             };
             uploaded.record.write(gpu, &[record]);
             scene.settings.extend(&swarm.settings);
@@ -97,6 +98,15 @@ impl SwarmPass {
             self.pipelines.insert(swarm.shader, pipeline);
         }
         Ok(())
+    }
+
+    /// Copies of a swarm, such as those in copies of a level, share their roots.
+    fn roots_of(&self, gpu: &Gpu, swarm: &StoredSwarm) -> wgpu::Buffer {
+        let mut uploaded = self.swarms.values();
+        match uploaded.find(|other| Arc::ptr_eq(&other.source, &swarm.roots)) {
+            Some(copy) => copy.roots.clone(),
+            None => upload_roots(gpu, &swarm.roots),
+        }
     }
 
     pub fn encode(
@@ -132,24 +142,28 @@ impl SwarmPass {
 }
 
 impl UploadedSwarm {
-    fn new(gpu: &Gpu, swarm: &StoredSwarm) -> Self {
-        use wgpu::BufferUsages as Usage;
-        let records: Vec<RootRecord> = swarm.roots.iter().map(root_record).collect();
-        let mut roots = GrowingBuffer::new(gpu, "roots", Usage::STORAGE);
-        roots.write(gpu, &records);
-        let record = GrowingBuffer::new(gpu, "swarm", Usage::UNIFORM);
+    fn new(gpu: &Gpu, swarm: &StoredSwarm, roots: wgpu::Buffer) -> Self {
+        let record = GrowingBuffer::new(gpu, "swarm", wgpu::BufferUsages::UNIFORM);
         let bindings = Bindings::compute(
             &gpu.device,
             "swarm",
-            &[Slot::Storage(&roots.buffer), Slot::Uniform(&record.buffer)],
+            &[Slot::Storage(&roots), Slot::Uniform(&record.buffer)],
         );
         Self {
             shader: swarm.shader,
-            count: records.len() as u32,
+            count: swarm.roots.len() as u32,
+            source: swarm.roots.clone(),
+            roots,
             record,
             bindings,
         }
     }
+}
+
+fn upload_roots(gpu: &Gpu, roots: &[PackedRoot]) -> wgpu::Buffer {
+    let mut uploaded = GrowingBuffer::new(gpu, "roots", wgpu::BufferUsages::STORAGE);
+    uploaded.write(gpu, roots);
+    uploaded.buffer
 }
 
 fn swarm_pipeline(
@@ -169,14 +183,4 @@ fn swarm_pipeline(
         &module,
         "shade_swarm",
     ))
-}
-
-fn root_record(root: &Root) -> RootRecord {
-    let colour = (root.colour.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round();
-    RootRecord {
-        position: root.position,
-        colour: [colour.x as u8, colour.y as u8, colour.z as u8, 255],
-        normal: root.normal,
-        padding: 0,
-    }
 }

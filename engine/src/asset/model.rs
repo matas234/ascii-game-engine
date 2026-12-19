@@ -83,6 +83,10 @@ impl Model {
         self.0.rig.as_ref()
     }
 
+    pub(crate) fn material_names(&self) -> impl Iterator<Item = &str> {
+        self.parts().iter().map(|part| part.material.as_str())
+    }
+
     pub(crate) fn bounds(&self) -> Bounds {
         self.0.bounds
     }

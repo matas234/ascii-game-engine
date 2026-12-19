@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use super::JointId;
+use super::{JointId, ObjectId};
 
 slotmap::new_key_type! {
     /// Names a light in a world.
@@ -44,6 +44,19 @@ impl Light {
             radius: 8.0,
             casts_shadows: false,
         }
+    }
+
+    /// One on a joint stays there.
+    pub(crate) fn moved(self, by: Vec3) -> Self {
+        let place = match self.place {
+            LightPlace::At(position) => LightPlace::At(position + by),
+            LightPlace::Joint(joint) => LightPlace::Joint(joint),
+        };
+        Self { place, ..self }
+    }
+
+    pub(crate) fn is_on(&self, object: ObjectId) -> bool {
+        matches!(&self.place, LightPlace::Joint(joint) if joint.object == object)
     }
 
     pub fn coloured(self, colour: Vec3) -> Self {

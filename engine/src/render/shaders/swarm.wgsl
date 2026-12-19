@@ -29,6 +29,9 @@ struct Swarm {
     settings: u32,
     size: u32,
     seed: u32,
+    // Where the roots count from.
+    place: vec3f,
+    padding: u32,
 }
 
 @group(3) @binding(0) var<storage, read> stored_roots: array<StoredRoot>;
@@ -55,7 +58,7 @@ fn shade_swarm(
     let stored = stored_roots[index];
     let seed = index + swarm.seed;
     let root = Root(
-        stored.position,
+        stored.position + swarm.place,
         stored.normal,
         unpack4x8unorm(stored.colour).rgb,
         random(seed),

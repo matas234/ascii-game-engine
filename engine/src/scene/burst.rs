@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use glam::Vec3;
-use slotmap::SlotMap;
 
+use super::registry::Registry;
 use crate::glyph::CellSize;
 use crate::material::{Settings, Shader};
 
@@ -42,7 +42,7 @@ pub struct Burst {
 /// costs the CPU the same however many it has.
 #[derive(Default)]
 pub struct Bursts {
-    kinds: SlotMap<BurstId, StoredBursts>,
+    kinds: Registry<BurstId, StoredBursts>,
     seconds: f32,
     set_off: u32,
 }
@@ -83,6 +83,14 @@ impl Bursts {
 
     pub fn remove(&mut self, id: BurstId) {
         self.kinds.remove(id);
+    }
+
+    pub(super) fn start_list(&mut self) {
+        self.kinds.start_list();
+    }
+
+    pub(super) fn end_list(&mut self) -> Vec<BurstId> {
+        self.kinds.end_list()
     }
 
     /// Lets particles fly from now on. Nothing happens if the kind was removed.

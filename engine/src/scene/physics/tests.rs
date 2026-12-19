@@ -199,6 +199,16 @@ fn an_object_the_game_moves_takes_its_body_along() {
 }
 
 #[test]
+fn a_ray_finds_a_new_body_at_once_and_a_removed_one_no_more() {
+    let mut world = World::default();
+    let down = |world: &World| world.cast_ray(Vec3::Z * 5.0, Vec3::NEG_Z, 10.0);
+    let id = add(&mut world, Vec3::ONE, Vec3::ZERO, &SOLID);
+    assert_eq!(down(&world).map(|hit| hit.object), Some(id));
+    world.despawn(id);
+    assert_eq!(down(&world), None);
+}
+
+#[test]
 fn a_despawned_object_blocks_nothing() {
     let mut world = World::default();
     let id = add(&mut world, Vec3::ONE, Vec3::ZERO, &SOLID);

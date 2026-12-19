@@ -1,7 +1,6 @@
 use engine::prelude::*;
 
-use crate::courtyard::{CourtyardError, asset};
-use crate::materials;
+use crate::courtyard::CourtyardError;
 
 const PLACE: Vec3 = vec3(-13.4, -10.0, 1.5);
 /// The file is in centimetres.
@@ -13,12 +12,10 @@ pub struct Fox {
 }
 
 impl Fox {
-    pub fn spawn(world: &mut World) -> Result<Self, CourtyardError> {
-        materials::add_fox_materials(world);
-        let fox = Model::load(asset("models/fox.glb"))?;
+    pub fn spawn(world: &mut World, fox: &Model) -> Result<Self, CourtyardError> {
         let survey = fox.rig().and_then(|rig| rig.clip("Survey"));
         let survey = survey.ok_or(CourtyardError::FoxClip("Survey"))?;
-        let model = world.add_model(fox)?;
+        let model = world.add_model(fox.clone())?;
         let transform = Transform {
             position: PLACE,
             rotation: Quat::from_rotation_z(1.0),

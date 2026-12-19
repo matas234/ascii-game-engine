@@ -1,15 +1,15 @@
-use std::collections::HashMap;
-
 use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
 
+use super::level::{Belongings, LevelId, PlacedLevel};
+use super::registry::Registry;
 use super::{
     Body, BodyError, Bursts, Camera, Crossing, Fields, Footing, GustDrift, JointError,
     JointId, Light, LightId, ModelId, Models, Object, ObjectId, Physics, RayHit,
     Skeletons, Sky, StoredModel, Swarms, Touch, Transform, UnknownMaterial, Water,
     WaterId, Wind, Zone, ZoneId,
 };
-use crate::asset::{Level, Model};
+use crate::asset::Model;
 use crate::material::Materials;
 
 /// Everything that exists in a game.
@@ -25,10 +25,11 @@ pub struct World {
     pub bursts: Bursts,
     pub wind: Wind,
     gust_drift: GustDrift,
-    models: Models,
-    objects: SlotMap<ObjectId, Object>,
-    lights: SlotMap<LightId, Light>,
-    physics: Physics,
+    pub(super) models: Models,
+    pub(super) objects: Registry<ObjectId, Object>,
+    pub(super) lights: Registry<LightId, Light>,
+    pub(super) levels: Registry<LevelId, PlacedLevel>,
+    pub(super) physics: Physics,
     seconds: f32,
     tick_seconds: f32,
 }
@@ -51,32 +52,15 @@ impl World {
         self.models.remove(id);
     }
 
-    /// Adds a level's models and places its objects as scenery. The result finds an
-    /// object by its name in Blender.
-    pub fn add_level(
-        &mut self,
-        level: &Level,
-    ) -> Result<HashMap<String, ObjectId>, UnknownMaterial> {
-        let models = level
-            .models
-            .iter()
-            .map(|model| self.add_model(model.clone()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let place = |object: &crate::asset::LevelObject| {
-            let model = models.get(object.model)?;
-            let scenery = Object::scenery(*model).placed(object.transform);
-            Some((object.name.clone(), self.spawn(scenery)))
-        };
-        Ok(level.objects.iter().filter_map(place).collect())
-    }
-
     pub fn spawn(&mut self, object: Object) -> ObjectId {
         self.objects.insert(object)
     }
 
+    /// Removes an object, its body, and the zones and lights on its joints.
     pub fn despawn(&mut self, id: ObjectId) {
         self.objects.remove(id);
-        self.physics.remove(id);
+        self.physics.forget(id);
+        self.lights.retain(|_, light| !light.is_on(id));
     }
 
     pub fn object(&self, id: ObjectId) -> Option<&Object> {
@@ -105,7 +89,9 @@ impl World {
         let object = self.objects.get(id).ok_or(BodyError::UnknownObject)?;
         let model = self.models.get(object.model);
         let model = &model.ok_or(BodyError::UnknownObject)?.model;
-        self.physics.add(id, &object.transform, model, body)
+        let built = body.build(model, object.transform.scale)?;
+        self.physics.add(id, &object.transform, &built);
+        Ok(())
     }
 
     /// Walks a character along the ground for one update, in metres a second. Call it
@@ -152,7 +138,8 @@ impl World {
         self.physics.submerged(id)
     }
 
-    /// The first body in the way of a ray, as of the start of this update.
+    /// The first body in the way of a ray. New bodies are found at once, and others where
+    /// they were at the start of this update.
     pub fn cast_ray(&self, from: Vec3, direction: Vec3, reach: f32) -> Option<RayHit> {
         self.physics.cast_ray(from, direction, reach)
     }
@@ -209,6 +196,33 @@ impl World {
     pub(crate) fn camera_between(&self, amount: f32) -> Camera {
         let last = self.last_camera.unwrap_or(self.camera);
         last.gliding_to(&self.camera, amount)
+    }
+
+    /// Notes what is added from now on, for a level to own.
+    pub(super) fn start_lists(&mut self) {
+        self.objects.start_list();
+        self.models.start_list();
+        self.lights.start_list();
+        self.levels.start_list();
+        self.physics.start_lists();
+        self.swarms.start_list();
+        self.bursts.start_list();
+        self.fields.start_list();
+    }
+
+    pub(super) fn end_lists(&mut self) -> Belongings {
+        let (waters, zones) = self.physics.end_lists();
+        Belongings {
+            objects: self.objects.end_list(),
+            models: self.models.end_list(),
+            lights: self.lights.end_list(),
+            waters,
+            zones,
+            swarms: self.swarms.end_list(),
+            bursts: self.bursts.end_list(),
+            fields: self.fields.end_list(),
+            levels: self.levels.end_list(),
+        }
     }
 
     pub(crate) fn begin_tick(&mut self, seconds: f32) {

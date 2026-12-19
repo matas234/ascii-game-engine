@@ -24,6 +24,13 @@ impl Transform {
         Affine3A::from_scale_rotation_translation(scale, self.rotation, self.position)
     }
 
+    pub(crate) fn moved(self, by: Vec3) -> Self {
+        Self {
+            position: self.position + by,
+            ..self
+        }
+    }
+
     pub fn lerp(&self, other: &Self, amount: f32) -> Self {
         Self {
             position: self.position.lerp(other.position, amount),

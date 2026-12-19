@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 
 use glam::{Affine3A, Vec3};
 use rapier3d::prelude::{PhysicsWorld, QueryFilter, SharedShape};
-use slotmap::SlotMap;
 
 use super::convert::to_pose;
 use super::touches::object_of;
 use crate::asset::{Marker, PropertyError};
+use crate::scene::registry::Registry;
 use crate::scene::{JointId, ObjectId, Skeletons, Transform};
 
 slotmap::new_key_type! {
@@ -77,6 +77,15 @@ impl Zone {
         }
     }
 
+    /// One on a joint stays there.
+    pub(crate) fn moved(self, by: Vec3) -> Self {
+        let place = match self.place {
+            ZonePlace::At(transform) => ZonePlace::At(transform.moved(by)),
+            ZonePlace::Joint(joint) => ZonePlace::Joint(joint),
+        };
+        Self { place, ..self }
+    }
+
     /// Moves the region along the axes of its place. A joint's z axis runs along its
     /// bone.
     pub fn shifted(self, shift: Vec3) -> Self {
@@ -123,7 +132,7 @@ impl Region {
 /// so rays and walking need not know about them, and a body at rest is noticed too.
 #[derive(Default)]
 pub(super) struct Zones {
-    zones: SlotMap<ZoneId, WatchedZone>,
+    zones: Registry<ZoneId, WatchedZone>,
     crossings: Vec<Crossing>,
 }
 
@@ -142,6 +151,29 @@ impl Zones {
         self.zones.remove(id);
     }
 
+    /// Removes the zones on an object's joints.
+    pub fn remove_on(&mut self, object: ObjectId) {
+        self.zones
+            .retain(|_, watched| watched.zone.owner() != Some(object));
+    }
+
+    pub fn contains(&self, id: ZoneId) -> bool {
+        self.zones.contains_key(id)
+    }
+
+    #[cfg(test)]
+    pub fn count(&self) -> usize {
+        self.zones.len()
+    }
+
+    pub fn start_list(&mut self) {
+        self.zones.start_list();
+    }
+
+    pub fn end_list(&mut self) -> Vec<ZoneId> {
+        self.zones.end_list()
+    }
+
     pub fn crossings(&self) -> &[Crossing] {
         &self.crossings
     }
@@ -154,7 +186,7 @@ impl Zones {
     /// Finds out what crossed since the last time.
     pub fn watch(&mut self, rapier: &PhysicsWorld, skeletons: Skeletons) {
         self.crossings.clear();
-        for (zone, watched) in &mut self.zones {
+        for (zone, watched) in self.zones.iter_mut() {
             let now = watched.zone.overlapping(rapier, skeletons);
             let before = std::mem::replace(&mut watched.inside, now);
             let crossed =

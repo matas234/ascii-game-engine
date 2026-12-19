@@ -24,7 +24,6 @@ fn walk(
     seconds: f32,
 ) -> Result<Vec<Vec3>, Box<dyn Error>> {
     let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
-    stage.update(&Input::default());
     stage.game.place_hero(&mut stage.world, from);
     let input = Input::holding(keys.iter().copied());
     let updates = (seconds * UPDATES_PER_SECOND) as u32;
@@ -49,7 +48,6 @@ fn the_hero_climbs_into_the_chapel() -> TestResult {
 #[test]
 fn the_chapel_notices_the_hero() -> TestResult {
     let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
-    stage.update(&Input::default());
     stage.game.place_hero(&mut stage.world, vec2(9.5, 2.5));
     let input = Input::holding(NORTH);
     let mut visits = (0..180).map(|_| {
@@ -144,7 +142,6 @@ fn a_swing_sends_a_crate_flying() -> TestResult {
 fn the_dragon_bites_who_comes_too_close() -> TestResult {
     let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
     let idle = Input::default();
-    stage.update(&idle);
     let from = vec2(-14.0, 9.4);
     stage.game.place_hero(&mut stage.world, from);
     (0..180).for_each(|_| stage.update(&idle));

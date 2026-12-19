@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use engine::app::StageError;
-use engine::asset::{AssetError, LevelObject, Marker, PropertyError};
+use engine::asset::{AssetError, PropertyError};
 use engine::prelude::*;
 use engine::scene::{BodyError, JointError, Sky, TooManyFields, UnknownMaterial};
 
@@ -10,17 +10,14 @@ use crate::chapel::Chapel;
 use crate::dragon::Dragon;
 use crate::fields::{Sway, Trampling};
 use crate::fox::Fox;
+use crate::grounds::{self, Bending};
 use crate::hero::{Hero, HeroError, Walk};
 use crate::hud;
 use crate::materials;
 use crate::pond::{self, Pond, Wake};
 use crate::props::{ABYSS, Props};
 use crate::sheet::Sheet;
-use crate::swarms::{Embers, Fireflies, Flowers, Grass};
 use crate::weather::Weather;
-
-const BLADES_PER_SQUARE_METRE: f32 = 160.0;
-const FLOWERS_PER_SQUARE_METRE: f32 = 0.7;
 
 /// A moonlit courtyard with a chapel, a pond and a dragon.
 pub struct Courtyard {
@@ -59,11 +56,39 @@ pub enum CourtyardError {
     FoxClip(&'static str),
     #[error("the level has no marker called {0}")]
     MissingMarker(&'static str),
+    #[error("the level has no zone called {0}")]
+    MissingZone(&'static str),
+    #[error("the level is gone already")]
+    Gone,
     #[error("marker {marker} is wrong")]
     Marker {
         marker: String,
         source: PropertyError,
     },
+}
+
+/// The models of those who live in the courtyard.
+struct Animals {
+    dragon: Model,
+    fox: Model,
+}
+
+impl Animals {
+    fn load() -> Result<Self, CourtyardError> {
+        Ok(Self {
+            dragon: Model::load(asset("models/dragon.blend"))?,
+            fox: Model::load(asset("models/fox.glb"))?,
+        })
+    }
+
+    fn spawn(
+        &self,
+        world: &mut World,
+        level: LevelId,
+    ) -> Result<(Dragon, Fox), CourtyardError> {
+        let dragon = Dragon::spawn(world, &self.dragon, level)?;
+        Ok((dragon, Fox::spawn(world, &self.fox)?))
+    }
 }
 
 impl Courtyard {
@@ -72,34 +97,36 @@ impl Courtyard {
     }
 
     fn build(world: &mut World) -> Result<Self, CourtyardError> {
-        let level = Level::load(asset("levels/courtyard.blend"))?;
         let everywhere = Area::around(Vec2::ZERO, Vec2::splat(40.0));
         let ripples = world.fields.add(Pond::area(), Pond::waves())?;
         let trampling = world.fields.add(everywhere, Trampling { memory: 0.99 })?;
-
-        materials::add_level_materials(world, ripples);
-        build_walls(world, &level)?;
+        let sway = world.fields.add(everywhere, SPRINGY)?;
+        materials::add_all(world, ripples);
         world.sky = moonlight();
         world.wind = breeze();
-        let sway = world.fields.add(everywhere, SPRINGY)?;
-        grow_grass(world, &level, trampling, sway);
-        grow_flowers(world, &level, trampling, sway);
-        light_braziers(world, &level)?;
-        release_fireflies(world, find(&level, "Fireflies")?);
 
+        let level = grounds::fill(Bending { trampling, sway })?;
         let start = find(&level, "Player start")?.transform.position;
+        let animals = Animals::load()?;
+        let id = world.add_level(&level, Vec3::ZERO)?;
+        let spawned = world.add_to_level(id, |world| animals.spawn(world, id));
+        let (dragon, fox) = spawned.ok_or(CourtyardError::Gone)??;
+        let here = world.level(id).ok_or(CourtyardError::Gone)?;
+        let chapel = here.zone("Chapel");
+        let chapel = chapel.ok_or(CourtyardError::MissingZone("Chapel"))?;
+        let props = Props::of(here);
         world.camera.focus = start;
         Ok(Self {
             hero: spawn_hero(world, start)?,
-            dragon: Dragon::spawn(world, &level)?,
-            fox: Fox::spawn(world)?,
-            props: Props::place(world)?,
+            dragon,
+            fox,
+            props,
             start,
-            pond: Pond::fill(world, ripples),
+            pond: Pond::new(world, ripples),
             effects: Effects::add(world),
             trampling,
             wake: Wake::every(0.35),
-            chapel: Chapel::new(add_zone(world, &level, "Chapel")?),
+            chapel: Chapel::new(chapel),
             sheet: Sheet::default(),
             weather: Weather::default(),
             quits: false,
@@ -233,17 +260,7 @@ impl Game for Courtyard {
     }
 }
 
-fn build_walls(world: &mut World, level: &Level) -> Result<(), CourtyardError> {
-    let passable = &["water", "foliage", "drape"];
-    let pieces = world.add_level(level)?;
-    pieces.values().try_for_each(|&piece| {
-        world.add_body(piece, &Body::Solid { passable })?;
-        Ok(())
-    })
-}
-
 fn spawn_hero(world: &mut World, position: Vec3) -> Result<Hero, CourtyardError> {
-    materials::add_knight_materials(world);
     let knight = Model::load(asset("models/knight.blend"))?;
     let model = world.add_model(knight.clone())?;
     Ok(Hero::new(world, &knight, model, position)?)
@@ -296,96 +313,12 @@ fn breeze() -> Wind {
     }
 }
 
-fn turf_roots(level: &Level, per_square_metre: f32, seed: u64) -> Vec<Root> {
-    let roots_on = |object: &LevelObject| {
-        let model = &level.models[object.model];
-        Root::on_model(model, "turf", &object.transform, per_square_metre, seed)
-    };
-    level.objects.iter().flat_map(roots_on).collect()
-}
-
-fn grow_grass(world: &mut World, level: &Level, trampling: FieldId, sway: FieldId) {
-    let grass = Grass {
-        trampling,
-        sway,
-        height: 0.24,
-        fresh: vec3(0.16, 0.42, 0.17),
-        faded: vec3(0.26, 0.34, 0.24),
-        sparse_zoom: 64.0,
-        full_zoom: 120.0,
-    };
-    let roots = turf_roots(level, BLADES_PER_SQUARE_METRE, 1);
-    world.swarms.add(roots, grass);
-}
-
-fn grow_flowers(world: &mut World, level: &Level, trampling: FieldId, sway: FieldId) {
-    let flowers = Flowers {
-        trampling,
-        sway,
-        colour: vec3(0.75, 0.8, 0.66),
-        height: 0.32,
-        wide: 0.15,
-        sparse_zoom: 64.0,
-    };
-    let places = turf_roots(level, FLOWERS_PER_SQUARE_METRE, 2);
-    world.swarms.add(Flowers::roots(places), flowers);
-}
-
-fn light_braziers(world: &mut World, level: &Level) -> Result<(), CourtyardError> {
-    level.markers_named("Brazier light").try_for_each(|marker| {
-        let light = brazier_light(marker).map_err(|source| wrong(marker, source))?;
-        world.add_light(light);
-        let fire = marker.transform.position - Vec3::Z * 0.5;
-        let spread = vec3(0.3, 0.3, 0.1);
-        let roots = Root::in_box(fire - spread, fire + spread, 60, 5);
-        world.swarms.add(roots, Embers { height: 1.6 });
-        Ok(())
-    })
-}
-
-fn brazier_light(marker: &Marker) -> Result<Light, PropertyError> {
-    let properties = &marker.properties;
-    Ok(Light::at(marker.transform.position)
-        .coloured(properties.colour("colour")?)
-        .reaching(properties.number("radius")?)
-        .with_strength(properties.number("strength")? * 10.0)
-        .with_shadows())
-}
-
-fn release_fireflies(world: &mut World, marker: &Marker) {
-    let middle = marker.transform.position;
-    let reach = vec3(8.0, 8.0, 1.0);
-    let roots = Root::in_box(middle - reach, middle + reach, 90, 11);
-    let fireflies = Fireflies {
-        colour: vec3(0.75, 1.0, 0.25),
-        roam: 0.8,
-    };
-    world.swarms.add(roots, fireflies);
-}
-
 pub fn find<'a>(
     level: &'a Level,
     name: &'static str,
 ) -> Result<&'a Marker, CourtyardError> {
     let marker = level.marker(name);
     marker.ok_or(CourtyardError::MissingMarker(name))
-}
-
-pub fn add_zone(
-    world: &mut World,
-    level: &Level,
-    name: &'static str,
-) -> Result<ZoneId, CourtyardError> {
-    let marker = find(level, name)?;
-    let zone = Zone::from_marker(marker).map_err(|source| wrong(marker, source))?;
-    Ok(world.add_zone(zone))
-}
-
-fn wrong(marker: &Marker, source: PropertyError) -> CourtyardError {
-    CourtyardError::Marker {
-        marker: marker.name.clone(),
-        source,
-    }
 }
 
 pub fn asset(path: &str) -> PathBuf {

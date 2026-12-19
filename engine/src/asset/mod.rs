@@ -28,7 +28,8 @@ use std::path::{Path, PathBuf};
 use gltf_file::GltfFile;
 
 pub use error::AssetError;
-pub use level::{Level, LevelObject, Marker};
+pub(crate) use level::LevelFile;
+pub use level::Marker;
 pub(crate) use model::ModelKey;
 pub use model::{Model, ModelError, Part, Vertex};
 pub use properties::{Properties, PropertyError};

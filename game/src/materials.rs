@@ -204,7 +204,16 @@ impl Material for StainedGlass {
     const SHADER: Shader = shader!("shaders/materials/stained_glass.wgsl");
 }
 
-pub fn add_level_materials(world: &mut World, ripples: FieldId) {
+/// Adds those of everything that ever comes into the world. Adding one again would store
+/// it twice, so this is for the start only.
+pub fn add_all(world: &mut World, ripples: FieldId) {
+    add_level_materials(world, ripples);
+    add_knight_materials(world);
+    add_dragon_materials(world);
+    add_fox_materials(world);
+}
+
+fn add_level_materials(world: &mut World, ripples: FieldId) {
     let blocks = |width, height, brightness| Blocks {
         size: CellSize::Regular,
         block: vec2(width, height),
@@ -240,7 +249,7 @@ pub fn add_level_materials(world: &mut World, ripples: FieldId) {
     materials.add("water", water);
 }
 
-pub fn add_knight_materials(world: &mut World) {
+fn add_knight_materials(world: &mut World) {
     let materials = &mut world.materials;
     materials.add("steel", METAL);
     materials.add("sword", METAL);
@@ -251,7 +260,7 @@ pub fn add_knight_materials(world: &mut World) {
     materials.add("flame", Flame { glow: 1.2 });
 }
 
-pub fn add_dragon_materials(world: &mut World) {
+fn add_dragon_materials(world: &mut World) {
     let scales = |size| Scales {
         size,
         brightness: 2.5,
@@ -265,7 +274,7 @@ pub fn add_dragon_materials(world: &mut World) {
     materials.add("eye", Plain { glow: 2.0, ..MATTE });
 }
 
-pub fn add_fox_materials(world: &mut World) {
+fn add_fox_materials(world: &mut World) {
     world.materials.add("fox_material", Fur { brightness: 2.0 });
 }
 

@@ -2,7 +2,7 @@ use glam::Mat4;
 
 use super::*;
 use crate::asset::{Clip, ClipId, Joint, JointPose, Key, Rig, Track};
-use crate::scene::{JointError, JointId, Region, Way, Zone, ZoneId};
+use crate::scene::{JointError, JointId, Light, Region, Way, Zone, ZoneId};
 
 const FIST: Region = Region::Ball { radius: 0.2 };
 
@@ -129,6 +129,20 @@ fn nobody_hits_themselves_or_hits_once_gone() {
     world.begin_tick(SECONDS);
     assert_eq!(world.objects_in(chest).count(), 0);
     assert_eq!(world.joint_transform(shoulder), None);
+}
+
+#[test]
+fn zones_and_lights_on_a_joint_go_with_their_object() {
+    let mut world = world_with_floor();
+    let boxer = boxer(&mut world);
+    world.add_zone(Zone::on_joint(boxer.hand, FIST));
+    let lamp = world.add_light(Light::on_joint(boxer.hand));
+    let other = world.add_light(Light::at(Vec3::Z));
+    assert_eq!(world.physics.zone_count(), 1);
+    world.despawn(boxer.object);
+    assert_eq!(world.physics.zone_count(), 0);
+    assert!(world.light_mut(lamp).is_none());
+    assert!(world.light_mut(other).is_some());
 }
 
 #[test]

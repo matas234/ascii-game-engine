@@ -6,7 +6,7 @@ use crate::fields::Ripples;
 pub const LEVEL: f32 = -0.1;
 const SWELL: f32 = 0.03;
 
-/// Water that things float in and that ripples where they move.
+/// Ripples and splashes where things move through the water.
 pub struct Pond {
     ripples: FieldId,
     splash: BurstId,
@@ -31,12 +31,15 @@ impl Pond {
         }
     }
 
-    pub fn fill(world: &mut World, ripples: FieldId) -> Self {
-        world.add_water(Water {
+    pub fn water() -> Water {
+        Water {
             area: Self::area(),
             level: LEVEL,
             swell: SWELL,
-        });
+        }
+    }
+
+    pub fn new(world: &mut World, ripples: FieldId) -> Self {
         let splash = Splash {
             colour: vec3(0.55, 0.8, 1.0),
             level: LEVEL,

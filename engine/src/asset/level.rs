@@ -7,21 +7,20 @@ use super::gltf_model::ModelBuilder;
 use super::{AssetError, GltfFile, Model, Properties, load_gltf_path};
 use crate::scene::{Transform, uniform_scale};
 
-/// A world made in Blender: the models it uses, where they stand, and the
-/// named empties that mark places and carry settings.
-#[derive(Debug)]
-pub struct Level {
-    pub models: Vec<Model>,
+/// What a file says about a level: its objects, and the named empties that mark places
+/// and carry settings.
+#[derive(Debug, Default)]
+pub(crate) struct LevelFile {
     pub objects: Vec<LevelObject>,
     pub markers: Vec<Marker>,
 }
 
-#[derive(Clone, Debug)]
-pub struct LevelObject {
+#[derive(Debug)]
+pub(crate) struct LevelObject {
     pub name: String,
     pub transform: Transform,
-    /// An index into `Level::models`. Objects that share a mesh share it.
-    pub model: usize,
+    /// Objects that share a mesh share this.
+    pub model: Model,
 }
 
 /// A node with no mesh, which is not part of a skeleton.
@@ -33,35 +32,26 @@ pub struct Marker {
 }
 
 /// Objects share a model when they share a mesh and the same uneven scale.
-type ModelKey = (usize, [i32; 3]);
+type MeshShape = (usize, [i32; 3]);
 
-impl Level {
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, AssetError> {
-        let glb = load_gltf_path(path.as_ref())?;
-        Self::from_file(&GltfFile::open(&glb)?)
+impl Marker {
+    pub(crate) fn moved(self, by: Vec3) -> Self {
+        Self {
+            transform: self.transform.moved(by),
+            ..self
+        }
     }
+}
 
-    pub fn marker(&self, name: &str) -> Option<&Marker> {
-        self.markers.iter().find(|marker| marker.name == name)
-    }
-
-    pub fn markers_named<'a>(
-        &'a self,
-        prefix: &'a str,
-    ) -> impl Iterator<Item = &'a Marker> {
-        self.markers
-            .iter()
-            .filter(move |marker| marker.name.starts_with(prefix))
+impl LevelFile {
+    pub fn load(path: &Path) -> Result<Self, AssetError> {
+        Self::from_file(&GltfFile::open(&load_gltf_path(path)?)?)
     }
 
     fn from_file(file: &GltfFile) -> Result<Self, AssetError> {
         let skeleton_nodes = skeleton_nodes(file);
-        let mut level = Self {
-            models: Vec::new(),
-            objects: Vec::new(),
-            markers: Vec::new(),
-        };
-        let mut known: HashMap<ModelKey, usize> = HashMap::new();
+        let mut level = Self::default();
+        let mut known: HashMap<MeshShape, Model> = HashMap::new();
         for node in file.document.nodes() {
             if node.mesh().is_some() {
                 level.add_object(file, &node, &mut known)?;
@@ -76,14 +66,14 @@ impl Level {
         &mut self,
         file: &GltfFile,
         node: &gltf::Node,
-        known: &mut HashMap<ModelKey, usize>,
+        known: &mut HashMap<MeshShape, Model>,
     ) -> Result<(), AssetError> {
         let Some(mesh) = node.mesh() else {
             return Ok(());
         };
         let world = file.world(node.index());
         let (scale, rotation, position) = world.to_scale_rotation_translation();
-        let model = self.model_for(file, node, mesh, uneven_part(scale), known)?;
+        let model = model_for(file, node, mesh, uneven_part(scale), known)?;
         let scale = uniform_scale(scale);
         let transform = Transform {
             position,
@@ -98,25 +88,24 @@ impl Level {
         });
         Ok(())
     }
+}
 
-    fn model_for(
-        &mut self,
-        file: &GltfFile,
-        node: &gltf::Node,
-        mesh: gltf::Mesh,
-        shape: Vec3,
-        known: &mut HashMap<ModelKey, usize>,
-    ) -> Result<usize, AssetError> {
-        let key = (mesh.index(), quantised(shape));
-        if let Some(&model) = known.get(&key) {
-            return Ok(model);
-        }
-        let mut builder = ModelBuilder::default();
-        builder.add(file, mesh, node.skin(), Mat4::from_scale(shape))?;
-        self.models.push(builder.finish()?);
-        known.insert(key, self.models.len() - 1);
-        Ok(self.models.len() - 1)
+fn model_for(
+    file: &GltfFile,
+    node: &gltf::Node,
+    mesh: gltf::Mesh,
+    shape: Vec3,
+    known: &mut HashMap<MeshShape, Model>,
+) -> Result<Model, AssetError> {
+    let key = (mesh.index(), quantised(shape));
+    if let Some(model) = known.get(&key) {
+        return Ok(model.clone());
     }
+    let mut builder = ModelBuilder::default();
+    builder.add(file, mesh, node.skin(), Mat4::from_scale(shape))?;
+    let model = builder.finish()?;
+    known.insert(key, model.clone());
+    Ok(model)
 }
 
 fn quantised(shape: Vec3) -> [i32; 3] {

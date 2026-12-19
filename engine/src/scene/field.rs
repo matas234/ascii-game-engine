@@ -1,6 +1,6 @@
 use glam::{Vec2, Vec4};
-use slotmap::SlotMap;
 
+use super::registry::Registry;
 use crate::material::{Field, Settings, Shader};
 
 slotmap::new_key_type! {
@@ -20,6 +20,13 @@ impl Area {
         Self {
             lowest: centre - size / 2.0,
             highest: centre + size / 2.0,
+        }
+    }
+
+    pub(crate) fn moved(self, by: Vec2) -> Self {
+        Self {
+            lowest: self.lowest + by,
+            highest: self.highest + by,
         }
     }
 }
@@ -81,7 +88,7 @@ pub(crate) struct StoredField {
 /// grass that has been stepped on, footprints in snow.
 #[derive(Default)]
 pub struct Fields {
-    fields: SlotMap<FieldKey, StoredField>,
+    fields: Registry<FieldKey, StoredField>,
 }
 
 /// Cells along each side of a field.
@@ -124,7 +131,19 @@ impl Fields {
     }
 
     pub fn remove(&mut self, id: FieldId) {
-        self.fields.remove(id.key);
+        self.remove_key(id.key);
+    }
+
+    pub(super) fn remove_key(&mut self, key: FieldKey) {
+        self.fields.remove(key);
+    }
+
+    pub(super) fn start_list(&mut self) {
+        self.fields.start_list();
+    }
+
+    pub(super) fn end_list(&mut self) -> Vec<FieldKey> {
+        self.fields.end_list()
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (FieldKey, &StoredField)> {

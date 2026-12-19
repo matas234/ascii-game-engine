@@ -46,8 +46,6 @@ fn play(shot: &Shot) -> Result<Offscreen<Courtyard>, OffscreenError> {
         pixels_per_metre: shot.pixels_per_metre,
     };
     if let Some(at) = shot.at {
-        // The ground can be found only once physics has run.
-        stage.update(&Input::default());
         stage.game.place_hero(&mut stage.world, at);
     }
     match shot.window {

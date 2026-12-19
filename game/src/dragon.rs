@@ -1,8 +1,7 @@
-use engine::asset::{ClipId, Level};
+use engine::asset::ClipId;
 use engine::prelude::*;
 
-use crate::courtyard::{CourtyardError, add_zone, asset, find};
-use crate::materials;
+use crate::courtyard::CourtyardError;
 use crate::strike::{Edge, Strike};
 
 /// How long it roars before it bites again.
@@ -23,17 +22,25 @@ pub struct Dragon {
 }
 
 impl Dragon {
-    pub fn spawn(world: &mut World, level: &Level) -> Result<Self, CourtyardError> {
-        materials::add_dragon_materials(world);
-        let dragon = Model::load(asset("models/dragon.blend"))?;
+    /// Puts it where the level has a marker for it.
+    pub fn spawn(
+        world: &mut World,
+        dragon: &Model,
+        level: LevelId,
+    ) -> Result<Self, CourtyardError> {
+        let here = world.level(level).ok_or(CourtyardError::Gone)?;
+        let place = here.marker("Dragon");
+        let place = place.ok_or(CourtyardError::MissingMarker("Dragon"))?;
+        let lair = here.zone("Dragon's lair");
+        let lair = lair.ok_or(CourtyardError::MissingZone("Dragon's lair"))?;
+        let place = place.transform;
         let rig = dragon
             .rig()
             .ok_or(CourtyardError::DragonClip("Idle"))?
             .clone();
         let clip = |name| rig.clip(name).ok_or(CourtyardError::DragonClip(name));
         let (idle, roar) = (clip("Idle")?, clip("Roar")?);
-        let place = find(level, "Dragon")?.transform;
-        let model = world.add_model(dragon)?;
+        let model = world.add_model(dragon.clone())?;
         let object = Object::actor(model).placed(place).playing(idle);
         let object = world.spawn(object);
         world.add_body(object, &Body::Solid { passable: &[] })?;
@@ -46,7 +53,7 @@ impl Dragon {
         let reach = Zone::at(place, Region::Ball { radius }).shifted(REACH);
         Ok(Self {
             object,
-            lair: add_zone(world, level, "Dragon's lair")?,
+            lair,
             reach: world.add_zone(reach),
             idle,
             roar,
