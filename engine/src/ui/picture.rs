@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 
 use super::rect::Rect;
 use super::theme::Ink;
@@ -50,6 +50,14 @@ pub(crate) enum Step {
     Portrait(usize),
 }
 
+/// A moment while a picture is made. What lies between two of them is one panel.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mark {
+    glyphs: usize,
+    shades: usize,
+    portraits: usize,
+}
+
 impl UiPicture {
     pub fn clear(&mut self) {
         self.glyphs.clear();
@@ -61,6 +69,28 @@ impl UiPicture {
     /// Whether the graphics card needs other glyphs and shades than for `other`.
     pub fn differs_from(&self, other: &Self) -> bool {
         self.glyphs != other.glyphs || self.shades != other.shades
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark {
+            glyphs: self.glyphs.len(),
+            shades: self.shades.len(),
+            portraits: self.portraits.len(),
+        }
+    }
+
+    /// Moves what was added between two marks.
+    pub fn shift(&mut self, Range { start, end }: &Range<Mark>, by: IVec2) {
+        for glyph in &mut self.glyphs[start.glyphs..end.glyphs] {
+            glyph.position += by.as_vec2();
+        }
+        for shade in &mut self.shades[start.shades..end.shades] {
+            shade.area = shade.area.shifted(by);
+        }
+        for placed in &mut self.portraits[start.portraits..end.portraits] {
+            placed.area = placed.area.shifted(by);
+            placed.visible = placed.visible.shifted(by);
+        }
     }
 
     pub fn add_shade(&mut self, area: Rect, light: f32) {

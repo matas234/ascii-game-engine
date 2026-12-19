@@ -1,13 +1,14 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
-use glam::{IVec2, ivec2};
+use glam::{IVec2, Vec2, ivec2};
 
 use super::canvas::Canvas;
 use super::layout;
 use super::paint::{Painter, close_area};
 use super::panel::{Panel, PanelRole, Place};
-use super::picture::{PlacedPortrait, UiGlyph, UiPicture};
-use super::pointer::{Arranged, Button, Pointer, ShownPanel, close_button};
+use super::picture::{Mark, PlacedPortrait, UiGlyph, UiPicture};
+use super::pointer::{Arranged, Button, Pointer, ShownPanel, Track, close_button};
 use super::rect::Rect;
 use super::theme::Theme;
 use super::tree::{Kind, Node, Tree, TreePanel};
@@ -52,6 +53,15 @@ impl Grid {
             room,
         }
     }
+
+    fn in_pixels(&self, cells: IVec2) -> IVec2 {
+        self.corner + cells * self.cell
+    }
+
+    fn snapped(&self, pixels: IVec2) -> IVec2 {
+        let cells = (pixels.as_vec2() / self.cell.as_vec2()).round();
+        cells.as_ivec2() * self.cell
+    }
 }
 
 impl UiState {
@@ -74,6 +84,24 @@ impl UiState {
         taken
     }
 
+    /// Keeps a dragged panel under the cursor in the frames between two updates.
+    pub fn follow(&mut self, cursor: Option<Vec2>) {
+        let Some((key, moved)) = self.pointer.dragged(cursor) else {
+            return;
+        };
+        let Some(panel) = self.shown.iter_mut().find(|panel| panel.key == key) else {
+            return;
+        };
+        let corner = panel.track.map(|track| track.corner(moved));
+        let by = corner.unwrap_or(panel.area.low) - panel.area.low;
+        if by == IVec2::ZERO {
+            return;
+        }
+        panel.shift(by);
+        self.picture.shift(&panel.part, by);
+        self.revision += 1;
+    }
+
     pub fn begin(&mut self) {
         self.tree.clear();
         self.ids.clear();
@@ -94,7 +122,7 @@ impl UiState {
         for number in order {
             let grid = grid_of(&self.tree.panels[number].panel);
             if let Some(corner) = self.corner(number, &grid, room, camera) {
-                self.show(number, corner, grid.cell);
+                self.show(number, corner, &grid);
             }
         }
         if self.picture.differs_from(&self.last_picture) {
@@ -152,17 +180,20 @@ impl UiState {
         let panel = &self.tree.panels[number];
         let size = self.tree.nodes[panel.root].area.size();
         let shift = panel.panel.shift;
-        let in_pixels = |cells: IVec2| grid.corner + cells * grid.cell;
         match panel.panel.place {
             Place::Fixed(anchor) => {
-                Some(in_pixels(anchor.corner(size, grid.room) + shift))
+                Some(grid.in_pixels(anchor.corner(size, grid.room) + shift))
             }
-            Place::Draggable(anchor) => {
-                let start = anchor.corner(size, grid.room) + shift;
-                let moved = self.arranged.moved.entry(panel.panel.key).or_default();
-                let cells = (start + *moved).min(grid.room - size).max(IVec2::ZERO);
-                *moved = cells - start;
-                Some(in_pixels(cells))
+            Place::Draggable(_) => {
+                let key = panel.panel.key;
+                let track = self.track(number, grid)?;
+                let moved = self.arranged.moved.entry(key).or_default();
+                if !self.pointer.is_dragging(key) {
+                    *moved = grid.snapped(*moved);
+                }
+                let corner = track.corner(*moved);
+                *moved = corner - track.start;
+                Some(corner)
             }
             Place::Above(point) => {
                 let at = camera.view(screen.as_uvec2().to_array()).to_pixels(point);
@@ -177,7 +208,22 @@ impl UiState {
         }
     }
 
-    fn show(&mut self, number: usize, corner: IVec2, cell: IVec2) {
+    fn track(&self, number: usize, grid: &Grid) -> Option<Track> {
+        let TreePanel { panel, root } = &self.tree.panels[number];
+        let Place::Draggable(anchor) = panel.place else {
+            return None;
+        };
+        let size = self.tree.nodes[*root].area.size();
+        Some(Track {
+            start: grid.in_pixels(anchor.corner(size, grid.room) + panel.shift),
+            first: grid.corner,
+            last: grid.in_pixels(grid.room - size),
+        })
+    }
+
+    fn show(&mut self, number: usize, corner: IVec2, grid: &Grid) {
+        let cell = grid.cell;
+        let start = self.picture.mark();
         let TreePanel { panel, root } = &self.tree.panels[number];
         let light = panel.backdrop.light();
         if light < 1.0 {
@@ -186,7 +232,8 @@ impl UiState {
         }
         self.show_portraits(number, corner, cell);
         self.show_characters(number, corner, cell);
-        let shown = self.shown_panel(number, corner, cell);
+        let part = start..self.picture.mark();
+        let shown = self.shown_panel(number, corner, grid, part);
         self.shown.push(shown);
     }
 
@@ -226,10 +273,16 @@ impl UiState {
         self.picture.add_glyphs(glyphs);
     }
 
-    fn shown_panel(&self, number: usize, corner: IVec2, cell: IVec2) -> ShownPanel {
+    fn shown_panel(
+        &self,
+        number: usize,
+        corner: IVec2,
+        grid: &Grid,
+        part: Range<Mark>,
+    ) -> ShownPanel {
         let panel = &self.tree.panels[number].panel;
         let area = self.tree.nodes[self.tree.panels[number].root].area;
-        let in_pixels = |area: Rect| area.in_pixels(corner, cell);
+        let in_pixels = |area: Rect| area.in_pixels(corner, grid.cell);
         let nodes = || self.tree.nodes.iter().filter(|node| node.panel == number);
         let close = panel.is_closable.then(|| Button {
             id: close_button(panel.key),
@@ -251,8 +304,8 @@ impl UiState {
             key: panel.key,
             role: panel.role,
             area: in_pixels(area),
-            cell,
-            is_draggable: panel.is_draggable(),
+            part,
+            track: self.track(number, grid),
             is_closable: panel.is_closable,
             buttons: buttons.chain(close).collect(),
             scrolls: scrolls.collect(),

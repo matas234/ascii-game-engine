@@ -23,6 +23,10 @@ impl Rect {
         self.size().min_element() <= 0
     }
 
+    pub fn shifted(&self, by: IVec2) -> Self {
+        Self::at(self.low + by, self.size())
+    }
+
     pub fn overlap(&self, other: &Self) -> Self {
         Self {
             low: self.low.max(other.low),

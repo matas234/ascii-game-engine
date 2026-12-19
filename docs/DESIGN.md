@@ -85,13 +85,15 @@ In WGSL, `'#'` is a character and `" .:-=+*#"` a ramp of them.
 
 A panel is a small terminal: a canvas of cells in one letter size, with one character to a
 cell. Overlapping text cannot be expressed, and lines that meet become one character, such
-as `├`. Panels are dragged by whole cells and stand on one grid, so their frames line up.
+as `├`. Panels stand on one grid, so their frames line up. Only a panel that is being
+dragged leaves it: it follows the cursor by pixels in every frame, and settles on the
+nearest cell when it is let go.
 
 `Game::ui` describes every panel anew in each update. The widgets are then laid out, widths
 before heights because text wraps, so sizes may depend on what comes later. Answers to
 "was this clicked" come from the places of the last update, which is also what the player
 saw. The glyphs go to the graphics card only when they change. Frames between updates cost
-nothing, even while the camera moves.
+nothing, even while the camera moves, unless a panel is being dragged.
 
 Backdrops only take light away from what is below, so nothing but glyphs reaches the
 screen. Panels are drawn from the lowest up, each with its backdrop, its portraits and its

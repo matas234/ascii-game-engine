@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use glam::Vec2;
 use winit::window::Window;
 
 use crate::app::{AppError, AppSettings, Input, Stage, StageError, Tick, run_window};
@@ -87,7 +88,8 @@ impl<G: Game> Stage for Playing<G> {
         update(playing, input, tick, self.renderer.size());
     }
 
-    fn render(&mut self, between: f32) -> Result<(), StageError> {
+    fn render(&mut self, between: f32, cursor: Option<Vec2>) -> Result<(), StageError> {
+        self.ui.follow(cursor);
         let Some(frame) = self.surface.acquire(&self.renderer.gpu) else {
             return Ok(());
         };

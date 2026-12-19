@@ -255,10 +255,6 @@ impl Panel {
             _ => ivec2(2, 1),
         }
     }
-
-    pub(super) fn is_draggable(&self) -> bool {
-        matches!(self.place, Place::Draggable(_))
-    }
 }
 
 /// A number for a key. The same key gives the same number in every update.

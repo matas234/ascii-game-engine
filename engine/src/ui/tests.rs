@@ -215,24 +215,60 @@ fn a_drag_that_starts_in_the_world_stays_there() {
     assert!(player.see(gear).pointer);
 }
 
-#[test]
-fn dragged_windows_move_by_cells_and_stop_at_the_edge() {
+/// A window that is held by the mouse, and where its content was before.
+fn grabbed() -> (Player, Vec2) {
     let mut player = Player::default();
     player.see(gear);
     player.point_at('*');
-    let start = player.input.cursor().unwrap_or_default();
     player.hold_mouse(true);
     player.see(gear);
-    player
-        .input
-        .record_cursor(Some(start + Vec2::new(33.0, -15.0)));
+    let start = player.input.cursor().unwrap_or_default();
+    (player, start)
+}
+
+#[test]
+fn a_dragged_window_follows_every_pixel_and_then_settles_on_a_cell() {
+    let (mut player, start) = grabbed();
+    let away = start + Vec2::new(33.0, -15.0);
+    player.input.record_cursor(Some(away));
     player.see(gear);
-    let moved = player.state.find('*').map(|at| at - start);
-    assert_eq!(moved, Some(Vec2::new(30.0, -16.0)));
-    player.input.record_cursor(Some(Vec2::new(-900.0, -900.0)));
+    assert_eq!(player.state.find('*'), Some(away));
+    player.hold_mouse(false);
     player.see(gear);
+    let settled = start + Vec2::new(30.0, -16.0);
+    assert_eq!(player.state.find('*'), Some(settled));
+}
+
+#[test]
+fn a_dragged_window_also_follows_between_updates() {
+    let (mut player, start) = grabbed();
+    let revision = player.state.revision();
+    let corner = player.state.picture().shades[0].area.low;
+    let away = start + Vec2::new(7.0, 3.0);
+    player.state.follow(Some(away));
+    assert_eq!(player.state.find('*'), Some(away));
+    let moved = player.state.picture().shades[0].area.low - corner;
+    assert_eq!(moved.as_vec2(), away - start);
+    assert_eq!(player.state.revision(), revision + 1);
+    player.state.follow(Some(away));
+    player.state.follow(None);
+    assert_eq!(player.state.revision(), revision + 1, "nothing moved");
+    player.input.record_cursor(Some(away));
+    player.see(gear);
+    assert_eq!(player.state.find('*'), Some(away));
+}
+
+#[test]
+fn a_dragged_window_stops_at_the_edge() {
+    let (mut player, _) = grabbed();
+    let outside = Some(Vec2::splat(-900.0));
     // In the corner, after the frame and its padding.
-    assert_eq!(player.state.find('*'), Some(Vec2::new(25.0, 24.0)));
+    let corner = Some(Vec2::new(25.0, 24.0));
+    player.state.follow(outside);
+    assert_eq!(player.state.find('*'), corner);
+    player.input.record_cursor(outside);
+    player.see(gear);
+    assert_eq!(player.state.find('*'), corner);
 }
 
 #[test]

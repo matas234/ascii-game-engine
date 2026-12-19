@@ -1,10 +1,12 @@
 //! Decides who the mouse and the keyboard belong to: a widget, a panel or the game.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use glam::{IVec2, Vec2};
 
 use super::panel::{PanelRole, id_of};
+use super::picture::Mark;
 use super::rect::Rect;
 use crate::app::{Input, KeyCode, MouseButton, Taken, TakenKeys};
 
@@ -15,12 +17,40 @@ pub(super) struct ShownPanel {
     pub key: u64,
     pub role: PanelRole,
     pub area: Rect,
-    pub cell: IVec2,
-    pub is_draggable: bool,
+    /// Its part of the picture.
+    pub part: Range<Mark>,
+    /// `None` if it cannot be dragged.
+    pub track: Option<Track>,
     pub is_closable: bool,
     pub buttons: Vec<Button>,
     /// What scrolls, and where.
     pub scrolls: Vec<(u64, Rect)>,
+}
+
+impl ShownPanel {
+    pub fn shift(&mut self, by: IVec2) {
+        self.area = self.area.shifted(by);
+        for button in &mut self.buttons {
+            button.area = button.area.shifted(by);
+        }
+        for (_, area) in &mut self.scrolls {
+            *area = area.shifted(by);
+        }
+    }
+}
+
+/// Where the top left corner of a dragged panel can be, in pixels.
+#[derive(Clone, Copy)]
+pub(super) struct Track {
+    pub start: IVec2,
+    pub first: IVec2,
+    pub last: IVec2,
+}
+
+impl Track {
+    pub fn corner(&self, moved: IVec2) -> IVec2 {
+        (self.start + moved).min(self.last).max(self.first)
+    }
 }
 
 pub(super) struct Button {
@@ -75,7 +105,7 @@ pub(super) struct Pointer {
 /// What the player changed about panels. It lasts while they are hidden.
 #[derive(Default)]
 pub(super) struct Arranged {
-    /// Cells from where a panel starts.
+    /// Pixels from where a panel starts. Whole cells, unless it is being dragged.
     pub moved: HashMap<u64, IVec2>,
     /// Rows above the view.
     pub scrolled: HashMap<u64, i32>,
@@ -89,6 +119,20 @@ pub(super) fn close_button(panel: u64) -> u64 {
 impl Pointer {
     pub fn is_held(&self, button: u64) -> bool {
         self.hold == Hold::Button(button)
+    }
+
+    pub fn is_dragging(&self, panel: u64) -> bool {
+        matches!(self.hold, Hold::Panel { key, .. } if key == panel)
+    }
+
+    /// The held panel, and how far from its start the cursor has pulled it.
+    pub fn dragged(&self, cursor: Option<Vec2>) -> Option<(u64, IVec2)> {
+        match (self.hold, cursor) {
+            (Hold::Panel { key, from, moved }, Some(cursor)) => {
+                Some((key, moved + (cursor - from).round().as_ivec2()))
+            }
+            _ => None,
+        }
     }
 
     /// Takes the part of the input that is meant for panels, and tells which.
@@ -157,7 +201,7 @@ impl Pointer {
             Target::Panel(panel) => {
                 let key = shown[panel].key;
                 self.raised = Some(key);
-                if shown[panel].is_draggable {
+                if shown[panel].track.is_some() {
                     let from = self.cursor.unwrap_or_default();
                     let moved = arranged.moved.get(&key).copied().unwrap_or_default();
                     self.hold = Hold::Panel { key, from, moved };
@@ -167,15 +211,12 @@ impl Pointer {
         }
     }
 
-    /// Moves the held panel by whole cells, so its characters stay on the grid.
     fn drag(&self, shown: &[ShownPanel], arranged: &mut Arranged) {
-        let (Hold::Panel { key, from, moved }, Some(cursor)) = (self.hold, self.cursor)
-        else {
+        let Some((key, moved)) = self.dragged(self.cursor) else {
             return;
         };
-        if let Some(panel) = shown.iter().find(|panel| panel.key == key) {
-            let cells = ((cursor - from) / panel.cell.as_vec2()).round();
-            arranged.moved.insert(key, moved + cells.as_ivec2());
+        if shown.iter().any(|panel| panel.key == key) {
+            arranged.moved.insert(key, moved);
         }
     }
 
