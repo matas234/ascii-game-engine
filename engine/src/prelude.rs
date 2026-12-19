@@ -5,8 +5,8 @@ pub use crate::asset::{Level, Model};
 pub use crate::glyph::CellSize;
 pub use crate::material::{Look, Material, MaterialId, Outline, Shader};
 pub use crate::scene::{
-    Area, Camera, FieldId, FieldRule, Light, Object, ObjectId, Overlay, Projection,
-    Root, Stamp, SwarmRule, TextStyle, Transform, World,
+    Area, Body, Camera, Capsule, FieldId, FieldRule, Footing, Light, Object, ObjectId,
+    Overlay, Projection, Root, Shape, Stamp, SwarmRule, TextStyle, Transform, World,
 };
 pub use crate::{Game, Settings, shader};
 pub use glam::{Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};

@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
 
 use super::{
-    Camera, Fields, Light, LightId, ModelId, Models, Object, ObjectId, Sky,
-    StoredModel, Swarms, UnknownMaterial,
+    Body, BodyError, Camera, Fields, Footing, Light, LightId, ModelId, Models, Object,
+    ObjectId, Physics, RayHit, Sky, StoredModel, Swarms, Touch, UnknownMaterial,
 };
 use crate::asset::{Level, Model};
 use crate::material::Materials;
@@ -25,6 +25,7 @@ pub struct World {
     models: Models,
     objects: SlotMap<ObjectId, Object>,
     lights: SlotMap<LightId, Light>,
+    physics: Physics,
     seconds: f32,
     tick_seconds: f32,
 }
@@ -66,6 +67,7 @@ impl World {
 
     pub fn despawn(&mut self, id: ObjectId) {
         self.objects.remove(id);
+        self.physics.remove(id);
     }
 
     pub fn object(&self, id: ObjectId) -> Option<&Object> {
@@ -74,6 +76,47 @@ impl World {
 
     pub fn object_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
         self.objects.get_mut(id)
+    }
+
+    /// Makes an object take part in physics, in place of any body it had. The body
+    /// keeps the size the object has now.
+    pub fn add_body(&mut self, id: ObjectId, body: &Body) -> Result<(), BodyError> {
+        let object = self.objects.get(id).ok_or(BodyError::UnknownObject)?;
+        let model = self.models.get(object.model);
+        let model = &model.ok_or(BodyError::UnknownObject)?.model;
+        self.physics.add(id, &object.transform, model, body)
+    }
+
+    /// Walks a character along the ground for one update, in metres a second. Call it
+    /// in every update, also to stand still, because it lets the character fall.
+    /// `None` if the object has no character body.
+    pub fn walk(&mut self, id: ObjectId, velocity: Vec2) -> Option<Footing> {
+        let object = self.objects.get_mut(id)?;
+        let feet = object.transform.position;
+        let walked = self.physics.walk(id, feet, velocity, self.tick_seconds);
+        let (moved, footing) = walked?;
+        object.transform.position += moved;
+        Some(footing)
+    }
+
+    /// Knocks a moving body. The impulse is in kilogram metres a second.
+    pub fn push(&mut self, id: ObjectId, impulse: Vec3) {
+        self.physics.push(id, impulse);
+    }
+
+    /// Metres a second. `None` if the object has no body.
+    pub fn velocity(&self, id: ObjectId) -> Option<Vec3> {
+        self.physics.velocity(id)
+    }
+
+    /// The first body in the way of a ray, as of the start of this update.
+    pub fn cast_ray(&self, from: Vec3, direction: Vec3, reach: f32) -> Option<RayHit> {
+        self.physics.cast_ray(from, direction, reach)
+    }
+
+    /// Objects that began to touch since the last update.
+    pub fn touches(&self) -> &[Touch] {
+        self.physics.touches()
     }
 
     pub fn add_light(&mut self, light: Light) -> LightId {
@@ -100,6 +143,7 @@ impl World {
         self.objects
             .values_mut()
             .for_each(|object| object.begin_tick(seconds));
+        self.physics.step(&mut self.objects, seconds);
     }
 
     /// Game time `amount` of the way from the last update to this one.

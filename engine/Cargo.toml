@@ -15,6 +15,7 @@ gltf = { version = "1.4", features = ["extras", "names", "KHR_lights_punctual"] 
 image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 pollster = "1.0"
+rapier3d = "0.36.1"
 serde_json = "1.0"
 slotmap = "1.1"
 thiserror = "2.0"
