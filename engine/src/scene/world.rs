@@ -7,7 +7,7 @@ use slotmap::SlotMap;
 use super::{
     Body, BodyError, Camera, Crossing, Fields, Footing, Light, LightId, ModelId,
     Models, Object, ObjectId, Physics, RayHit, Sky, StoredModel, Swarms, Touch,
-    UnknownMaterial, Zone, ZoneId,
+    UnknownMaterial, Water, WaterId, Zone, ZoneId,
 };
 use crate::asset::{Level, Model};
 use crate::material::Materials;
@@ -114,6 +114,22 @@ impl World {
     /// Metres a second. `None` if the object has no body.
     pub fn velocity(&self, id: ObjectId) -> Option<Vec3> {
         self.physics.velocity(id)
+    }
+
+    /// Fills a piece of ground with water that moving bodies float in. Draw its surface
+    /// with a model of its own.
+    pub fn add_water(&mut self, water: Water) -> WaterId {
+        self.physics.add_water(water)
+    }
+
+    pub fn remove_water(&mut self, id: WaterId) {
+        self.physics.remove_water(id);
+    }
+
+    /// The share of a moving body that is under water, 0 to 1. `None` if the object has
+    /// no such body.
+    pub fn submerged(&self, id: ObjectId) -> Option<f32> {
+        self.physics.submerged(id)
     }
 
     /// The first body in the way of a ray, as of the start of this update.

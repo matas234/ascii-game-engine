@@ -6,6 +6,7 @@ mod fields;
 mod hero;
 mod materials;
 mod options;
+mod pond;
 mod props;
 mod studio;
 mod swarms;

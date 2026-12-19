@@ -130,6 +130,18 @@ character stands.
 
 A body keeps the shape it was given, so an animated model collides in its rest pose.
 
+### Water
+
+*Copy from `game/src/pond.rs`.*
+
+`world.add_water(Water { area, level, swell })` makes moving bodies float. The weight of a
+body against its size decides how deep it lies, at 1000 kilograms to a cubic metre of
+water, and what is heavier sinks. `swell` is how far slow waves lift things, in metres.
+`world.submerged(chest)` tells the share of a body that is under water. Use it to stir
+ripples, as the demo's crates do.
+
+Water has no looks of its own. Draw a surface at the same level.
+
 ### Zones
 
 *Copy from `game/src/chapel.rs`.*

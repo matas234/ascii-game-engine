@@ -109,3 +109,15 @@ fn the_hero_jumps_on_the_spot_and_on_a_run() -> TestResult {
     assert!((0.8..1.6).contains(&running), "{running}");
     Ok(())
 }
+
+#[test]
+fn crates_and_a_barrel_float_in_the_pond() -> TestResult {
+    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let mut floating = (0..600).map(|_| {
+        stage.update(&Input::default());
+        stage.game.floating_props(&stage.world)
+    });
+    assert_eq!(floating.next(), Some(0));
+    assert!(floating.skip(180).all(|count| count == 3));
+    Ok(())
+}

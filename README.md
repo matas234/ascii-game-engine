@@ -14,7 +14,7 @@ You get:
 - **Moving effects**: waves around a wader, grass in the wind, mirrors, glow
 - **Light** from a sun and from lamps, with shadows
 - **Physics**: solid ground, things to push, characters that walk and
-  jump, zones that notice who comes in
+  jump, water to float in, zones that notice who comes in
 - **Blender files** as models and levels, animations included
 
 ## Run the demo
@@ -134,7 +134,7 @@ In a window, the driver may hold frames back to suit the monitor.
 
 - Sound.
 - Textures: a model's colour comes from its materials and vertex colours.
-- Floating, and hit shapes that follow an animation.
+- Hit shapes that follow an animation.
 - Grass, sparks and other swarms in mirrors.
 - A steady picture while the camera turns or zooms. It holds still while panning.
 

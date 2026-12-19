@@ -7,6 +7,7 @@ mod convert;
 #[cfg(test)]
 mod tests;
 mod touches;
+mod water;
 mod zones;
 
 use glam::Vec3;
@@ -18,16 +19,20 @@ use slotmap::{SecondaryMap, SlotMap};
 pub use body::{Body, BodyError, Capsule, Shape};
 pub use character::Footing;
 pub use touches::Touch;
+pub use water::{Water, WaterId};
 pub use zones::{Crossing, Region, Way, Zone, ZoneId};
 
 use self::character::Character;
 use self::convert::{from_pose, from_rapier, to_pose, to_rapier};
 use self::touches::{TouchCollector, object_of, tag_of};
+use self::water::{Hollow, Waters};
 use self::zones::Zones;
 use super::{Object, ObjectId, Transform};
 use crate::asset::Model;
 
 const GRAVITY: f32 = 9.81;
+/// Rolling things come to rest in the end.
+const SPIN_DAMPING: f32 = 0.4;
 /// A body that is moved further than this in one update is put there at once, so it
 /// does not knock over what is in between.
 const FURTHEST_GLIDE: f32 = 1.0;
@@ -45,6 +50,9 @@ pub(crate) struct Physics {
     rapier: PhysicsWorld,
     bodies: SecondaryMap<ObjectId, Attached>,
     characters: SecondaryMap<ObjectId, Character>,
+    /// What moving bodies need to float.
+    hollows: SecondaryMap<ObjectId, Hollow>,
+    waters: Waters,
     touches: Vec<Touch>,
     zones: Zones,
 }
@@ -65,6 +73,8 @@ impl Default for Physics {
             rapier,
             bodies: SecondaryMap::new(),
             characters: SecondaryMap::new(),
+            hollows: SecondaryMap::new(),
+            waters: Waters::default(),
             touches: Vec::new(),
             zones: Zones::default(),
         }
@@ -86,24 +96,34 @@ impl Physics {
         };
         let builder = match body {
             Body::Solid { .. } => RigidBodyBuilder::fixed(),
-            Body::Moving { .. } => RigidBodyBuilder::dynamic().angular_damping(0.4),
+            Body::Moving { .. } => {
+                RigidBodyBuilder::dynamic().angular_damping(SPIN_DAMPING)
+            }
             Body::Character(_) => RigidBodyBuilder::kinematic_position_based(),
         };
         let collider = collider
             .user_data(tag_of(id))
             .active_events(ActiveEvents::COLLISION_EVENTS);
         let placed = builder.pose(to_pose(transform));
+        let collider = collider.build();
+        match *body {
+            Body::Solid { .. } => {}
+            Body::Moving { .. } => {
+                self.hollows.insert(id, Hollow::of(&collider));
+            }
+            Body::Character(capsule) => {
+                self.characters.insert(id, Character::new(capsule));
+            }
+        }
         let (handle, _) = self.rapier.insert(placed, collider);
         let seen = *transform;
         self.bodies.insert(id, Attached { handle, seen });
-        if let Body::Character(capsule) = *body {
-            self.characters.insert(id, Character::new(capsule));
-        }
         Ok(())
     }
 
     pub fn remove(&mut self, id: ObjectId) {
         self.characters.remove(id);
+        self.hollows.remove(id);
         if let Some(attached) = self.bodies.remove(id) {
             self.rapier.remove_body(attached.handle);
         }
@@ -117,6 +137,7 @@ impl Physics {
                 attached.follow(&object.transform, &mut self.rapier);
             }
         });
+        self.float(seconds);
         self.rapier.integration_parameters.dt = seconds;
         let collector = TouchCollector::default();
         self.rapier.step_with_events(&(), &collector);
@@ -127,6 +148,31 @@ impl Physics {
             }
         });
         self.zones.watch(&self.rapier);
+    }
+
+    fn float(&mut self, seconds: f32) {
+        self.waters.advance(seconds);
+        for (id, hollow) in &mut self.hollows {
+            let handle = self.bodies.get(id).map(|attached| attached.handle);
+            let body = handle.and_then(|handle| self.rapier.bodies.get_mut(handle));
+            if let Some(body) = body {
+                hollow.float(body, &self.waters, seconds);
+            }
+        }
+    }
+
+    pub fn add_water(&mut self, water: Water) -> WaterId {
+        // Bodies at rest do not look for water by themselves.
+        self.rapier.wake_up_all(true);
+        self.waters.add(water)
+    }
+
+    pub fn remove_water(&mut self, id: WaterId) {
+        self.waters.remove(id);
+    }
+
+    pub fn submerged(&self, id: ObjectId) -> Option<f32> {
+        self.hollows.get(id).map(|hollow| hollow.submerged)
     }
 
     pub fn touches(&self) -> &[Touch] {

@@ -92,6 +92,12 @@ Characters feel gravity only in the air. On the ground the controller keeps thei
 down, and pressing them into the floor as well made them lose whole steps. A character
 in the air is neither snapped to the ground nor lifted over steps, so a jump keeps its arc.
 
+Water splits each moving body into a few cells and lifts every wet one by the weight of
+the water it pushes aside. That also rights a body or tips it over. The lift is worked out
+for where a cell will be after the step, since light bodies would bob forever otherwise.
+The waves that rock things are a formula on the CPU, apart from the ripples on the GPU,
+which no update can read back.
+
 Zones are not bodies. After each step, every zone asks Rapier's search tree what overlaps
 it and compares the answer with the last one. Characters and bodies at rest count that
 way, which Rapier's own sensors leave out by default, and rays pass through.

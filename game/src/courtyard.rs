@@ -6,13 +6,13 @@ use engine::prelude::*;
 use engine::scene::{BodyError, Sky, TooManyFields, UnknownMaterial};
 
 use crate::chapel::Chapel;
-use crate::fields::{Ripples, Trampling};
+use crate::fields::Trampling;
 use crate::hero::{Hero, HeroError, Walk};
 use crate::materials;
+use crate::pond::{self, Pond, Wake};
 use crate::props::{ABYSS, Props};
 use crate::swarms::{Embers, Fireflies, Grass};
 
-const WATER_LEVEL: f32 = -0.1;
 const BLADES_PER_SQUARE_METRE: f32 = 9.0;
 
 /// A moonlit courtyard with a chapel, a pond and a dragon.
@@ -21,10 +21,9 @@ pub struct Courtyard {
     dragon: Dragon,
     props: Props,
     start: Vec3,
-    ripples: FieldId,
+    pond: Pond,
     trampling: FieldId,
-    /// How far the hero has walked since the last splash, in metres.
-    since_splash: f32,
+    wake: Wake,
     chapel: Chapel,
     quits: bool,
 }
@@ -66,14 +65,8 @@ impl Courtyard {
 
     fn build(world: &mut World) -> Result<Self, CourtyardError> {
         let level = Level::load(asset("levels/courtyard.blend"))?;
-        let waves = Ripples {
-            stiffness: 0.4,
-            damping: 0.994,
-            level: 0.004,
-        };
-        let pond = Area::around(vec2(-4.0, 1.0), Vec2::splat(13.0));
         let everywhere = Area::around(Vec2::ZERO, Vec2::splat(40.0));
-        let ripples = world.fields.add(pond, waves)?;
+        let ripples = world.fields.add(Pond::area(), Pond::waves())?;
         let trampling = world.fields.add(everywhere, Trampling { memory: 0.99 })?;
 
         materials::add_level_materials(world, ripples, trampling);
@@ -91,9 +84,9 @@ impl Courtyard {
             dragon: Dragon::spawn(world, &level)?,
             props: Props::place(world)?,
             start,
-            ripples,
+            pond: Pond::fill(world, ripples),
             trampling,
-            since_splash: 0.0,
+            wake: Wake::every(0.35),
             chapel: Chapel::new(add_zone(world, &level, "Chapel")?),
             quits: false,
         })
@@ -119,6 +112,11 @@ impl Courtyard {
         inside.any(|object| object == self.hero.object())
     }
 
+    #[cfg(test)]
+    pub fn floating_props(&self, world: &World) -> usize {
+        self.props.floating(world)
+    }
+
     fn trample(&self, world: &mut World) {
         let velocity = self.hero.velocity();
         if velocity.length() < 0.2 {
@@ -133,20 +131,14 @@ impl Courtyard {
         world.fields.stamp(self.trampling, stamp);
     }
 
-    fn splash(&mut self, world: &mut World, tick: &Tick) {
-        const STRIDE: f32 = 0.35;
+    fn wade(&mut self, world: &mut World, tick: &Tick) {
         let position = self.hero.position(world);
-        self.since_splash += self.hero.velocity().length() * tick.seconds;
-        if position.z > WATER_LEVEL || self.since_splash < STRIDE {
-            return;
+        let is_due = self
+            .wake
+            .moves(self.hero.velocity().length() * tick.seconds);
+        if is_due && position.z < pond::LEVEL {
+            self.pond.press(world, position, 0.4, 0.35);
         }
-        self.since_splash = 0.0;
-        let stamp = Stamp {
-            position: position.truncate(),
-            radius: 0.4,
-            value: vec4(-0.35, 0.0, 0.0, 0.0),
-        };
-        world.fields.stamp(self.ripples, stamp);
     }
 
     fn follow(&self, world: &mut World) {
@@ -162,9 +154,9 @@ impl Game for Courtyard {
         if self.hero.position(world).z < ABYSS {
             self.hero.teleport(world, self.start);
         }
-        self.props.update(world);
+        self.props.update(world, &self.pond, tick);
         self.trample(world);
-        self.splash(world, tick);
+        self.wade(world, tick);
         self.dragon.update(world, self.hero.object());
         self.chapel.update(world, self.hero.object());
         self.follow(world);

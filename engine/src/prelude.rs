@@ -7,7 +7,7 @@ pub use crate::material::{Look, Material, MaterialId, Outline, Shader};
 pub use crate::scene::{
     Area, Body, Camera, Capsule, Crossing, FieldId, FieldRule, Footing, Light, Object,
     ObjectId, Overlay, Projection, Region, Root, Shape, Stamp, SwarmRule, TextStyle,
-    Transform, Way, World, Zone, ZoneId,
+    Transform, Water, Way, World, Zone, ZoneId,
 };
 pub use crate::{Game, Settings, shader};
 pub use glam::{Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
