@@ -51,8 +51,11 @@ impl ShaderModules<'_> {
         kind: usize,
         game: GameShader,
     ) -> Result<wgpu::ShaderModule, ShaderError> {
-        let source = self.with_literals(game)?;
+        let file = game.shader.file_name();
+        let source = self.with_literals(file, game.source)?;
         let hooks = hook_calls(&source);
+        let surface_glyphs =
+            self.with_literals("surface_glyphs.wgsl", SURFACE_GLYPHS)?;
         let kind = format!("const KIND = {kind}u;");
         let parts = [
             FRAME,
@@ -67,13 +70,14 @@ impl ShaderModules<'_> {
             &hooks,
             &kind,
             GEOMETRY,
-            SURFACE_GLYPHS,
+            &surface_glyphs,
         ];
-        self.module(game.shader.file_name(), &parts)
+        self.module(file, &parts)
     }
 
     pub fn swarm(&self, game: GameShader) -> Result<wgpu::ShaderModule, ShaderError> {
-        let source = self.with_literals(game)?;
+        let file = game.shader.file_name();
+        let source = self.with_literals(file, game.source)?;
         let parts = [
             FRAME,
             NOISE,
@@ -85,13 +89,14 @@ impl ShaderModules<'_> {
             &source,
             SWARM,
         ];
-        self.module(game.shader.file_name(), &parts)
+        self.module(file, &parts)
     }
 
     pub fn field(&self, game: GameShader) -> Result<wgpu::ShaderModule, ShaderError> {
-        let source = self.with_literals(game)?;
+        let file = game.shader.file_name();
+        let source = self.with_literals(file, game.source)?;
         let parts = [FRAME, NOISE, game.settings, &source, FIELD];
-        self.module(game.shader.file_name(), &parts)
+        self.module(file, &parts)
     }
 
     pub fn anchors(&self) -> Result<wgpu::ShaderModule, ShaderError> {
@@ -99,15 +104,7 @@ impl ShaderModules<'_> {
     }
 
     pub fn outlines(&self) -> Result<wgpu::ShaderModule, ShaderError> {
-        let shader = Shader {
-            path: "outlines.wgsl",
-            source: OUTLINES,
-        };
-        let source = self.with_literals(GameShader {
-            shader,
-            source: OUTLINES,
-            settings: "",
-        })?;
+        let source = self.with_literals("outlines.wgsl", OUTLINES)?;
         let parts = [FRAME, NOISE, LIGHT, TALLY, GLYPHS, EMIT, &source];
         self.module("outlines.wgsl", &parts)
     }
@@ -124,10 +121,10 @@ impl ShaderModules<'_> {
         self.module("bloom.wgsl", &[BLOOM])
     }
 
-    fn with_literals(&self, game: GameShader) -> Result<String, ShaderError> {
+    fn with_literals(&self, file: &str, source: &str) -> Result<String, ShaderError> {
         let index_of = |character| self.characters.index_of(character);
-        replace_literals(game.source, index_of).map_err(|error| ShaderError::Literal {
-            file: game.shader.file_name().to_owned(),
+        replace_literals(source, index_of).map_err(|error| ShaderError::Literal {
+            file: file.to_owned(),
             error,
         })
     }

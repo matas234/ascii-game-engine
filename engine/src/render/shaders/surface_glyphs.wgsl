@@ -5,6 +5,9 @@ struct Surface {
     position: vec3f,
     normal: vec3f,
     uv: vec2f,
+    // How uv changes from this cell to the next one right and down.
+    uv_right: vec2f,
+    uv_down: vec2f,
     // Base colour, linear RGB.
     colour: vec3f,
     // Light arriving from everywhere, linear RGB.
@@ -20,10 +23,43 @@ struct Surface {
     seconds: f32,
     // From 0 where the surface is seen edge on to 1 where it faces the camera.
     facing: f32,
+    // The cell in pixels.
+    cell: vec2f,
 }
 
 fn lit(character: u32, surface: Surface) -> Glyph {
     return glyph_of(character, surface.colour * surface.light);
+}
+
+// A character from a ramp of light to dense ones. The character carries how bright
+// the surface is, so its colour is lifted and mostly carries the hue.
+fn shaded(ramp: Ramp, surface: Surface) -> Glyph {
+    let seen = surface.colour * surface.light;
+    let peak = max(max(seen.r, seen.g), max(seen.b, 1e-4));
+    return glyph_of(pick(ramp, tone(surface)), seen * pow(peak, -0.4));
+}
+
+// How bright the surface looks, 0 to 1, in even steps for the eye.
+fn tone(surface: Surface) -> f32 {
+    return pow(saturate(luminance(surface.colour * surface.light)), 0.45);
+}
+
+// Whether the line where a value is zero runs through this cell. The line comes out
+// one glyph thick. `right` and `down` are how the value changes over a cell.
+fn is_on_line(value: f32, right: f32, down: f32) -> bool {
+    return abs(value) <= 0.5 * max(abs(right), abs(down));
+}
+
+// The character that runs along that line.
+fn line_character(right: f32, down: f32, surface: Surface) -> u32 {
+    let steepness = abs(right / surface.cell.x) / max(abs(down / surface.cell.y), 1e-6);
+    if steepness > 3.0 {
+        return '|';
+    }
+    if steepness < 0.3 {
+        return '-';
+    }
+    return select('/', '\\', right * down < 0.0);
 }
 
 // Averages base colour over the cell, so thin stripes do not flicker.
@@ -39,6 +75,13 @@ fn cell_colour(pixel: vec2i, id: u32, cell: vec2i) -> vec3f {
         }
     }
     return total / count;
+}
+
+fn uv_step(pixel: vec2i, step: vec2i, id: u32, uv: vec2f) -> vec2f {
+    let ahead = textureLoad(item_texture, pixel + step, 0).r == id;
+    let beside = select(pixel - step, pixel + step, ahead);
+    let change = textureLoad(uv_texture, beside, 0).xy - uv;
+    return select(-change, change, ahead);
 }
 
 struct Place {
@@ -79,6 +122,9 @@ fn shade_anchors(@builtin(global_invocation_id) at: vec3u) {
     surface.position = real.position;
     surface.normal = real.normal;
     surface.uv = textureLoad(uv_texture, pixel, 0).xy;
+    surface.cell = vec2f(material.cell);
+    surface.uv_right = uv_step(pixel, vec2i(1, 0), id, surface.uv) * surface.cell.x;
+    surface.uv_down = uv_step(pixel, vec2i(0, 1), id, surface.uv) * surface.cell.y;
     surface.colour = cell_colour(pixel, id, vec2i(material.cell));
     surface.light = light_at(real.position, real.normal)
         * mix(0.35, 1.0, openness(seen.position, seen.normal, anchor.seed));

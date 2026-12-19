@@ -46,7 +46,7 @@ struct MaterialRecord {
     cell: vec2u,
     kind: u32,
     settings: u32,
-    layout: u32,
+    glyph_layout: u32,
     outline: u32,
     size: u32,
     is_mirror: u32,
@@ -78,13 +78,13 @@ const LAYOUT_SURFACE = 1u;
 const LAYOUT_BARE = 2u;
 
 fn transform_point(rows: array<vec4f, 3>, point: vec3f) -> vec3f {
-    let from = vec4f(point, 1.0);
-    return vec3f(dot(rows[0], from), dot(rows[1], from), dot(rows[2], from));
+    let place = vec4f(point, 1.0);
+    return vec3f(dot(rows[0], place), dot(rows[1], place), dot(rows[2], place));
 }
 
 fn transform_direction(rows: array<vec4f, 3>, direction: vec3f) -> vec3f {
-    let from = vec4f(direction, 0.0);
-    return vec3f(dot(rows[0], from), dot(rows[1], from), dot(rows[2], from));
+    let place = vec4f(direction, 0.0);
+    return vec3f(dot(rows[0], place), dot(rows[1], place), dot(rows[2], place));
 }
 
 fn pixel_to_world(pixel: vec2f, depth: f32) -> vec3f {

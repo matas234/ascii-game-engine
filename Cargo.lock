@@ -630,6 +630,7 @@ version = "0.2.0"
 dependencies = [
  "engine",
  "env_logger",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -1,5 +1,7 @@
 use glam::{Vec2, Vec3, Vec4};
 
+use crate::glyph::CellSize;
+
 /// Values a shader reads. Derive it, do not write it by hand:
 ///
 /// ```
@@ -80,6 +82,20 @@ impl Field for u32 {
 
     fn write(&self, words: &mut Vec<u32>) {
         words.push(*self);
+    }
+}
+
+/// WGSL reads a size as its place in `CellSize::ALL`.
+impl Field for CellSize {
+    const WGSL_TYPE: &'static str = "u32";
+    const WORDS: usize = 1;
+
+    fn wgsl_read(offset: usize) -> String {
+        u32::wgsl_read(offset)
+    }
+
+    fn write(&self, words: &mut Vec<u32>) {
+        words.push(self.index() as u32);
     }
 }
 

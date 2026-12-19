@@ -60,6 +60,13 @@ pub struct Input {
 }
 
 impl Input {
+    /// Input with some keys held down, to play without a window.
+    pub fn holding(keys: impl IntoIterator<Item = KeyCode>) -> Self {
+        let mut input = Self::default();
+        keys.into_iter().for_each(|key| input.record_key(key, true));
+        input
+    }
+
     pub fn key_held(&self, key: KeyCode) -> bool {
         self.keys.held.contains(&key)
     }

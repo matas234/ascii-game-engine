@@ -128,7 +128,7 @@ fn find_anchors(@builtin(global_invocation_id) at: vec3u) {
     }
     let item = items[id - 1u];
     let material = materials[item.material];
-    switch material.layout {
+    switch material.glyph_layout {
         case LAYOUT_GRID: {
             grid_anchor(pixel, item, material);
         }

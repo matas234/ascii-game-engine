@@ -15,6 +15,10 @@ pub struct FontFit {
     threshold: u8,
 }
 
+// Metrics come in whole pixels, so they are measured at a size where that is exact
+// enough.
+const REFERENCE_PIXELS: f32 = 1000.0;
+
 fn reference_metrics(
     font: &Font,
     character: char,
@@ -22,7 +26,7 @@ fn reference_metrics(
     if font.lookup_glyph_index(character) == 0 {
         return Err(FontError::MissingCharacter(character));
     }
-    Ok(font.metrics(character, 1.0))
+    Ok(font.metrics(character, REFERENCE_PIXELS))
 }
 
 impl FontFit {
@@ -36,14 +40,14 @@ impl FontFit {
         let by_width = width * cap / advance;
         let by_height = height * cap / (cap + descent);
         let cap_pixels = by_width.min(by_height).floor().max(1.0);
-        let pixels_per_em = cap_pixels / cap;
-        let used_height = cap_pixels + descent * pixels_per_em;
+        let pixels_per_em = cap_pixels / cap * REFERENCE_PIXELS;
+        let used_height = cap_pixels + descent / REFERENCE_PIXELS * pixels_per_em;
         let top_pixels = ((height - used_height) / 2.0).floor().max(0.0);
         Ok(Self {
             layout,
             texels_per_em: pixels_per_em * OVERSAMPLE as f32,
             baseline_pixel: (top_pixels + cap_pixels) as u32,
-            advance_pixels: advance * pixels_per_em,
+            advance_pixels: advance / REFERENCE_PIXELS * pixels_per_em,
             stroke_change_texels: stroke_change_texels(layout),
             threshold: threshold(layout),
         })
