@@ -36,8 +36,8 @@ pub use text::Text;
 pub use theme::Theme;
 pub use widgets::{Meter, Portrait, Sketch};
 
-/// The screen that panels are added to. Take it in a system that runs in `Update`, which
-/// is once for every frame. A panel goes when no system adds it any more.
+/// The screen that panels are added to. Take it in a system that runs in `Update`,
+/// which is once for every frame. A panel goes when no system adds it any more.
 #[derive(SystemParam)]
 pub struct Ui<'w> {
     state: ResMut<'w, UiState>,

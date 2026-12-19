@@ -13,8 +13,8 @@ use super::state::UiState;
 const PIXELS_PER_LINE: f32 = 40.0;
 
 /// All input of this frame, also what panels keep from the game. Use it for keys that
-/// open and close panels. Everything else reads Bevy's own input, where what panels took
-/// is missing.
+/// open and close panels. Everything else reads Bevy's own input, where what panels
+/// took is missing.
 #[derive(Clone, Debug, Default, Resource)]
 pub struct PlayerInput {
     pub keys: ButtonInput<KeyCode>,
