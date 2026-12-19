@@ -19,11 +19,11 @@ pub use zone::{Crossing, Inside, Region, Way, Zone, ZoneError};
 
 const GRAVITY: f32 = 9.81;
 
-/// Order the game's systems after these.
+/// Physics steps before the game's systems in `FixedUpdate`, and characters walk after
+/// them, so those need no order of their own.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, SystemSet)]
 pub enum PhysicsSystems {
-    /// In `FixedUpdate`: things fall and collide. What comes after it sees where they
-    /// ended up.
+    /// In `FixedPreUpdate`: things fall and collide.
     Step,
     /// In `FixedPostUpdate`: characters walk as the game told them to in `FixedUpdate`.
     Walk,
@@ -36,7 +36,7 @@ impl Plugin for GlyphPhysicsPlugin {
     fn build(&self, app: &mut App) {
         let rapier = RapierPhysicsPlugin::<NoUserData>::default()
             .with_custom_initialization(first_settings())
-            .in_fixed_schedule();
+            .in_schedule(FixedPreUpdate);
         let steps = (
             PhysicsSet::SyncBackend,
             PhysicsSet::StepSimulation,
@@ -44,9 +44,9 @@ impl Plugin for GlyphPhysicsPlugin {
         );
         app.insert_resource(one_step_of(&Time::default()))
             .add_plugins(rapier)
-            .configure_sets(FixedUpdate, steps.in_set(PhysicsSystems::Step))
+            .configure_sets(FixedPreUpdate, steps.in_set(PhysicsSystems::Step))
             .add_systems(
-                FixedUpdate,
+                FixedPreUpdate,
                 keep_to_the_tick
                     .in_set(PhysicsSystems::Step)
                     .before(PhysicsSet::SyncBackend),

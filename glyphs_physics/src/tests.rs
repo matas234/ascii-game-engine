@@ -315,3 +315,22 @@ fn a_person_who_is_put_elsewhere_leaves_what_they_touched() {
     assert_eq!(position(&app, person).x, 5.0);
     assert!(position(&app, crate_id).distance(at) < 0.05);
 }
+
+#[test]
+fn the_game_sees_where_things_are_after_the_step() {
+    #[derive(Default, Resource)]
+    struct Seen(Vec3);
+
+    let mut app = world_with_floor();
+    let look = |crates: Query<&Transform, With<RigidBody>>, mut seen: ResMut<Seen>| {
+        seen.0 = crates.iter().map(|place| place.translation).sum();
+    };
+    app.init_resource::<Seen>().add_systems(FixedUpdate, look);
+    let crate_id = add(&mut app, Vec3::ONE, Vec3::Z * 3.0, crate_of(20.0));
+    for _ in 0..20 {
+        app.update();
+        let seen = app.world().resource::<Seen>().0;
+        assert_eq!(seen, position(&app, crate_id));
+    }
+    assert!(position(&app, crate_id).z < 2.9);
+}

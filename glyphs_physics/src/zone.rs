@@ -60,7 +60,7 @@ pub enum ZoneError {
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_message::<Crossing>().add_systems(
-        FixedUpdate,
+        FixedPreUpdate,
         watch
             .in_set(PhysicsSystems::Step)
             .after(PhysicsSet::Writeback),

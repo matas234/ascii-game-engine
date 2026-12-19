@@ -63,7 +63,7 @@ enum Motion {
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
-        FixedUpdate,
+        FixedPreUpdate,
         (shape_characters, put_at_once)
             .in_set(PhysicsSystems::Step)
             .before(PhysicsSet::SyncBackend),

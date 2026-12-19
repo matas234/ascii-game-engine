@@ -48,7 +48,7 @@ type IsWaiting = (Without<Made>, Without<Bodyless>);
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
-        FixedUpdate,
+        FixedPreUpdate,
         make_bodies
             .in_set(PhysicsSystems::Step)
             .before(PhysicsSet::SyncBackend),

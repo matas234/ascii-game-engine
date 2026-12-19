@@ -34,7 +34,7 @@ const CELLS: u8 = 4;
 
 pub(crate) fn plugin(app: &mut App) {
     app.add_systems(
-        FixedUpdate,
+        FixedPreUpdate,
         (measure, wake_for_new_water, float)
             .chain()
             .in_set(PhysicsSystems::Step)

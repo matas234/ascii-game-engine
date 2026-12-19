@@ -230,7 +230,7 @@ character grid is pinned in the main world, no longer in the renderer.
 
 ### 4. Physics
 
-- [x] Add `bevy_rapier3d`, stepping in `FixedUpdate` before game logic.
+- [x] Add `bevy_rapier3d`, stepping in `FixedPreUpdate`, before game logic.
 - [x] Move characters to its `KinematicCharacterController`. Keep our rules for gravity,
       steps and jumps.
 - [x] Port water, zones and joints as plugins of their own.
@@ -240,8 +240,9 @@ controller cannot match them, keep `scene/physics` and run it as a plugin. It al
 uses the same Rapier version, 0.36.1.
 
 The controller matches them, so `glyphs_physics` uses it. Its settings change with each
-step: in the air it neither climbs steps nor snaps to the ground. Game logic in
-`FixedUpdate` goes `.after(PhysicsSystems::Step)`.
+step: in the air it neither climbs steps nor snaps to the ground. Physics
+steps in `FixedPreUpdate`, so game logic in `FixedUpdate` runs after it without an order
+of its own.
 
 Water and zones are entities, so they move with the level or joint that they are children
 of. `Joints` in `glyphs` finds a joint by its bone's name. How long a clip has played is

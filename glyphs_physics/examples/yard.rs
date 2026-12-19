@@ -14,8 +14,8 @@ use glyphs::offscreen::Offscreen;
 use glyphs::prelude::*;
 use glyphs_physics::bevy_rapier3d::prelude::ExternalImpulse;
 use glyphs_physics::{
-    Body, Character, Crossing, Footing, GlyphPhysicsPlugin, Inside, PhysicsSystems,
-    Region, Shape, Walk, Water, Way, Zone,
+    Body, Character, Crossing, Footing, GlyphPhysicsPlugin, Inside, Region, Shape,
+    Walk, Water, Way, Zone,
 };
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets");
@@ -110,10 +110,7 @@ fn add_game(app: &mut App) {
         })
         .add_systems(Startup, (spawn_yard, spawn_props, spawn_hero))
         .add_systems(Update, (arm, learn_moves, steer, animate).chain())
-        .add_systems(
-            FixedUpdate,
-            (turn, hit, light_lamp, follow).after(PhysicsSystems::Step),
-        );
+        .add_systems(FixedUpdate, (turn, hit, light_lamp, follow));
 }
 
 /// Adds boxes, each with its middle and size.
