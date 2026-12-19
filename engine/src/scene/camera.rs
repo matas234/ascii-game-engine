@@ -3,6 +3,8 @@ use std::f32::consts::FRAC_PI_4;
 use glam::camera::rh::{proj, view};
 use glam::{Mat4, Vec2, Vec3};
 
+use crate::glyph::CellSize;
+
 /// Looks at `focus` from above. Angles are in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -13,7 +15,12 @@ pub struct Camera {
     /// How far the camera looks down. A quarter turn looks straight down.
     pub pitch: f32,
     pub projection: Projection,
+    /// Pixels to a metre from which glyphs have their full size. Zoomed out further,
+    /// they shrink and stand closer together. 0 keeps them at their full size.
+    pub full_size_zoom: f32,
 }
+
+const DEFAULT_ZOOM: f32 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Projection {
@@ -56,8 +63,9 @@ impl Default for Camera {
             yaw: FRAC_PI_4,
             pitch: 35_f32.to_radians(),
             projection: Projection::Orthographic {
-                pixels_per_metre: 64.0,
+                pixels_per_metre: DEFAULT_ZOOM,
             },
+            full_size_zoom: DEFAULT_ZOOM,
         }
     }
 }
@@ -74,6 +82,15 @@ impl Camera {
             up: right.cross(forward),
             forward,
         }
+    }
+
+    /// The size glyphs of a material or swarm have in a view of this camera.
+    pub(crate) fn glyph_size(&self, full: CellSize, view: &View) -> CellSize {
+        let is_full = view.pixels_per_metre >= self.full_size_zoom;
+        if is_full {
+            return full;
+        }
+        full.shrunk(view.pixels_per_metre / self.full_size_zoom)
     }
 
     pub fn view(&self, size: [u32; 2]) -> View {
@@ -253,6 +270,20 @@ mod tests {
             let outer = camera.view_with_edge(SIZE, 12).to_pixels(point);
             assert!((outer - inner - 12.0).length() < 0.01, "{inner} {outer}");
         }
+    }
+
+    #[test]
+    fn glyphs_shrink_only_when_zoomed_out() {
+        let size_at = |pixels_per_metre: f32| {
+            let camera = Camera {
+                projection: Projection::Orthographic { pixels_per_metre },
+                ..Camera::default()
+            };
+            camera.glyph_size(CellSize::Regular, &camera.view(SIZE))
+        };
+        let sizes = [160.0, 64.0, 44.0, 24.0].map(size_at);
+        let (full, less, least) = (CellSize::Regular, CellSize::Small, CellSize::Tiny);
+        assert_eq!(sizes, [full, full, less, least]);
     }
 
     #[test]

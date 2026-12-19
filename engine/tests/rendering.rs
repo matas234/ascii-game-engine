@@ -132,7 +132,8 @@ fn differing(before: &RgbaImage, after: &RgbaImage, shift: [i32; 2]) -> usize {
 
 fn pan(stage: &mut Offscreen<Still>, right: f32, up: f32) {
     let axes = stage.world.camera.axes();
-    let metres = (axes.right * right + axes.up * up) / PIXELS_PER_METRE;
+    let zoom = stage.world.camera.view(SIZE).pixels_per_metre;
+    let metres = (axes.right * right + axes.up * up) / zoom;
     stage.world.camera.focus += metres;
 }
 
@@ -144,6 +145,35 @@ fn glyphs_do_not_shimmer_when_the_camera_moves() -> TestResult {
     pan(&mut stage, 23.0, 11.0);
     let after = picture(&mut stage)?;
     assert_eq!(differing(&before, &after, [-23, 11]), 0);
+    Ok(())
+}
+
+fn zoom_out(stage: &mut Offscreen<Still>) {
+    stage.world.camera.projection = Projection::Orthographic {
+        pixels_per_metre: 30.0,
+    };
+}
+
+#[test]
+fn shrunken_glyphs_do_not_shimmer_either() -> TestResult {
+    let mut stage = stage()?;
+    zoom_out(&mut stage);
+    let before = picture(&mut stage)?;
+    pan(&mut stage, 23.0, 11.0);
+    assert_eq!(differing(&before, &picture(&mut stage)?, [-23, 11]), 0);
+    Ok(())
+}
+
+#[test]
+fn zooming_out_packs_glyphs_closer() -> TestResult {
+    let mut stage = stage()?;
+    zoom_out(&mut stage);
+    stage.draw(1.0)?;
+    let shrunken = stage.counts()?.glyphs;
+    stage.world.camera.full_size_zoom = 0.0;
+    stage.draw(1.0)?;
+    let full = stage.counts()?.glyphs;
+    assert!(shrunken > 4 * full, "{shrunken} {full}");
     Ok(())
 }
 

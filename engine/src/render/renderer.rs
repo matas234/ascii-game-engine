@@ -158,7 +158,7 @@ impl Renderer {
             frame,
             &self.glyphs,
             world,
-            settings,
+            &mut scene,
         )?;
         self.frame.write(&self.gpu, &scene);
         self.text

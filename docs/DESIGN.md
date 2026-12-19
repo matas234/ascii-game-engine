@@ -55,8 +55,10 @@ Every material has a `Look`: a cell size, a layout and an outline.
 - **Swarms** are free points: blades of grass, fireflies, rain. Each is placed by a
   WGSL function of its root, its seed and the time.
 
-A glyph's size on screen never changes with distance or zoom. Materials pick from
-four sizes, so a hero can be drawn finer than the floor.
+Materials pick from four glyph sizes, so a hero can be drawn finer than the floor.
+Zooming in keeps that size. Zooming out past `Camera::full_size_zoom` steps down through
+the same sizes, so things keep their shape as they get smaller. The steps are visible,
+but each size sits on whole pixels, so the picture stays crisp and still.
 
 A glyph is cut where something nearer covers it, with a thin dark gap around it.
 Glyphs blend by taking the brighter one, so their order does not matter and cannot

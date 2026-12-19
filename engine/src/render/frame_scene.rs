@@ -14,6 +14,7 @@ use crate::scene::{
 
 /// One frame of a world, flattened for the graphics card.
 pub(crate) struct FrameScene {
+    pub view: View,
     pub uniform: FrameUniform,
     pub items: Vec<ItemRecord>,
     pub materials: Vec<MaterialRecord>,
@@ -69,6 +70,7 @@ impl FrameScene {
     ) -> Self {
         let shadow = ShadowView::new(view, world.camera.focus, &world.sky);
         let mut scene = Self {
+            view: *view,
             uniform: uniform(world, view, &shadow, between, capacities),
             items: Vec::new(),
             materials: Vec::new(),
@@ -77,18 +79,19 @@ impl FrameScene {
             joints: Vec::new(),
             draws: Draws::default(),
         };
-        scene.add_materials(world);
+        scene.add_materials(world, view);
         scene.add_field_areas(world);
         scene.add_objects(world, view, between);
         scene.add_lights(world, between);
         scene
     }
 
-    fn add_materials(&mut self, world: &World) {
+    fn add_materials(&mut self, world: &World, view: &View) {
         for stored in world.materials.iter() {
             let look = stored.look();
+            let size = world.camera.glyph_size(look.size, view);
             self.materials.push(MaterialRecord {
-                cell: look.size.pixels(),
+                cell: size.pixels(),
                 kind: stored.kind.0 as u32,
                 settings: self.settings.len() as u32,
                 layout: match look.layout {
@@ -101,7 +104,7 @@ impl FrameScene {
                     Outline::Silhouette => 1,
                     Outline::Creases => 2,
                 },
-                size: look.size.index() as u32,
+                size: size.index() as u32,
                 is_mirror: look.mirror.into(),
             });
             stored.write_settings(&mut self.settings);

@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
 use super::bindings::{Bindings, Slot};
+use super::frame_scene::FrameScene;
 use super::glyph_maker::GlyphMaker;
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
@@ -66,7 +67,7 @@ impl SwarmPass {
         frame: &wgpu::BindGroupLayout,
         glyphs: &GlyphMaker,
         world: &World,
-        settings: &mut Vec<u32>,
+        scene: &mut FrameScene,
     ) -> Result<(), ShaderError> {
         self.swarms
             .retain(|id, _| world.swarms.iter().any(|(other, _)| other == *id));
@@ -77,12 +78,12 @@ impl SwarmPass {
                 .or_insert_with(|| UploadedSwarm::new(gpu, swarm));
             let record = SwarmRecord {
                 count: uploaded.count,
-                settings: settings.len() as u32,
-                size: swarm.size.index() as u32,
+                settings: scene.settings.len() as u32,
+                size: world.camera.glyph_size(swarm.size, &scene.view).index() as u32,
                 seed: 0,
             };
             uploaded.record.write(gpu, &[record]);
-            settings.extend(&swarm.settings);
+            scene.settings.extend(&swarm.settings);
             if self.pipelines.contains_key(&swarm.shader) {
                 continue;
             }
