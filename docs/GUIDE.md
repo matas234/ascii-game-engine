@@ -1,0 +1,159 @@
+# Guide
+
+How to make things with the engine. `game/` uses all of it, so each section names a file
+to copy from.
+
+- [The world](#the-world)
+- [Materials](#materials)
+- [Swarms](#swarms)
+- [Fields](#fields)
+- [Physics](#physics)
+- [Models and levels](#models-and-levels)
+- [Text over the picture](#text-over-the-picture)
+- [Without a window](#without-a-window)
+
+## The world
+
+A game implements `Game` and changes its `World` 60 times a second. The engine draws as
+often as it can and glides between those changes.
+
+1 unit is 1 metre and z is up. The camera looks down at an angle without perspective:
+`world.camera` has its `focus`, `yaw`, `pitch` and `projection`.
+
+Use `Object::scenery` for what stays put and `Object::actor` for what moves. Scenery
+shares one character grid, so pieces line up. An actor carries its own grid along.
+
+## Materials
+
+*Copy from `game/src/materials.rs` and `game/shaders/materials/`.*
+
+A material is a struct of settings and a WGSL file. `#[derive(Settings)]` writes the
+matching WGSL struct, so the shader reads `settings.size` with no binding code.
+
+```rust
+#[derive(Settings)]
+struct Scales {
+    size: f32,
+}
+
+impl Material for Scales {
+    const SHADER: Shader = shader!("shaders/materials/scales.wgsl");
+
+    fn look(&self) -> Look {
+        Look::new(CellSize::Small).outlined(Outline::Silhouette)
+    }
+}
+```
+
+`world.materials.add("scales", Scales { size: 0.3 })` then draws everything that Blender
+calls `scales`. Add materials before the models that use them.
+
+`Look` sets four things:
+
+| Part | Choices |
+| --- | --- |
+| Size of the glyphs | `Tiny` 4x6, `Small` 6x10, `Regular` 10x16, `Large` 14x24 pixels |
+| Layout | on the screen's grid, along the surface, or bare |
+| Outline | none, the silhouette, or every crease |
+| Mirror | the surface shows the world reflected |
+
+The shader has up to three functions:
+
+| Function | Runs for | Use it to |
+| --- | --- | --- |
+| `displace(vertex, settings)` | each vertex | move the surface, such as a cape |
+| `paint(pixel, settings)` | each hidden pixel | change colour and normal |
+| `glyph(surface, settings)` | each glyph | pick character, colour, glow and turn |
+
+`surface` knows its `position`, `normal`, `uv`, `colour`, `light`, `seconds` and a
+`seed` that stays with the glyph. The full list is in
+`engine/src/render/shaders/surface_glyphs.wgsl`.
+
+In WGSL, `'#'` is a character and `" .:-=+*#"` is a ramp from dark to bright, at most 24
+characters long. These helpers cover most needs:
+
+- **Characters**: `shaded(ramp, surface)`, `lit(character, surface)`, `pick(ramp,
+  share)`, `glyph_of(character, colour)`, `no_glyph()`
+- **Lines on a surface**: `is_on_line`, `line_character`
+- **Light**: `light_at`, `openness`, and `trace`, which finds what a ray hits on screen
+- **Motion and chance**: `wind_at`, `field`, `field_slope`, `noise`, `cloudy_noise`,
+  `random`
+
+A shader that does not compile is an error that names its file. Debug builds reload a
+shader when you save it.
+
+## Swarms
+
+*Copy from `game/src/swarms.rs`.*
+
+A swarm is many free glyphs: grass, rain, sparks. Scatter `Root`s over a model with
+`Root::on_model` or through a box with `Root::in_box`, then write a `SwarmRule` whose
+shader has `place(root, settings)` and `glyph(mote, settings)`. The position comes from
+the root, its seed and the time, so a swarm costs the CPU nothing per frame.
+
+## Fields
+
+*Copy from `game/src/fields.rs`.*
+
+A field is a 2D simulation over a patch of ground: ripples, trampled grass, footprints.
+A `FieldRule`'s shader has one function, `step(at, here, settings)`. Games stir a field
+with `world.fields.stamp`, and materials read it through a `FieldId` in their settings.
+There is room for 16.
+
+## Physics
+
+*Copy from `game/src/props.rs` and `game/src/hero.rs`.*
+
+```rust
+world.add_body(wall, &Body::Solid { passable: &["foliage"] })?;
+world.add_body(chest, &Body::Moving { shape: Shape::Hull, kilograms: 18.0 })?;
+world.add_body(knight, &Body::Character(Capsule { radius: 0.3, height: 1.8 }))?;
+```
+
+| Body | Does |
+| --- | --- |
+| `Solid` | has the exact triangles of its model, and follows the object |
+| `Moving` | falls, tumbles and can be pushed |
+| `Character` | goes where `world.walk` takes it, climbs steps up to 0.4 m, shoves things |
+
+Call `world.walk(knight, velocity)` in every update, also to stand still, because it
+lets the character fall.
+
+- `world.cast_ray` finds the first body in a direction.
+- `world.touches` lists what began to touch since the last update.
+- `world.push` knocks a moving body, and `world.velocity` tells how fast one goes.
+
+A body keeps the shape it was given, so an animated model collides in its rest pose.
+
+## Models and levels
+
+*Copy from `assets/`, where Python scripts build the demo's `.blend` files.*
+
+`Model::load` and `Level::load` read `.blend`, `.glb` and `.gltf`. A `.blend` needs
+Blender, which the engine finds through the `BLENDER` variable, then `PATH`, then the
+newest install. The exported file stays in a cache until the `.blend` changes.
+
+In Blender:
+
+- Name each material after one the game adds. Endings like `.001` are ignored.
+- Make models face -Y.
+- Set colour with the material's base colour or with vertex colours. Textures are
+  ignored.
+- Actions become animation clips. A model has one skeleton at most.
+- In a level, empties become markers: `level.marker("Player start")`. Their custom
+  properties come along: `marker.properties.number("radius")`.
+
+## Text over the picture
+
+`Game::overlay` draws text in screen pixels, for hints, scores and menus. See
+`game/src/courtyard.rs`.
+
+## Without a window
+
+```sh
+cargo run --release -p game -- snapshot pond.png --at -6,-1.5 --walk 1,0.6
+cargo run --release -p game -- benchmark --size 2560x1440
+```
+
+Both use `Offscreen`, which plays a game and returns pictures, timings and glyph counts.
+Use it in tests too, as `game/src/courtyard_tests.rs` does.
