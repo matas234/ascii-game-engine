@@ -3,13 +3,13 @@ use std::path::{Path, PathBuf};
 use engine::app::StageError;
 use engine::asset::{AssetError, ClipId, LevelObject, Marker, PropertyError};
 use engine::prelude::*;
-use engine::scene::{Sky, TooManyFields, UnknownMaterial};
+use engine::scene::{BodyError, Sky, TooManyFields, UnknownMaterial};
 
 use crate::fields::{Ripples, Trampling};
-use crate::hero::{Hero, MissingClip, Walk};
+use crate::hero::{Hero, HeroError, Walk};
 use crate::materials;
+use crate::props::{ABYSS, Props};
 use crate::swarms::{Embers, Fireflies, Grass};
-use crate::walkable::Walkable;
 
 const WATER_LEVEL: f32 = -0.1;
 const BLADES_PER_SQUARE_METRE: f32 = 9.0;
@@ -19,7 +19,8 @@ const ROAR_DISTANCE: f32 = 8.0;
 pub struct Courtyard {
     hero: Hero,
     dragon: Dragon,
-    walkable: Walkable,
+    props: Props,
+    start: Vec3,
     ripples: FieldId,
     trampling: FieldId,
     /// How far the hero has walked since the last splash, in metres.
@@ -42,7 +43,9 @@ pub enum CourtyardError {
     #[error(transparent)]
     Fields(#[from] TooManyFields),
     #[error(transparent)]
-    HeroClip(#[from] MissingClip),
+    Hero(#[from] HeroError),
+    #[error(transparent)]
+    Body(#[from] BodyError),
     #[error("the dragon has no animation called {0}")]
     DragonClip(&'static str),
     #[error("the level has no marker called {0}")]
@@ -72,7 +75,7 @@ impl Courtyard {
         let trampling = world.fields.add(everywhere, Trampling { memory: 0.99 })?;
 
         materials::add_level_materials(world, ripples, trampling);
-        world.add_level(&level)?;
+        build_walls(world, &level)?;
         world.sky = moonlight();
         world.wind = vec2(1.1, 0.5);
         grow_grass(world, &level, trampling);
@@ -84,7 +87,8 @@ impl Courtyard {
         Ok(Self {
             hero: spawn_hero(world, start)?,
             dragon: Dragon::spawn(world, find(&level, "Dragon")?)?,
-            walkable: Walkable::new(&level),
+            props: Props::place(world)?,
+            start,
             ripples,
             trampling,
             since_splash: 0.0,
@@ -92,11 +96,18 @@ impl Courtyard {
         })
     }
 
-    /// Puts the hero somewhere at once, for pictures.
+    /// Puts the hero on the ground somewhere at once, for pictures.
     pub fn place_hero(&self, world: &mut World, at: Vec2) {
-        let position = at.extend(self.walkable.height(at).unwrap_or(0.0));
+        const ABOVE_HEADS: f32 = 2.5;
+        let ground = world.cast_ray(at.extend(ABOVE_HEADS), Vec3::NEG_Z, 10.0);
+        let position = ground.map_or(at.extend(0.0), |hit| hit.position);
         self.hero.teleport(world, position);
         world.camera.focus = position;
+    }
+
+    #[cfg(test)]
+    pub fn hero_position(&self, world: &World) -> Vec3 {
+        self.hero.position(world)
     }
 
     fn trample(&self, world: &mut World) {
@@ -138,7 +149,11 @@ impl Courtyard {
 impl Game for Courtyard {
     fn update(&mut self, world: &mut World, input: &Input, tick: &Tick) {
         let wanted = wanted_walk(&world.camera, input);
-        self.hero.update(world, &self.walkable, wanted, tick);
+        self.hero.update(world, wanted, tick);
+        if self.hero.position(world).z < ABYSS {
+            self.hero.teleport(world, self.start);
+        }
+        self.props.update(world);
         self.trample(world);
         self.splash(world, tick);
         self.dragon.update(world, self.hero.position(world));
@@ -177,11 +192,9 @@ impl Dragon {
         let (idle, roar) = (clip("Idle")?, clip("Roar")?);
         let model = world.add_model(dragon)?;
         let object = Object::actor(model).placed(marker.transform).playing(idle);
-        Ok(Self {
-            object: world.spawn(object),
-            idle,
-            roar,
-        })
+        let object = world.spawn(object);
+        world.add_body(object, &Body::Solid { passable: &[] })?;
+        Ok(Self { object, idle, roar })
     }
 
     fn update(&self, world: &mut World, hero: Vec3) {
@@ -191,6 +204,15 @@ impl Dragon {
         let is_near = object.transform.position.distance(hero) < ROAR_DISTANCE;
         object.play(if is_near { self.roar } else { self.idle });
     }
+}
+
+fn build_walls(world: &mut World, level: &Level) -> Result<(), CourtyardError> {
+    let passable = &["water", "foliage", "drape"];
+    let pieces = world.add_level(level)?;
+    pieces.values().try_for_each(|&piece| {
+        world.add_body(piece, &Body::Solid { passable })?;
+        Ok(())
+    })
 }
 
 fn spawn_hero(world: &mut World, position: Vec3) -> Result<Hero, CourtyardError> {
@@ -290,6 +312,6 @@ fn find<'a>(
     marker.ok_or(CourtyardError::MissingMarker(name))
 }
 
-fn asset(path: &str) -> PathBuf {
+pub fn asset(path: &str) -> PathBuf {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets")).join(path)
 }

@@ -19,7 +19,7 @@ cargo run --release -p engine --example stress -- 1000000
 
 In the courtyard, WASD walks, Shift runs, Q and E turn the camera, the wheel zooms,
 F11 toggles fullscreen and Escape quits. Wade into the pond, walk through the grass,
-stand before the mirror in the chapel, and go near the dragon.
+stand before the mirror in the chapel, push the crates around, and go near the dragon.
 
 The game also runs without a window:
 
@@ -135,6 +135,25 @@ helpers cover most needs:
 `Look` sets the size of the glyphs, whether they keep to the grid or ride on the
 surface, the outline, and whether the surface is a mirror.
 
+## Physics
+
+An object takes part in physics once it has a `Body`:
+
+```rust
+world.add_body(wall, &Body::Solid { passable: &["foliage"] })?;
+world.add_body(chest, &Body::Moving { shape: Shape::Hull, kilograms: 18.0 })?;
+world.add_body(knight, &Body::Character(Capsule { radius: 0.3, height: 1.8 }))?;
+```
+
+- `Solid` has the exact triangles of its model. Move the object and the body follows.
+- `Moving` falls, tumbles and can be pushed, also by `world.push`.
+- `Character` goes where `world.walk(knight, velocity)` takes it. It slides along
+  walls, climbs steps up to 0.4 m and slopes up to 50 degrees, and shoves what is in
+  its way. Call `walk` in every update, because that also lets it fall.
+
+`world.cast_ray` finds the first body in a direction, `world.touches` lists what began
+to touch since the last update, and `world.velocity` tells how fast a body moves.
+
 ## Models from Blender
 
 - Name each Blender material after a material the game adds. `.001` endings are
@@ -167,6 +186,8 @@ frame holds at most 2,097,152 glyphs.
 - A model can have one skeleton.
 - Mirrors are flat and do not show swarms.
 - With `Projection::Perspective`, glyphs shimmer when the camera moves.
+- A body keeps the shape it was given, so an animated model collides in its rest pose.
+- Water does not lift things, so crates sink.
 - The smallest letters are hard to read. They suit texture more than text.
 
 ## Work on the engine
@@ -179,8 +200,15 @@ cargo test -p engine -- --ignored               # needs Blender or opens a windo
 ```
 
 `engine/tests/rendering.rs` draws small worlds and compares pixels, so it needs a
-graphics card. If rust-analyzer holds `engine_derive`'s DLL and the linker fails
-with LNK1104, set `CARGO_TARGET_DIR` to another folder.
+graphics card. So does `game/src/courtyard_tests.rs`, which walks the knight through the
+level.
+
+The title bar can show fewer frames a second than `game benchmark`, because the driver
+may hold finished frames back to suit the monitor. On a 280 Hz G-Sync monitor it stays
+at 277.
+
+If rust-analyzer holds `engine_derive`'s DLL and the linker fails with LNK1104, set
+`CARGO_TARGET_DIR` to another folder.
 
 `attic/image_converter` holds the old image to glyph converter. It is not built.
 

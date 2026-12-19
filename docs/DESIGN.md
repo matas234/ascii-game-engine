@@ -79,6 +79,16 @@ Fields are 256 x 256 cells over an area of ground, stepped on the GPU. The rippl
 follow the wave equation with a weak pull to level: a footstep only pushes water
 down, and without the pull its hollow would stay.
 
+## Physics
+
+Rapier does the work in `scene/physics`, and none of its types leave that folder. Each
+tick steps physics first and runs the game's update after it, so the game sees where
+things ended up. Objects the game moved take their bodies along; moving bodies then take
+their objects along. Frames glide between ticks as they do for everything else.
+
+Characters feel gravity only in the air. On the ground the controller keeps their feet
+down, and pressing them into the floor as well made them lose whole steps.
+
 ## Without a window
 
 `Offscreen` plays a game and returns pictures, frame times and glyph counts. The

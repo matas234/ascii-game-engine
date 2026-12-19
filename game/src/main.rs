@@ -1,11 +1,13 @@
 mod courtyard;
+#[cfg(test)]
+mod courtyard_tests;
 mod fields;
 mod hero;
 mod materials;
 mod options;
+mod props;
 mod studio;
 mod swarms;
-mod walkable;
 
 use std::error::Error;
 use std::process::ExitCode;
