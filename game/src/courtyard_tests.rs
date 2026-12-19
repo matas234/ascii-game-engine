@@ -152,3 +152,17 @@ fn the_dragon_bites_who_comes_too_close() -> TestResult {
     assert!(end.truncate().distance(from) > 1.5, "{end}");
     Ok(())
 }
+
+#[test]
+fn a_jump_ends_in_one_landing() -> TestResult {
+    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let idle = Input::default();
+    (0..60).for_each(|_| stage.update(&idle));
+    stage.update(&Input::holding([KeyCode::Space]));
+    let landings = (0..120).filter(|_| {
+        stage.update(&idle);
+        stage.game.hero_has_landed()
+    });
+    assert_eq!(landings.count(), 1);
+    Ok(())
+}

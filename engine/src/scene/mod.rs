@@ -2,6 +2,7 @@
 //! here touches the GPU.
 
 mod animation;
+mod burst;
 mod camera;
 mod field;
 mod joint;
@@ -15,6 +16,8 @@ mod swarm;
 mod transform;
 mod world;
 
+pub use burst::{Burst, BurstId, BurstRule, Bursts, MOST_LIVE_BURSTS};
+pub(crate) use burst::{LiveBurst, StoredBursts};
 pub use camera::{Camera, Projection, View, ViewAxes};
 pub use field::{
     Area, FIELD_CELLS, FieldId, FieldRule, Fields, MOST_FIELDS, Stamp, TooManyFields,

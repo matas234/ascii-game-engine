@@ -3,6 +3,7 @@
 
 mod bindings;
 mod bloom_pass;
+mod burst_pass;
 mod field_pass;
 mod frame_buffers;
 mod frame_layout;

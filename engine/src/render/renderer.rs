@@ -1,4 +1,5 @@
 use super::bloom_pass::BloomPass;
+use super::burst_pass::BurstPass;
 use super::field_pass::FieldPass;
 use super::frame_buffers::FrameBuffers;
 use super::frame_scene::{Capacities, FrameScene};
@@ -43,6 +44,7 @@ pub(crate) struct Renderer {
     shadows: ShadowPass,
     fields: FieldPass,
     swarms: SwarmPass,
+    bursts: BurstPass,
     halo: HaloPass,
     text: TextPass,
     bloom: BloomPass,
@@ -80,6 +82,7 @@ impl Renderer {
             timer: GpuTimer::new(&gpu),
             meshes: MeshPool::new(),
             swarms: SwarmPass::new(),
+            bursts: BurstPass::new(),
             gpu,
             glyphs,
             atlas,
@@ -160,6 +163,14 @@ impl Renderer {
             world,
             &mut scene,
         )?;
+        self.bursts.prepare(
+            &self.gpu,
+            &modules,
+            frame,
+            &self.glyphs,
+            world,
+            &mut scene,
+        )?;
         self.frame.write(&self.gpu, &scene);
         self.text
             .write_overlay(&self.gpu, overlay, &self.atlas, corner);
@@ -197,6 +208,7 @@ impl Renderer {
         self.glyphs.find_outlines(encoder, frame, size);
         timer.mark(encoder, "outlines");
         self.swarms.encode(encoder, frame, &self.glyphs);
+        self.bursts.encode(encoder, frame, &self.glyphs);
         self.glyphs.finish(encoder, frame);
         timer.mark(encoder, "swarms");
         self.halo.encode(encoder, frame, &self.targets);

@@ -1,4 +1,4 @@
-// Sparks that rise from a fire, cool and vanish.
+// Sparks that rise from a fire, cool, shrink and vanish.
 
 fn age(root: Root) -> f32 {
     return fract(frame.seconds * mix(0.3, 0.7, root.seed) + root.other_seed);
@@ -15,5 +15,6 @@ fn glyph(mote: Mote, settings: Settings) -> Glyph {
     let colour = mix(vec3f(1.0, 0.6, 0.2), vec3f(0.5, 0.05, 0.0), cooled);
     var ember = glyph_of(pick("*+:'.", cooled), colour * (1.0 - cooled));
     ember.glow = 1.0 - cooled;
+    ember.scale = mix(1.4, 0.4, cooled);
     return ember;
 }

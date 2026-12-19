@@ -1,5 +1,6 @@
 use engine::prelude::*;
 
+use crate::bursts::Splash;
 use crate::fields::Ripples;
 
 pub const LEVEL: f32 = -0.1;
@@ -8,6 +9,7 @@ const SWELL: f32 = 0.03;
 /// Water that things float in and that ripples where they move.
 pub struct Pond {
     ripples: FieldId,
+    splash: BurstId,
 }
 
 /// Knows when something that moves through water should make its next ripple.
@@ -35,7 +37,14 @@ impl Pond {
             level: LEVEL,
             swell: SWELL,
         });
-        Self { ripples }
+        let splash = Splash {
+            colour: vec3(0.55, 0.8, 1.0),
+            level: LEVEL,
+        };
+        Self {
+            ripples,
+            splash: world.bursts.add(splash),
+        }
     }
 
     /// Pushes the surface down by up to `depth` metres.
@@ -46,6 +55,17 @@ impl Pond {
             value: vec4(-depth, 0.0, 0.0, 0.0),
         };
         world.fields.stamp(self.ripples, stamp);
+    }
+
+    /// Throws up drops where something hits the water, in metres a second.
+    pub fn splash(&self, world: &mut World, position: Vec3, speed: f32) {
+        let drops = Burst {
+            position: position.truncate().extend(LEVEL + 0.1),
+            velocity: Vec3::Z * (1.0 + 0.5 * speed).min(3.5),
+            spread: (0.6 + 0.35 * speed).min(2.5),
+            count: (14.0 * speed).min(80.0) as u32,
+        };
+        world.bursts.set_off(self.splash, drops);
     }
 }
 

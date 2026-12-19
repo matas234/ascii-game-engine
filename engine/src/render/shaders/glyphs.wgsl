@@ -10,6 +10,8 @@ struct Glyph {
     offset: vec2f,
     // Radians anticlockwise.
     turn: f32,
+    // Times its usual size, 0.25 to 3.4 in steps of a fifth. Gone at 0.
+    scale: f32,
 }
 
 struct Ramp {
@@ -23,18 +25,19 @@ struct PlacedGlyph {
     position: vec2f,
     depth: f32,
     colour: u32,
-    // Character in bits 0 to 9, size in 10 and 11, turn in the high half.
+    // Character in bits 0 to 9, size in 10 and 11, scale in 12 to 15, turn
+    // in the high half.
     shape: u32,
     // How depth changes for each pixel right and down.
     slope: u32,
 }
 
 fn no_glyph() -> Glyph {
-    return Glyph(0u, vec3f(0.0), 0.0, vec2f(0.0), 0.0);
+    return Glyph(0u, vec3f(0.0), 0.0, vec2f(0.0), 0.0, 1.0);
 }
 
 fn glyph_of(character: u32, colour: vec3f) -> Glyph {
-    return Glyph(character, colour, 0.0, vec2f(0.0), 0.0);
+    return Glyph(character, colour, 0.0, vec2f(0.0), 0.0, 1.0);
 }
 
 // The character a share of the way along a ramp, 0 to 1.
@@ -67,9 +70,20 @@ fn pack_hdr(colour: vec3f) -> u32 {
         | (u32(exponent) << 27u);
 }
 
-fn pack_shape(character: u32, size: u32, turn: f32) -> u32 {
+fn pack_shape(character: u32, size: u32, turn: f32, scale: f32) -> u32 {
     let turns = fract(turn / 6.2831853);
-    return (character & 1023u) | (size << 10u) | (u32(turns * 65535.0) << 16u);
+    return (character & 1023u) | (size << 10u) | (pack_scale(scale) << 12u)
+        | (u32(turns * 65535.0) << 16u);
+}
+
+// Quarters of a doubling as a signed number of 4 bits, so 0 is the usual size.
+fn pack_scale(scale: f32) -> u32 {
+    let quarters = clamp(round(log2(max(scale, 0.01)) * 4.0), -8.0, 7.0);
+    return bitcast<u32>(i32(quarters)) & 15u;
+}
+
+fn unpack_scale(shape: u32) -> f32 {
+    return exp2(f32(extractBits(bitcast<i32>(shape), 12u, 4u)) / 4.0);
 }
 
 // Depth change for each pixel right and down on a plane seen by the camera.

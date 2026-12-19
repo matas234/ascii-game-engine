@@ -5,6 +5,7 @@ use engine::asset::{AssetError, LevelObject, Marker, PropertyError};
 use engine::prelude::*;
 use engine::scene::{BodyError, JointError, Sky, TooManyFields, UnknownMaterial};
 
+use crate::bursts::Effects;
 use crate::chapel::Chapel;
 use crate::dragon::Dragon;
 use crate::fields::Trampling;
@@ -23,6 +24,7 @@ pub struct Courtyard {
     props: Props,
     start: Vec3,
     pond: Pond,
+    effects: Effects,
     trampling: FieldId,
     wake: Wake,
     chapel: Chapel,
@@ -81,6 +83,7 @@ impl Courtyard {
             props: Props::place(world)?,
             start,
             pond: Pond::fill(world, ripples),
+            effects: Effects::add(world),
             trampling,
             wake: Wake::every(0.35),
             chapel: Chapel::new(add_zone(world, &level, "Chapel")?),
@@ -100,6 +103,11 @@ impl Courtyard {
     #[cfg(test)]
     pub fn hero_position(&self, world: &World) -> Vec3 {
         self.hero.position(world)
+    }
+
+    #[cfg(test)]
+    pub fn hero_has_landed(&self) -> bool {
+        self.hero.has_landed()
     }
 
     #[cfg(test)]
@@ -134,11 +142,25 @@ impl Courtyard {
 
     fn wade(&mut self, world: &mut World, tick: &Tick) {
         let position = self.hero.position(world);
-        let is_due = self
-            .wake
-            .moves(self.hero.velocity().length() * tick.seconds);
+        let speed = self.hero.velocity().length();
+        let is_due = self.wake.moves(speed * tick.seconds);
         if is_due && position.z < pond::LEVEL {
             self.pond.press(world, position, 0.4, 0.35);
+            self.pond.splash(world, position, speed * 0.2);
+        }
+    }
+
+    fn land(&self, world: &mut World) {
+        const LANDING_SPEED: f32 = 4.5;
+        if !self.hero.has_landed() {
+            return;
+        }
+        let feet = self.hero.position(world);
+        if feet.z < pond::LEVEL {
+            self.pond.press(world, feet, 0.6, 0.5);
+            self.pond.splash(world, feet, LANDING_SPEED);
+        } else {
+            self.effects.puff_dust(world, feet);
         }
     }
 
@@ -152,13 +174,16 @@ impl Game for Courtyard {
     fn update(&mut self, world: &mut World, input: &Input, tick: &Tick) {
         let wanted = wanted_walk(&world.camera, input);
         self.hero.update(world, wanted, tick);
-        self.hero.strike(world);
+        if let Some(position) = self.hero.strike(world) {
+            self.effects.strike_sparks(world, position);
+        }
         if self.hero.position(world).z < ABYSS {
             self.hero.teleport(world, self.start);
         }
         self.props.update(world, &self.pond, tick);
         self.trample(world);
         self.wade(world, tick);
+        self.land(world);
         if self.dragon.update(world, self.hero.object()) {
             let from = self.dragon.position(world);
             self.hero.be_thrown(world, from);

@@ -1,3 +1,4 @@
+mod bursts;
 mod chapel;
 mod courtyard;
 #[cfg(test)]

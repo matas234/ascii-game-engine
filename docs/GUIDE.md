@@ -6,6 +6,7 @@ to copy from.
 - [The world](#the-world)
 - [Materials](#materials)
 - [Swarms](#swarms)
+- [Bursts](#bursts)
 - [Fields](#fields)
 - [Physics](#physics)
 - [Models and levels](#models-and-levels)
@@ -93,6 +94,28 @@ A swarm is many free glyphs: grass, rain, sparks. Scatter `Root`s over a model w
 `Root::on_model` or through a box with `Root::in_box`, then write a `SwarmRule` whose
 shader has `place(root, settings)` and `glyph(mote, settings)`. The position comes from
 the root, its seed and the time, so a swarm costs the CPU nothing per frame.
+
+## Bursts
+
+*Copy from `game/src/bursts.rs`.*
+
+A burst is a puff of free glyphs that fly off when something happens: a splash, dust,
+sparks. Write a `BurstRule`, add it once, then set it off as often as you like.
+
+```rust
+let sparks = world.bursts.add(Sparks { glow: 1.5 });
+let shower = Burst { position, velocity: Vec3::Z * 1.5, spread: 4.5, count: 40 };
+world.bursts.set_off(sparks, shower);
+```
+
+- The shader has `place(particle, settings)` and `glyph(mote, settings)`.
+- A particle knows its `origin`, its own `velocity`, its `age` in seconds and the `share`
+  of its life that is over.
+- `thrown(particle, gravity, drag)` tells where it has fallen to.
+- 256 bursts of one kind can fly at once. After that the oldest one ends early.
+
+Any shader can set a glyph's `scale`, from 0.25 to 3.4. Use it for things that shrink or
+grow, and leave it alone on surfaces, where the grid should stay even.
 
 ## Fields
 

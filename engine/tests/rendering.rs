@@ -42,6 +42,26 @@ impl SwarmRule for Spark {
 }
 
 #[derive(Settings)]
+struct Scaled {
+    scale: f32,
+}
+
+impl SwarmRule for Scaled {
+    const SHADER: Shader = shader!("tests/shaders/scaled.wgsl");
+}
+
+#[derive(Settings)]
+struct Puff;
+
+impl BurstRule for Puff {
+    const SHADER: Shader = shader!("tests/shaders/puff.wgsl");
+
+    fn seconds(&self) -> f32 {
+        0.5
+    }
+}
+
+#[derive(Settings)]
 struct Broken;
 
 impl Material for Broken {
@@ -235,6 +255,74 @@ fn a_swarm_hides_behind_things() -> TestResult {
     };
     assert!(count(1.8)? > 500);
     assert_eq!(count(-2.0)?, 0);
+    Ok(())
+}
+
+/// The width and height of everything lit.
+fn lit_size(picture: &RgbaImage) -> [u32; 2] {
+    let lit = || {
+        picture
+            .enumerate_pixels()
+            .filter(|(.., pixel)| is_lit(pixel))
+    };
+    let length = |along: fn((u32, u32)) -> u32| {
+        let places = || lit().map(|(x, y, _)| along((x, y)));
+        let first = places().min().unwrap_or(0);
+        places().max().map_or(0, |last| last - first + 1)
+    };
+    [length(|(x, _)| x), length(|(_, y)| y)]
+}
+
+#[test]
+fn a_glyph_can_set_its_scale() -> TestResult {
+    let drawn = |scale: f32| -> Result<[u32; 2], OffscreenError> {
+        let mut stage = Offscreen::new(SIZE, |world| {
+            let roots = Root::in_box(Vec3::ZERO, Vec3::ZERO, 1, 1);
+            world.swarms.add(roots, Scaled { scale });
+            Ok(Still)
+        })?;
+        Ok(lit_size(&picture(&mut stage)?))
+    };
+    let [usual, half, double] = [drawn(1.0)?, drawn(0.5)?, drawn(2.0)?];
+    let is_near = |side: u32, wanted: f32| (side as f32 - wanted).abs() <= 2.5;
+    let check = |sides: [u32; 2], scale: f32| {
+        let pairs = sides.into_iter().zip(usual);
+        pairs
+            .into_iter()
+            .all(|(side, usual)| is_near(side, usual as f32 * scale))
+    };
+    assert!(check(half, 0.5), "{half:?} from {usual:?}");
+    assert!(check(double, 2.0), "{double:?} from {usual:?}");
+    assert_eq!(drawn(0.0)?, [0, 0]);
+    Ok(())
+}
+
+#[test]
+fn a_burst_flies_apart_falls_and_ends() -> TestResult {
+    let mut stage = Offscreen::new(SIZE, |world| {
+        let puff = world.bursts.add(Puff);
+        let burst = Burst {
+            position: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            spread: 2.0,
+            count: 100,
+        };
+        world.bursts.set_off(puff, burst);
+        Ok(Still)
+    })?;
+    let wait = |stage: &mut Offscreen<Still>, updates: usize| {
+        (0..updates).for_each(|_| stage.update(&Input::default()));
+    };
+    wait(&mut stage, 6);
+    let early = lit_size(&picture(&mut stage)?);
+    wait(&mut stage, 18);
+    let late = lit_size(&picture(&mut stage)?);
+    assert!(
+        early[0] > 10 && late[0] > early[0] * 2,
+        "{early:?} {late:?}"
+    );
+    wait(&mut stage, 12);
+    assert_eq!(lit_size(&picture(&mut stage)?), [0, 0]);
     Ok(())
 }
 

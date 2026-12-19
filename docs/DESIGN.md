@@ -30,7 +30,7 @@ are what make it more than that.
 4. **Anchors**: a compute pass finds the pixels where a glyph belongs.
 5. **Glyphs**: one compute pass per material kind turns anchors into glyphs. Light
    is worked out here, per glyph and not per pixel, which is what makes it cheap.
-   Outlines and swarms add their own glyphs to the same buffer.
+   Outlines, swarms and bursts add their own glyphs to the same buffer.
 6. **Halo**: a copy of the depth, brought forward around things that stand in front
    of others.
 7. **Text**: all glyphs in two indirect draws, tested against that depth, each cut to
@@ -54,11 +54,17 @@ Every material has a `Look`: a cell size, a layout and an outline.
   slide freely along them, so a contour is exact.
 - **Swarms** are free points: blades of grass, fireflies, rain. Each is placed by a
   WGSL function of its root, its seed and the time.
+- **Bursts** are free points too, set off by the game. The CPU sends one record for each
+  burst, and the graphics card works out every particle from its number and its age.
 
 Materials pick from four glyph sizes, so a hero can be drawn finer than the floor.
 Zooming in keeps that size. Zooming out past `Camera::full_size_zoom` steps down through
 the same sizes, so things keep their shape as they get smaller. The steps are visible,
 but each size sits on whole pixels, so the picture stays crisp and still.
+
+A glyph's `scale` takes 4 spare bits, in steps of a quarter of a doubling. The atlas holds
+letters at four times their size, so they stay sharp when they grow. Only glyphs at their
+usual size sit on whole pixels, so scaling is for things that move.
 
 A glyph is cut where something nearer covers it, with a thin dark gap around it.
 Glyphs blend by taking the brighter one, so their order does not matter and cannot

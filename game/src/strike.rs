@@ -9,6 +9,8 @@ pub struct Strike {
     clip: ClipId,
     seconds: f32,
     danger: Range<f32>,
+    joint: JointId,
+    reach: Vec3,
     zone: Zone,
     /// Exists only while it can hit, so nothing is hit that was touched before.
     edge: Option<ZoneId>,
@@ -38,6 +40,8 @@ impl Strike {
             clip,
             seconds,
             danger: danger.start * seconds..danger.end * seconds,
+            joint: edge.joint,
+            reach: edge.reach,
             zone: zone.shifted(edge.reach).noticing_solids(),
             edge: None,
         }
@@ -56,6 +60,12 @@ impl Strike {
 
     pub fn is_on(&self, world: &World) -> bool {
         self.elapsed(world).is_some_and(|at| at < self.seconds)
+    }
+
+    /// The middle of what strikes.
+    pub fn place(&self, world: &World) -> Option<Vec3> {
+        let joint = world.joint_transform(self.joint)?;
+        Some(joint.matrix().transform_point3(self.reach))
     }
 
     /// What it hit since the last update. Call it in every one.

@@ -5,8 +5,8 @@ use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
 
 use super::{
-    Body, BodyError, Camera, Crossing, Fields, Footing, JointError, JointId, Light,
-    LightId, ModelId, Models, Object, ObjectId, Physics, RayHit, Skeletons, Sky,
+    Body, BodyError, Bursts, Camera, Crossing, Fields, Footing, JointError, JointId,
+    Light, LightId, ModelId, Models, Object, ObjectId, Physics, RayHit, Skeletons, Sky,
     StoredModel, Swarms, Touch, Transform, UnknownMaterial, Water, WaterId, Zone,
     ZoneId,
 };
@@ -21,6 +21,7 @@ pub struct World {
     pub materials: Materials,
     pub fields: Fields,
     pub swarms: Swarms,
+    pub bursts: Bursts,
     /// Which way the wind blows along the ground and how fast, in metres a second.
     /// Shaders feel it through `wind_at`.
     pub wind: Vec2,
@@ -196,6 +197,7 @@ impl World {
         self.seconds += seconds;
         self.tick_seconds = seconds;
         self.fields.begin_tick();
+        self.bursts.begin_tick(self.seconds, seconds);
         self.objects
             .values_mut()
             .for_each(|object| object.begin_tick(seconds));

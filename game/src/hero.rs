@@ -14,6 +14,8 @@ const JUMP_HEIGHT: f32 = 1.0;
 const SWING_SPEED: f32 = 0.2;
 /// What a swing gives to what it hits, in kilogram metres a second.
 const SWING_IMPULSE: f32 = 220.0;
+/// Falls shorter than this, such as off a kerb, are no landing.
+const LANDING_SECONDS: f32 = 0.25;
 const THROWN_SPEED: f32 = 6.0;
 const THROWN_HEIGHT: f32 = 0.5;
 const STATURE: Capsule = Capsule {
@@ -30,6 +32,8 @@ pub struct Hero {
     swing: Strike,
     velocity: Vec2,
     control: Control,
+    air_seconds: f32,
+    has_landed: bool,
 }
 
 enum Control {
@@ -96,6 +100,8 @@ impl Hero {
             clips,
             velocity: Vec2::ZERO,
             control: Control::Steered,
+            air_seconds: 0.0,
+            has_landed: false,
         })
     }
 
@@ -131,14 +137,28 @@ impl Hero {
         }
         let footing = world.walk(self.object, self.velocity);
         let footing = footing.unwrap_or(Footing::Ground);
-        if footing == Footing::Ground {
-            self.control = Control::Steered;
-        }
+        self.feel(footing, tick.seconds);
         if self.swing.is_on(world) {
             return;
         }
         if let Some(object) = world.object_mut(self.object) {
             self.animate(object, footing);
+        }
+    }
+
+    /// Whether a jump or a fall ended in this update.
+    pub fn has_landed(&self) -> bool {
+        self.has_landed
+    }
+
+    fn feel(&mut self, footing: Footing, seconds: f32) {
+        let is_grounded = footing == Footing::Ground;
+        self.has_landed = is_grounded && self.air_seconds > LANDING_SECONDS;
+        if is_grounded {
+            self.control = Control::Steered;
+            self.air_seconds = 0.0;
+        } else {
+            self.air_seconds += seconds;
         }
     }
 
@@ -165,14 +185,18 @@ impl Hero {
         }
     }
 
-    /// Sends what the blade hit flying.
-    pub fn strike(&mut self, world: &mut World) {
+    /// Sends what the blade hit flying and tells where it hit.
+    pub fn strike(&mut self, world: &mut World) -> Option<Vec3> {
         let forward = world
             .object(self.object)
             .map_or(Vec3::ZERO, |object| object.transform.rotation * Vec3::NEG_Y);
         let impulse = (forward + Vec3::Z * 0.4) * SWING_IMPULSE;
         let hits = self.swing.hits(world);
+        if hits.is_empty() {
+            return None;
+        }
         hits.into_iter().for_each(|hit| world.push(hit, impulse));
+        self.swing.place(world)
     }
 
     /// Flies away from who struck.

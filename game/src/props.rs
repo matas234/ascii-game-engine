@@ -21,6 +21,7 @@ pub struct Props {
 struct Prop {
     object: ObjectId,
     wake: Wake,
+    is_wet: bool,
 }
 
 impl Props {
@@ -74,7 +75,7 @@ impl Prop {
         submerged.is_some_and(|share| share > 0.0 && share < 1.0)
     }
 
-    /// Faster things press the water deeper.
+    /// Splashes when it falls in. Faster things press the water deeper.
     fn ripple(&mut self, world: &mut World, pond: &Pond, tick: &Tick) {
         let (Some(position), Some(velocity)) =
             (self.position(world), world.velocity(self.object))
@@ -82,7 +83,12 @@ impl Prop {
             return;
         };
         let speed = velocity.length();
-        if self.is_afloat(world) && self.wake.moves(speed * tick.seconds) {
+        let is_afloat = self.is_afloat(world);
+        let was_wet = std::mem::replace(&mut self.is_wet, is_afloat);
+        if is_afloat && !was_wet {
+            pond.splash(world, position, speed);
+        }
+        if is_afloat && self.wake.moves(speed * tick.seconds) {
             let depth = (0.06 + 0.12 * speed).min(0.5);
             pond.press(world, position, 0.6, depth);
         }
@@ -122,5 +128,9 @@ fn spawn(
     let shape = Shape::Hull;
     world.add_body(object, &Body::Moving { shape, kilograms })?;
     let wake = Wake::every(0.1);
-    Ok(Prop { object, wake })
+    Ok(Prop {
+        object,
+        wake,
+        is_wet: false,
+    })
 }

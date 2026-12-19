@@ -11,7 +11,8 @@ grid; outlines, grass blades and sparks leave it where that helps the shape.
 You get:
 
 - **Materials** that decide, in a few lines of WGSL, which character each spot shows
-- **Moving effects**: waves around a wader, grass in the wind, mirrors, glow
+- **Moving effects**: waves around a wader, grass in the wind, splashes, sparks, mirrors,
+  glow
 - **Light** from a sun and from lamps, with shadows
 - **Physics**: solid ground, things to push, characters that walk and
   jump, water to float in, zones that notice who comes in,

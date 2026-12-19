@@ -15,6 +15,7 @@ const GEOMETRY: &str = include_str!("shaders/geometry.wgsl");
 const SURFACE_GLYPHS: &str = include_str!("shaders/surface_glyphs.wgsl");
 const OUTLINES: &str = include_str!("shaders/outlines.wgsl");
 const SWARM: &str = include_str!("shaders/swarm.wgsl");
+const BURST: &str = include_str!("shaders/burst.wgsl");
 const FIELD: &str = include_str!("shaders/field.wgsl");
 const TEXT: &str = include_str!("shaders/text.wgsl");
 const HALO: &str = include_str!("shaders/halo.wgsl");
@@ -76,6 +77,18 @@ impl ShaderModules<'_> {
     }
 
     pub fn swarm(&self, game: GameShader) -> Result<wgpu::ShaderModule, ShaderError> {
+        self.free_glyphs(game, SWARM)
+    }
+
+    pub fn burst(&self, game: GameShader) -> Result<wgpu::ShaderModule, ShaderError> {
+        self.free_glyphs(game, BURST)
+    }
+
+    fn free_glyphs(
+        &self,
+        game: GameShader,
+        placing: &str,
+    ) -> Result<wgpu::ShaderModule, ShaderError> {
         let file = game.shader.file_name();
         let source = self.with_literals(file, game.source)?;
         let parts = [
@@ -87,7 +100,7 @@ impl ShaderModules<'_> {
             EMIT,
             game.settings,
             &source,
-            SWARM,
+            placing,
         ];
         self.module(file, &parts)
     }

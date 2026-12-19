@@ -50,10 +50,12 @@ fn vertex_main(
     let character = placed.shape & 1023u;
     let layer = (placed.shape >> 10u) & 3u;
     let turn = f32(placed.shape >> 16u) / 65535.0 * 6.2831853;
+    let scale = unpack_scale(placed.shape);
     let size = info.sizes[layer];
     // Half a pixel more on each side leaves room for the smooth edges of a turned glyph.
-    let is_exact = turn == 0.0 && all(fract(placed.position) == vec2f(0.0));
-    let room = select(1.0, 0.0, is_exact);
+    let is_exact = turn == 0.0 && scale == 1.0
+        && all(fract(placed.position) == vec2f(0.0));
+    let room = select(1.0 / scale, 0.0, is_exact);
     let ink = ink_boxes[layer * 1024u + character];
     let side = vec2f(vec2u(vertex & 1u, (vertex >> 1u) & 1u));
     let corner = mix(ink.xy, ink.zw, side) - size.cell / 2.0 + (side - 0.5) * room;
@@ -62,7 +64,7 @@ fn vertex_main(
     let turned = vec2f(
         corner.x * cosine + corner.y * sine,
         corner.y * cosine - corner.x * sine,
-    );
+    ) * scale;
     let pixel = placed.position + turned;
     let slope = unpack2x16float(placed.slope) / 1024.0;
     let depth = placed.depth + dot(turned, slope)
@@ -81,7 +83,7 @@ fn vertex_main(
     out.layer = layer;
     // Level 2 has one texel for each pixel, which is exact for a glyph that is
     // upright and on whole pixels. Others look sharper a little above it.
-    out.level = select(1.4, 2.0, is_exact);
+    out.level = select(max(1.4 - log2(scale), 0.0), 2.0, is_exact);
     return out;
 }
 
