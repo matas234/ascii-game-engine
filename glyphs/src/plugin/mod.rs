@@ -9,6 +9,7 @@ mod models;
 mod parts;
 mod places;
 mod poses;
+mod shown_view;
 
 use std::sync::{Mutex, PoisonError};
 
@@ -35,6 +36,14 @@ pub use models::GlyphModel;
 use models::{MaterialsOfMeshes, spawn_models};
 pub use parts::{GlyphMaterial, PartError, Undrawable};
 use parts::{find_parts, forget_meshes};
+pub use shown_view::ShownView;
+use shown_view::find_view;
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, SystemSet)]
+pub enum GlyphSystems {
+    /// Works out `ShownView`, in `Last`.
+    FindView,
+}
 
 /// Draws everything that has a `GridRole` as text. Add it after `DefaultPlugins`, whose
 /// `RenderPlugin` has to come from the same `GlyphGpu`.
@@ -66,7 +75,13 @@ impl Plugin for GlyphPlugin {
             )
             .add_systems(Update, (spawn_models, quit_on_failure))
             .add_systems(PostUpdate, (find_parts, forget_meshes).chain())
-            .add_systems(Last, clock::mark_fields_shown);
+            .add_systems(
+                Last,
+                (
+                    clock::mark_fields_shown,
+                    find_view.in_set(GlyphSystems::FindView),
+                ),
+            );
         let taken = self.renderer.lock().map(|mut held| held.take());
         let renderer =
             taken.unwrap_or_else(|held| PoisonError::into_inner(held).take());
@@ -97,6 +112,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<MaterialsOfMeshes>()
         .init_resource::<GlyphClock>()
         .init_resource::<ShownMoment>()
+        .init_resource::<ShownView>()
         .init_resource::<RenderFailure>();
 }
 

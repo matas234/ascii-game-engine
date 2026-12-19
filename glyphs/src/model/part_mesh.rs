@@ -39,6 +39,8 @@ pub(crate) struct Tint {
 pub(crate) struct Bounds {
     pub centre: Vec3,
     pub radius: f32,
+    /// Of the box around the mesh, without any reach of its animations.
+    pub size: Vec3,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -88,6 +90,7 @@ impl Bounds {
         Self {
             centre: (lowest + highest) / 2.0,
             radius: lowest.distance(highest) / 2.0 * reach,
+            size: highest - lowest,
         }
     }
 }

@@ -29,15 +29,8 @@ impl GlyphRenderer {
         }
     }
 
-    pub fn prepare(
-        &mut self,
-        moment: &Moment,
-        size: [u32; 2],
-    ) -> Result<(), RenderError> {
+    pub fn prepare(&mut self, moment: &Moment) -> Result<(), RenderError> {
         self.prepared = None;
-        if size != self.renderer.size() {
-            self.renderer.resize(size);
-        }
         self.prepared = Some(self.renderer.prepare(moment)?);
         Ok(())
     }

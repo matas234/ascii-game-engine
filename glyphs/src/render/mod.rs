@@ -32,10 +32,14 @@ mod text_pass;
 mod texture_pool;
 mod ui_layers;
 
+pub(crate) use glyph_grid::{GlyphGrid, GridView};
 pub use glyph_maker::GlyphCounts;
 pub(crate) use gpu::Gpu;
 pub use gpu::GpuError;
-pub(crate) use moment::{Moment, PartShape, PlacedLight, PlacedPart, Skin, SkinIndex};
+pub(crate) use moment::{
+    Moment, PartShape, PlacedLight, PlacedPart, PortraitParts, Skin, SkinIndex,
+    ThingPart,
+};
 pub(crate) use readback::read;
 pub use renderer::RenderError;
 pub(crate) use renderer::{PreparedFrame, Renderer};

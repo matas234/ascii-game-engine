@@ -186,11 +186,12 @@ pub(crate) fn fullscreen(
     })
 }
 
-/// Writes depth over the whole target, whatever was there.
+/// Writes depth over the whole target, whatever was there. Leaves `colours` alone.
 pub(crate) fn halo(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
+    colours: &[Option<wgpu::ColorTargetState>],
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("halo"),
@@ -214,7 +215,38 @@ pub(crate) fn halo(
             module,
             entry_point: Some("halo_main"),
             compilation_options: Default::default(),
-            targets: &[],
+            targets: colours,
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Makes the hidden render empty and infinitely far.
+pub(crate) fn blank(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    let targets = SURFACE_FORMATS.map(|format| Some(format.into()));
+    let always = wgpu::CompareFunction::Always;
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("blank"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("blank_vertex_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(depth_state(always, wgpu::StencilState::default())),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("blank_main"),
+            compilation_options: Default::default(),
+            targets: &targets,
         }),
         multiview_mask: None,
         cache: None,

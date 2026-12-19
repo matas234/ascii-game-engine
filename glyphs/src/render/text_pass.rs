@@ -5,10 +5,11 @@ use super::bindings::{Bindings, Slot};
 use super::glyph_maker::{DRAW_BYTES, GlyphMaker};
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
+use super::halo_pass::HaloPass;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT, Targets};
-use super::ui_layers::UiLayers;
+use super::ui_layers::{MadeGlyphs, UiLayers};
 use crate::glyph::{CellSize, CharacterSet, GlyphAtlas, SizeImage};
 use crate::picture::UiPicture;
 
@@ -89,6 +90,7 @@ impl TextPass {
         frame: &wgpu::BindGroup,
         targets: &Targets,
         glyphs: &GlyphMaker,
+        halo: &HaloPass,
         picture: &UiPicture,
     ) {
         let colour = wgpu::RenderPassColorAttachment {
@@ -121,7 +123,13 @@ impl TextPass {
             pass.draw_indexed_indirect(&glyphs.text_draws, 0);
             pass.draw_indexed_indirect(&glyphs.text_draws, DRAW_BYTES);
         }
-        self.ui.draw(&mut pass, picture, &self.pipeline);
+        let made = MadeGlyphs {
+            pipeline: &self.pipeline,
+            glyphs: &self.world,
+            draws: &glyphs.text_draws,
+            halo,
+        };
+        self.ui.draw(&mut pass, picture, made, targets.size);
     }
 }
 

@@ -1,17 +1,20 @@
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec2;
+use glam::{IVec2, Vec2, ivec2};
 
 use super::bindings::{Bindings, Slot};
+use super::geometry_pass::set_scissor;
+use super::glyph_maker::DRAW_BYTES;
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
+use super::halo_pass::HaloPass;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT};
 use super::text_pass::{self, CORNERS, GLYPHS_IN_BATCH, INDICES, Shared};
 use crate::glyph::GlyphAtlas;
-use crate::picture::{Shade, Step, UiGlyph, UiPicture};
+use crate::picture::{Rect, Shade, Step, UiGlyph, UiPicture};
 
 /// A glyph as `shaders/text.wgsl` reads it.
 #[repr(C)]
@@ -44,6 +47,7 @@ pub(super) struct UiLayers {
     shades: GrowingBuffer,
     /// The screen's top left corner in the picture.
     origin: GrowingBuffer,
+    corner: IVec2,
     glyph_bindings: Bindings,
     shade_bindings: Bindings,
     /// The revision of the panels that the buffers hold.
@@ -75,6 +79,7 @@ impl UiLayers {
             glyphs,
             shades,
             origin,
+            corner: IVec2::ZERO,
             revision: 0,
         })
     }
@@ -87,6 +92,7 @@ impl UiLayers {
         shared: &Shared,
         corner: Vec2,
     ) {
+        self.corner = corner.as_ivec2();
         self.origin.write(gpu, &[corner]);
         if self.revision == picture.revision {
             return;
@@ -108,8 +114,10 @@ impl UiLayers {
         &self,
         pass: &mut wgpu::RenderPass,
         picture: &UiPicture,
-        glyph_pipeline: &wgpu::RenderPipeline,
+        made: MadeGlyphs,
+        size: [u32; 2],
     ) {
+        let whole = Rect::at(IVec2::ZERO, ivec2(size[0] as i32, size[1] as i32));
         for step in &picture.steps {
             match step {
                 Step::Shades(range) => {
@@ -118,13 +126,42 @@ impl UiLayers {
                     pass.draw(0..6, range.clone());
                 }
                 Step::Glyphs(range) => {
-                    pass.set_pipeline(glyph_pipeline);
+                    pass.set_pipeline(made.pipeline);
                     pass.set_bind_group(1, &self.glyph_bindings.group, &[]);
                     draw_glyphs(pass, range);
+                }
+                Step::Portrait(number) => {
+                    let visible = picture.portraits[*number].visible;
+                    let area = visible.shifted(self.corner).overlap(&whole);
+                    if area.is_empty() {
+                        continue;
+                    }
+                    set_scissor(pass, &area);
+                    made.halo.restore(pass);
+                    draw_portraits(pass, &made);
+                    set_scissor(pass, &whole);
                 }
             }
         }
     }
+}
+
+/// What it takes to draw the glyphs that the graphics card made.
+pub(super) struct MadeGlyphs<'a> {
+    pub pipeline: &'a wgpu::RenderPipeline,
+    pub glyphs: &'a Bindings,
+    /// How many there are.
+    pub draws: &'a wgpu::Buffer,
+    /// Keeps the world's solid glyphs from cutting into portraits.
+    pub halo: &'a HaloPass,
+}
+
+/// All portraits share one list of glyphs, so the scissor has to cut out one of them.
+fn draw_portraits(pass: &mut wgpu::RenderPass, made: &MadeGlyphs) {
+    pass.set_pipeline(made.pipeline);
+    pass.set_bind_group(1, &made.glyphs.group, &[]);
+    pass.draw_indexed_indirect(made.draws, 2 * DRAW_BYTES);
+    pass.draw_indexed_indirect(made.draws, 3 * DRAW_BYTES);
 }
 
 fn draw_glyphs(pass: &mut wgpu::RenderPass, range: &Range<u32>) {

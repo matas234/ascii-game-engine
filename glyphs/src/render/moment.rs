@@ -3,16 +3,17 @@ use bevy::mesh::Mesh;
 use bevy::prelude::Transform;
 use glam::{Affine3A, Vec3};
 
+use super::glyph_grid::GridView;
 use crate::material::{MaterialIndex, Materials};
 use crate::model::MeshLibrary;
-use crate::picture::UiPicture;
+use crate::picture::{PlacedPortrait, UiPicture};
 use crate::scene::{
-    Bursts, Fields, GlyphCamera, GlyphLight, GridRole, GustDrift, Sky, Swarms, Wind,
+    Bursts, Fields, GlyphLight, GridRole, GustDrift, Sky, Swarms, Wind,
 };
 
 /// Everything the renderer needs to know to draw one frame.
 pub(crate) struct Moment<'a> {
-    pub camera: GlyphCamera,
+    pub seen: GridView,
     /// Seconds of game time.
     pub seconds: f32,
     pub gust_drift: GustDrift,
@@ -25,21 +26,33 @@ pub(crate) struct Moment<'a> {
     pub fields: &'a Fields,
     pub picture: &'a UiPicture,
     pub parts: Vec<PlacedPart>,
+    pub portraits: Vec<PortraitParts>,
     pub skins: Vec<Skin>,
     pub lights: Vec<PlacedLight>,
 }
 
-/// One mesh of a thing that is drawn.
-pub(crate) struct PlacedPart {
+/// One mesh of a thing.
+pub(crate) struct ThingPart {
     pub mesh: AssetId<Mesh>,
     pub material: MaterialIndex,
+    pub shape: PartShape,
+}
+
+/// A part that is drawn in the world.
+pub(crate) struct PlacedPart {
+    pub part: ThingPart,
     pub role: GridRole,
     /// The same for all parts of a thing. Stays with it as others come and go, because
     /// shaders pick characters by it.
     pub number: u32,
     /// Where the thing is in the world.
     pub thing: Transform,
-    pub shape: PartShape,
+}
+
+/// What is drawn in a panel. Has no parts if the thing is gone.
+pub(crate) struct PortraitParts {
+    pub placed: PlacedPortrait,
+    pub parts: Vec<ThingPart>,
 }
 
 pub(crate) enum PartShape {

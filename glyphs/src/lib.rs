@@ -19,7 +19,7 @@ pub use blender::BlendError;
 pub use glyphs_derive::Settings;
 pub use image;
 pub use plugin::{
-    GlyphApp, GlyphGpu, GlyphMaterial, GlyphModel, GlyphPlugin, PartError,
-    PreviousCamera, Undrawable,
+    GlyphApp, GlyphGpu, GlyphMaterial, GlyphModel, GlyphPlugin, GlyphSystems,
+    PartError, PreviousCamera, ShownView, Undrawable,
 };
 pub use render::{GlyphCounts, GpuError, RenderError, ShaderError};

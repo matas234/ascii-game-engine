@@ -1,3 +1,5 @@
+mod portraits;
+
 use bevy::asset::AssetId;
 use bevy::mesh::Mesh;
 use glam::{Affine3A, Mat4, Vec3};
@@ -7,11 +9,12 @@ use super::frame_layout::{
     MaterialRecord, NO_JOINTS, WindRecord, rows,
 };
 use super::glyph_grid::GridView;
-use super::moment::{Moment, PartShape, PlacedPart, Skin, SkinIndex};
+use super::moment::{Moment, PartShape, PlacedPart, Skin, SkinIndex, ThingPart};
 use super::shadow::ShadowView;
 use super::texture_pool::TexturePool;
 use crate::material::{Layout, MaterialIndex, Materials, Outline};
-use crate::model::PartMesh;
+use crate::model::{MeshLibrary, PartMesh};
+use crate::picture::Rect;
 use crate::scene::{Fields, GridRole, MirrorPlane, View};
 
 /// One frame, flattened for the graphics card.
@@ -36,6 +39,15 @@ pub(crate) struct Draws {
     pub mirrors: Vec<Draw>,
     /// The world's images in those mirrors.
     pub mirrored: Vec<Draw>,
+    /// Each has a part of the picture to itself.
+    pub portraits: Vec<PortraitDraws>,
+}
+
+/// One portrait in a panel.
+pub(crate) struct PortraitDraws {
+    /// In pixels of the picture.
+    pub area: Rect,
+    pub parts: Vec<Draw>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,21 +67,40 @@ pub(crate) struct Capacities {
 /// A part ready to be drawn, once for itself and once for each mirror. Its place is
 /// local to the view.
 struct ReadyPart<'a> {
-    part: &'a PlacedPart,
+    part: &'a ThingPart,
     mesh: &'a PartMesh,
     texture: u32,
+    role: GridRole,
+    /// The same for all parts of a thing.
+    number: u32,
     matrix: Affine3A,
     origin: Vec3,
     first_joint: u32,
+}
+
+/// What every part needs to become ready.
+struct Stock<'a> {
+    meshes: &'a MeshLibrary,
+    textures: &'a TexturePool,
+    /// Of each skin.
+    first_joints: Vec<u32>,
+}
+
+/// Where a thing is drawn and how it is told apart from others.
+#[derive(Clone, Copy)]
+struct Spot {
+    place: Affine3A,
+    role: GridRole,
+    number: u32,
 }
 
 impl FrameScene {
     pub fn new(
         moment: &Moment,
         textures: &TexturePool,
-        seen: &GridView,
         capacities: Capacities,
     ) -> Self {
+        let seen = &moment.seen;
         let shadow = ShadowView::new(&seen.view, seen.camera.focus, moment.sky);
         let mut scene = Self {
             scenery_grid: seen.origin.to_array(),
@@ -83,7 +114,13 @@ impl FrameScene {
         };
         scene.add_materials(moment.materials);
         scene.add_field_areas(moment.fields);
-        scene.add_parts(moment, textures, &seen.view);
+        let stock = Stock {
+            meshes: moment.meshes,
+            textures,
+            first_joints: scene.add_skins(&moment.skins),
+        };
+        scene.add_parts(&moment.parts, &stock, &seen.view);
+        scene.add_portraits(&moment.portraits, &stock, seen);
         scene.add_lights(moment);
         scene
     }
@@ -120,16 +157,11 @@ impl FrameScene {
         });
     }
 
-    fn add_parts(&mut self, moment: &Moment, textures: &TexturePool, view: &View) {
-        let first_joints = self.add_skins(&moment.skins);
-        let ready: Vec<ReadyPart> = moment
-            .parts
+    fn add_parts(&mut self, parts: &[PlacedPart], stock: &Stock, view: &View) {
+        let ready = parts
             .iter()
-            .filter_map(|part| {
-                let mesh = moment.meshes.get(part.mesh)?;
-                Some(ReadyPart::new(part, mesh, textures, &first_joints, view))
-            })
-            .collect();
+            .filter_map(|placed| stock.ready(&placed.part, Spot::of(placed, view)));
+        let ready: Vec<ReadyPart> = ready.collect();
         ready.iter().for_each(|part| self.add_part(part, view));
         let mirrors = self.visible_mirrors(&ready, view);
         for (number, mirror) in (1..).zip(&mirrors) {
@@ -201,7 +233,7 @@ impl FrameScene {
             grid_origin,
             material: material as u32,
             first_joint: ready.first_joint,
-            object: ready.part.number * (MOST_MIRRORS as u32 + 1) + mirror,
+            object: ready.number * (MOST_MIRRORS as u32 + 1) + mirror,
             mirror,
             portrait_metre: 0.0,
             texture: ready.texture,
@@ -220,7 +252,7 @@ impl FrameScene {
         reflection: &Affine3A,
         view: &View,
     ) -> [i32; 2] {
-        match ready.part.role {
+        match ready.role {
             GridRole::Scenery => self.scenery_grid,
             GridRole::Actor => {
                 let origin = reflection.transform_point3(ready.origin);
@@ -257,34 +289,48 @@ impl FrameScene {
     }
 }
 
-impl<'a> ReadyPart<'a> {
-    fn new(
-        part: &'a PlacedPart,
-        mesh: &'a PartMesh,
-        textures: &TexturePool,
-        first_joints: &[u32],
-        view: &View,
-    ) -> Self {
-        let mut thing = part.thing;
-        thing.translation = match part.role {
+impl Spot {
+    fn of(placed: &PlacedPart, view: &View) -> Self {
+        let mut thing = placed.thing;
+        thing.translation = match placed.role {
             GridRole::Scenery => view.local(thing.translation),
             GridRole::Actor => view.local_snapped(view.local(thing.translation)),
         };
-        let place = thing.compute_affine();
-        let (matrix, first_joint) = match &part.shape {
-            PartShape::Rigid(from_thing) => (place * *from_thing, NO_JOINTS),
-            PartShape::Skinned(SkinIndex(skin)) => (place, first_joints[*skin]),
-        };
         Self {
-            part,
-            mesh,
-            texture: textures.layer_of(mesh.texture.as_ref()),
-            matrix,
-            origin: thing.translation,
-            first_joint,
+            place: thing.compute_affine(),
+            role: placed.role,
+            number: placed.number,
         }
     }
+}
 
+impl<'a> Stock<'a> {
+    /// `None` if the mesh is gone.
+    fn ready(&self, part: &'a ThingPart, spot: Spot) -> Option<ReadyPart<'a>> {
+        let Spot {
+            place,
+            role,
+            number,
+        } = spot;
+        let mesh = self.meshes.get(part.mesh)?;
+        let (matrix, first_joint) = match &part.shape {
+            PartShape::Rigid(from_thing) => (place * *from_thing, NO_JOINTS),
+            PartShape::Skinned(SkinIndex(skin)) => (place, self.first_joints[*skin]),
+        };
+        Some(ReadyPart {
+            part,
+            mesh,
+            texture: self.textures.layer_of(mesh.texture.as_ref()),
+            role,
+            number,
+            matrix,
+            origin: place.translation.into(),
+            first_joint,
+        })
+    }
+}
+
+impl ReadyPart<'_> {
     fn is_seen(&self, reflection: &Affine3A, view: &View) -> bool {
         let centre = reflection.transform_point3(self.centre());
         view.sees_local(centre, self.radius())

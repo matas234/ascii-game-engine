@@ -4,7 +4,6 @@ use super::field_pass::FieldPass;
 use super::frame_buffers::FrameBuffers;
 use super::frame_scene::{Capacities, FrameScene};
 use super::geometry_pass;
-use super::glyph_grid::GlyphGrid;
 use super::glyph_maker::{ANCHOR_CAPACITY, GLYPH_CAPACITY, GlyphMaker, MOST_KINDS};
 use super::gpu::Gpu;
 use super::gpu_timer::GpuTimer;
@@ -12,11 +11,11 @@ use super::halo_pass::HaloPass;
 use super::kinds::{KindLayouts, KindStore};
 use super::mesh_pool::MeshPool;
 use super::moment::Moment;
-use super::pipelines::layout;
+use super::pipelines::{self, layout};
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
-use super::targets::{ALIGNMENT, EDGE, Targets};
+use super::targets::{EDGE, Targets};
 use super::text_pass::TextPass;
 use super::texture_pool::TexturePool;
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
@@ -47,13 +46,14 @@ pub(crate) struct Renderer {
     output_format: wgpu::TextureFormat,
     atlas: GlyphAtlas,
     targets: Targets,
-    grid: GlyphGrid,
     frame: FrameBuffers,
     meshes: MeshPool,
     textures: TexturePool,
     /// How often the library had changed when its meshes were last uploaded.
     library_changes: Option<u64>,
     kinds: KindStore,
+    /// Empties the part of the hidden render that a portrait goes into.
+    blank: wgpu::RenderPipeline,
     shadows: ShadowPass,
     fields: FieldPass,
     swarms: SwarmPass,
@@ -85,6 +85,7 @@ impl Renderer {
         let text = TextPass::new(&gpu, &modules, frame_layout, &glyphs, &atlas)?;
         let bloom = BloomPass::new(&gpu, &modules, &targets, output)?;
         let geometry = layout(&gpu.device, &[frame_layout]);
+        let blank = pipelines::blank(&gpu.device, &geometry, &modules.blank()?);
         let surfaces = &glyphs.surfaces.layout;
         let kinds = KindStore::new(KindLayouts {
             geometry,
@@ -105,9 +106,9 @@ impl Renderer {
             glyphs,
             atlas,
             targets,
-            grid: GlyphGrid::default(),
             frame,
             kinds,
+            blank,
             shadows,
             fields,
             halo,
@@ -116,11 +117,11 @@ impl Renderer {
         })
     }
 
-    pub fn size(&self) -> [u32; 2] {
+    fn size(&self) -> [u32; 2] {
         self.targets.size.map(|side| side - 2 * EDGE)
     }
 
-    pub fn resize(&mut self, size: [u32; 2]) {
+    fn resize(&mut self, size: [u32; 2]) {
         self.targets = Targets::new(&self.gpu, size);
         self.glyphs.resize(&self.gpu, &self.targets, &self.shadows);
         self.halo.resize(&self.gpu, &self.targets);
@@ -145,17 +146,19 @@ impl Renderer {
 
     /// Uploads a moment, so that it can be drawn once the moment is gone.
     pub fn prepare(&mut self, moment: &Moment) -> Result<PreparedFrame, RenderError> {
+        let size = moment.seen.screen.size;
+        if size != self.size() {
+            self.resize(size);
+        }
         let new_textures = self.update_meshes(moment.meshes);
-        let size = self.size();
-        let seen = self.grid.view(&moment.camera, size, EDGE, ALIGNMENT);
         let capacities = Capacities {
             glyphs: GLYPH_CAPACITY,
             anchors: ANCHOR_CAPACITY,
         };
-        let mut scene = FrameScene::new(moment, &self.textures, &seen, capacities);
+        let mut scene = FrameScene::new(moment, &self.textures, capacities);
         self.prepare_game_shaders(moment, &mut scene)?;
         self.frame.write(&self.gpu, &scene, new_textures);
-        let corner = seen.shift + EDGE as f32;
+        let corner = moment.seen.corner;
         self.text
             .write_panels(&self.gpu, moment.picture, &self.atlas, corner);
         self.bloom.place_screen(&self.gpu, corner);
@@ -232,7 +235,8 @@ impl Renderer {
         self.shadows
             .encode(encoder, frame, kinds, meshes, &draws.shadows);
         timer.mark(encoder, "shadows");
-        geometry_pass::encode(encoder, frame, &self.targets, kinds, meshes, draws);
+        let (targets, blank) = (&self.targets, &self.blank);
+        geometry_pass::encode(encoder, frame, targets, kinds, meshes, draws, blank);
         timer.mark(encoder, "geometry");
         self.glyphs.find_anchors(encoder, frame, size);
         timer.mark(encoder, "anchors");
@@ -246,8 +250,9 @@ impl Renderer {
         timer.mark(encoder, "swarms");
         self.halo.encode(encoder, frame, &self.targets);
         timer.mark(encoder, "halo");
+        let (targets, glyphs) = (&self.targets, &self.glyphs);
         self.text
-            .encode(encoder, frame, &self.targets, &self.glyphs, picture);
+            .encode(encoder, frame, targets, glyphs, &self.halo, picture);
         timer.mark(encoder, "text");
         self.bloom.encode(encoder, output);
         timer.mark(encoder, "bloom");

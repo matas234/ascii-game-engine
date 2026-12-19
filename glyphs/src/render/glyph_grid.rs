@@ -1,5 +1,6 @@
 use glam::{IVec2, Vec2, Vec3};
 
+use super::targets::{ALIGNMENT, EDGE};
 use crate::scene::{GlyphCamera, GlyphProjection, View};
 
 /// Where the character grid of still scenery lies. While the camera pans, the grid is
@@ -27,26 +28,24 @@ struct Seen {
     focus: Pin,
 }
 
-/// A view in which a corner of the grid lies on a given pixel.
+/// What one frame sees, with a corner of the grid on a given pixel.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GridView {
     pub camera: GlyphCamera,
+    /// Of the screen, without the edges that the picture has.
+    pub screen: View,
+    /// Of the whole picture.
     pub view: View,
+    /// Where the grid starts in the picture.
     pub origin: IVec2,
-    /// How far the picture was moved to line up with the targets.
-    pub shift: Vec2,
+    /// The screen's top left corner in the picture.
+    pub corner: Vec2,
 }
 
 impl GlyphGrid {
-    /// The camera's view with `edge` more pixels on every side, moved so that the grid
-    /// starts at a multiple of `alignment` pixels.
-    pub fn view(
-        &mut self,
-        camera: &GlyphCamera,
-        size: [u32; 2],
-        edge: u32,
-        alignment: u32,
-    ) -> GridView {
+    /// The camera's view with `EDGE` more pixels on every side, moved so that the grid
+    /// starts at a multiple of `ALIGNMENT` pixels.
+    pub fn view(&mut self, camera: &GlyphCamera, size: [u32; 2]) -> GridView {
         let angles = [camera.yaw, camera.pitch];
         let projection = camera.projection;
         if let Some(last) = self.last
@@ -54,7 +53,7 @@ impl GlyphGrid {
         {
             self.pin = last.focus;
         }
-        let view = camera.view_with_edge(size, edge, self.pin.point);
+        let view = camera.view_with_edge(size, EDGE, self.pin.point);
         let pixel_of = |point| view.to_pixels(point).round().as_ivec2();
         let origin = pixel_of(self.pin.point) - self.pin.from_grid;
         let focus = view.snapped(camera.focus);
@@ -68,15 +67,16 @@ impl GlyphGrid {
         });
         let shift = match camera.projection {
             GlyphProjection::Orthographic { .. } => {
-                to_multiple(origin, alignment as i32)
+                to_multiple(origin, ALIGNMENT as i32)
             }
             GlyphProjection::Perspective { .. } => IVec2::ZERO,
         };
         GridView {
             camera: *camera,
+            screen: camera.pinned_view(size, self.pin.point),
             view: view.shifted(shift.as_vec2()),
             origin: origin + shift,
-            shift: shift.as_vec2(),
+            corner: shift.as_vec2() + EDGE as f32,
         }
     }
 }
@@ -102,8 +102,8 @@ mod tests {
 
     /// Where the grid starts on the visible screen.
     fn origin(grid: &mut GlyphGrid, camera: &GlyphCamera) -> IVec2 {
-        let seen = grid.view(camera, SIZE, 20, 16);
-        seen.origin - seen.shift.as_ivec2()
+        let seen = grid.view(camera, SIZE);
+        seen.origin - seen.corner.as_ivec2()
     }
 
     #[test]
@@ -130,7 +130,7 @@ mod tests {
         let stone = Vec3::new(2.0, 2.5, 0.3);
         let mut from_grid = |focus: Vec3| {
             camera.focus = focus;
-            let seen = grid.view(&camera, SIZE, 20, 16);
+            let seen = grid.view(&camera, SIZE);
             seen.view.to_pixels(stone) - seen.origin.as_vec2()
         };
         let before = from_grid(Vec3::new(3.0, 1.0, 0.0));
@@ -144,9 +144,23 @@ mod tests {
     fn grids_start_on_a_multiple_of_the_alignment() {
         let mut grid = GlyphGrid::default();
         for step in 0..20 {
-            let seen = grid.view(&camera(Vec3::X * 0.31 * step as f32), SIZE, 20, 16);
-            assert_eq!(seen.origin.rem_euclid(IVec2::splat(16)), IVec2::ZERO);
-            assert!(seen.shift.abs().max_element() <= 8.0);
+            let seen = grid.view(&camera(Vec3::X * 0.31 * step as f32), SIZE);
+            let alignment = IVec2::splat(ALIGNMENT as i32);
+            assert_eq!(seen.origin.rem_euclid(alignment), IVec2::ZERO);
+            let shift = seen.corner - EDGE as f32;
+            assert!(shift.abs().max_element() <= 8.0);
+        }
+    }
+
+    #[test]
+    fn the_screen_shows_the_same_pixels_as_the_picture() {
+        let mut grid = GlyphGrid::default();
+        let stone = Vec3::new(2.0, 2.5, 0.3);
+        for step in 0..20 {
+            let seen = grid.view(&camera(Vec3::X * 0.31 * step as f32), SIZE);
+            let in_picture = seen.view.to_pixels(stone) - seen.corner;
+            let moved = seen.screen.to_pixels(stone) - in_picture;
+            assert!(moved.length() < 0.02, "{moved}");
         }
     }
 }
