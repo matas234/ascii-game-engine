@@ -3,7 +3,8 @@ use rapier3d::control::{
     CharacterAutostep, CharacterCollision, CharacterLength,
     KinematicCharacterController,
 };
-use rapier3d::prelude::{Pose, QueryFilter, SharedShape, Vector};
+use rapier3d::parry::query::ShapeCastOptions;
+use rapier3d::prelude::{PhysicsWorld, Pose, QueryFilter, Shape, SharedShape, Vector};
 
 use super::body::CHARACTER_GAP;
 use super::convert::{from_rapier, to_rapier};
@@ -13,6 +14,8 @@ use crate::scene::ObjectId;
 const HIGHEST_STEP: f32 = 0.4;
 const NARROWEST_STEP: f32 = 0.1;
 const STEEPEST_CLIMB: f32 = 50.0_f32.to_radians();
+/// Feet this close to the ground stand on it.
+const GROUND_REACH: f32 = 0.05;
 /// How hard a character shoves, as the weight that leans into it.
 const KILOGRAMS: f32 = 80.0;
 
@@ -130,7 +133,10 @@ impl Physics {
         );
         let risen = moved.translation.z;
         let motion = character.motion;
-        let motion = motion.after(wanted.z, risen, moved.grounded, seconds);
+        let pose = Pose::from_translation(pose.translation + moved.translation);
+        let on_ground =
+            moved.grounded || has_ground_below(&self.rapier, &pose, &*shape, filter);
+        let motion = motion.after(wanted.z, risen, on_ground, seconds);
         character.motion = motion;
         self.shove(&shape, filter, &bumps, seconds);
         Some((from_rapier(moved.translation), motion.footing()))
@@ -158,6 +164,24 @@ impl Physics {
             bumps,
         );
     }
+}
+
+/// Rapier's controller misses the ground where a character stands on the open rim of a
+/// mesh, such as grass that ends above a path, though it does hold the character up.
+fn has_ground_below(
+    rapier: &PhysicsWorld,
+    pose: &Pose,
+    shape: &dyn Shape,
+    filter: QueryFilter,
+) -> bool {
+    let options = ShapeCastOptions {
+        target_distance: CHARACTER_GAP,
+        max_time_of_impact: GROUND_REACH,
+        ..ShapeCastOptions::default()
+    };
+    let queries = rapier.query_pipeline_with_filter(filter);
+    let hit = queries.cast_shape(pose, Vector::NEG_Z, shape, options);
+    hit.is_some_and(|(_, hit)| hit.normal1.z >= STEEPEST_CLIMB.cos())
 }
 
 fn controller(motion: Motion) -> KinematicCharacterController {
