@@ -50,6 +50,8 @@ pub struct View {
     pub orthographic: bool,
     /// Pixels to a metre at the camera's focus.
     pub pixels_per_metre: f32,
+    /// A point that lies on a pixel's corner. Others are snapped by whole pixels from it.
+    pin: Vec3,
 }
 
 // How far an orthographic camera sees in front of and behind its focus.
@@ -94,9 +96,13 @@ impl Camera {
     }
 
     pub fn view(&self, size: [u32; 2]) -> View {
+        self.pinned_view(size, Vec3::ZERO)
+    }
+
+    fn pinned_view(&self, size: [u32; 2], pin: Vec3) -> View {
         match self.projection {
             Projection::Orthographic { pixels_per_metre } => {
-                self.orthographic_view(size, pixels_per_metre)
+                self.orthographic_view(size, pixels_per_metre, pin)
             }
             Projection::Perspective {
                 field_of_view,
@@ -105,8 +111,9 @@ impl Camera {
         }
     }
 
-    /// The same view with `edge` more pixels on every side.
-    pub(crate) fn view_with_edge(&self, size: [u32; 2], edge: u32) -> View {
+    /// The same view with `edge` more pixels on every side and `pin` on a pixel's
+    /// corner.
+    pub(crate) fn view_with_edge(&self, size: [u32; 2], edge: u32, pin: Vec3) -> View {
         let larger = size.map(|side| side + 2 * edge);
         let widened = match self.projection {
             Projection::Orthographic { .. } => self.projection,
@@ -126,15 +133,20 @@ impl Camera {
             projection: widened,
             ..*self
         };
-        camera.view(larger)
+        camera.pinned_view(larger, pin)
     }
 
-    fn orthographic_view(&self, size: [u32; 2], pixels_per_metre: f32) -> View {
+    fn orthographic_view(
+        &self,
+        size: [u32; 2],
+        pixels_per_metre: f32,
+        pin: Vec3,
+    ) -> View {
         let axes = self.axes();
-        let focus = snapped(self.focus, &axes, pixels_per_metre);
+        let focus = snapped(self.focus, pin, &axes, pixels_per_metre);
         let eye = focus - axes.forward * DEPTH_REACH;
         // An odd size would put the focus between two pixels, so the halves are
-        // rounded apart to keep the world's origin on a pixel's corner.
+        // rounded apart to keep the pin on a pixel's corner.
         let [left, top] = size.map(|side| (side / 2) as f32 / pixels_per_metre);
         let [right, bottom] =
             size.map(|side| side.div_ceil(2) as f32 / pixels_per_metre);
@@ -147,6 +159,7 @@ impl Camera {
             size,
             orthographic: true,
             pixels_per_metre,
+            pin,
         }
     }
 
@@ -170,14 +183,15 @@ impl Camera {
             size,
             orthographic: false,
             pixels_per_metre: height / height_at_focus,
+            pin: Vec3::ZERO,
         }
     }
 }
 
-/// Moves a point by less than a pixel so it lands on a whole pixel on screen.
-fn snapped(point: Vec3, axes: &ViewAxes, pixels_per_metre: f32) -> Vec3 {
+/// Moves a point by less than a pixel so it lands whole pixels away from `pin`.
+fn snapped(point: Vec3, pin: Vec3, axes: &ViewAxes, pixels_per_metre: f32) -> Vec3 {
     let correction = |axis: Vec3| {
-        let pixels = point.dot(axis) * pixels_per_metre;
+        let pixels = (point - pin).dot(axis) * pixels_per_metre;
         axis * ((pixels.round() - pixels) / pixels_per_metre)
     };
     point + correction(axes.right) + correction(axes.up)
@@ -189,17 +203,6 @@ impl View {
         let clip = self.projection.project_point3(point).truncate();
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
         (clip * Vec2::new(0.5, -0.5) + 0.5) * size
-    }
-
-    /// How far to shift the picture so that the world's origin lands on a multiple of
-    /// `alignment` pixels. At most half of that either way.
-    pub(crate) fn shift_to_align(&self, alignment: u32) -> Vec2 {
-        if !self.orthographic {
-            return Vec2::ZERO;
-        }
-        let step = alignment as f32;
-        let origin = self.to_pixels(Vec3::ZERO).round();
-        (origin / step).round() * step - origin
     }
 
     /// The same view with everything moved right and down by some pixels.
@@ -216,7 +219,7 @@ impl View {
     /// or cross the screen rasterise the same way in every frame.
     pub fn snapped(&self, point: Vec3) -> Vec3 {
         match self.orthographic {
-            true => snapped(point, &self.axes, self.pixels_per_metre),
+            true => snapped(point, self.pin, &self.axes, self.pixels_per_metre),
             false => point,
         }
     }
@@ -267,7 +270,7 @@ mod tests {
         let point = Vec3::new(1.0, 2.0, 0.5);
         for camera in [Camera::default(), perspective] {
             let inner = camera.view(SIZE).to_pixels(point);
-            let outer = camera.view_with_edge(SIZE, 12).to_pixels(point);
+            let outer = camera.view_with_edge(SIZE, 12, Vec3::ZERO).to_pixels(point);
             assert!((outer - inner - 12.0).length() < 0.01, "{inner} {outer}");
         }
     }

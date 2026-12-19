@@ -137,7 +137,8 @@ In a window, the driver may hold frames back to suit the monitor.
 
 - Sound.
 - Grass, sparks and other swarms in mirrors.
-- A steady picture while the camera turns or zooms. It holds still while panning.
+- A perfectly steady picture while the camera turns or zooms. The grid stays in place, but
+  characters change as the world moves under it. While panning, nothing changes.
 
 ## Credits
 

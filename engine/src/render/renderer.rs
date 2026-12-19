@@ -4,6 +4,7 @@ use super::field_pass::FieldPass;
 use super::frame_buffers::FrameBuffers;
 use super::frame_scene::{Capacities, FrameScene};
 use super::geometry_pass;
+use super::glyph_grid::GlyphGrid;
 use super::glyph_maker::{ANCHOR_CAPACITY, GLYPH_CAPACITY, GlyphMaker, MOST_KINDS};
 use super::gpu::Gpu;
 use super::gpu_timer::GpuTimer;
@@ -41,6 +42,7 @@ pub(crate) struct Renderer {
     pub timer: GpuTimer,
     atlas: GlyphAtlas,
     targets: Targets,
+    grid: GlyphGrid,
     frame: FrameBuffers,
     meshes: MeshPool,
     textures: TexturePool,
@@ -93,6 +95,7 @@ impl Renderer {
             glyphs,
             atlas,
             targets,
+            grid: GlyphGrid::default(),
             frame,
             kinds,
             shadows,
@@ -155,12 +158,11 @@ impl Renderer {
             glyphs: GLYPH_CAPACITY,
             anchors: ANCHOR_CAPACITY,
         };
-        let view = world.camera.view_with_edge(self.size(), EDGE);
-        let shift = view.shift_to_align(ALIGNMENT);
-        let view = view.shifted(shift);
-        let corner = shift + EDGE as f32;
+        let size = self.size();
+        let seen = self.grid.view(&world.camera, size, EDGE, ALIGNMENT);
+        let corner = seen.shift + EDGE as f32;
         let mut scene =
-            FrameScene::new(world, &self.textures, &view, between, capacities);
+            FrameScene::new(world, &self.textures, &seen, between, capacities);
         let frame = &self.frame.bindings.layout;
         let settings = &mut scene.settings;
         self.fields

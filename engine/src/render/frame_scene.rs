@@ -4,6 +4,7 @@ use super::frame_layout::{
     FrameUniform, ItemRecord, JointRecord, LightRecord, MOST_FIELD_AREAS, MOST_MIRRORS,
     MaterialRecord, NO_JOINTS, rows,
 };
+use super::glyph_grid::GridView;
 use super::shadow::ShadowView;
 use super::texture_pool::TexturePool;
 use crate::asset::{JointPose, Rig};
@@ -15,6 +16,8 @@ use crate::scene::{
 /// One frame of a world, flattened for the graphics card.
 pub(crate) struct FrameScene {
     pub view: View,
+    /// Where the character grid of scenery starts, in pixels.
+    scenery_grid: [i32; 2],
     pub uniform: FrameUniform,
     pub items: Vec<ItemRecord>,
     pub materials: Vec<MaterialRecord>,
@@ -66,13 +69,15 @@ impl FrameScene {
     pub fn new(
         world: &World,
         textures: &TexturePool,
-        view: &View,
+        seen: &GridView,
         between: f32,
         capacities: Capacities,
     ) -> Self {
+        let view = &seen.view;
         let shadow = ShadowView::new(view, world.camera.focus, &world.sky);
         let mut scene = Self {
             view: *view,
+            scenery_grid: seen.origin.to_array(),
             uniform: uniform(world, view, &shadow, between, capacities),
             items: Vec::new(),
             materials: Vec::new(),
@@ -191,7 +196,7 @@ impl FrameScene {
     fn add_object(&mut self, object: &Placed, view: &View) {
         let is_seen = object.is_seen(&Affine3A::IDENTITY, view);
         for part in 0..object.stored.materials.len() {
-            let origin = object.grid_origin(&Affine3A::IDENTITY, view);
+            let origin = self.grid_origin(object, &Affine3A::IDENTITY, view);
             let draw = self.add_item(object, part, &object.matrix, origin, 0);
             self.draws.shadows.push(draw);
             if !is_seen {
@@ -215,7 +220,7 @@ impl FrameScene {
             return;
         }
         let matrix = *reflection * object.matrix;
-        let origin = object.grid_origin(reflection, view);
+        let origin = self.grid_origin(object, reflection, view);
         for part in 0..object.stored.materials.len() {
             if !self.is_mirror(object, part) {
                 let draw = self.add_item(object, part, &matrix, origin, mirror);
@@ -250,6 +255,22 @@ impl FrameScene {
             model: object.model,
             part,
             kind: self.materials[material].kind as usize,
+        }
+    }
+
+    /// Actors carry their own grid along. All scenery shares one.
+    fn grid_origin(
+        &self,
+        object: &Placed,
+        reflection: &Affine3A,
+        view: &View,
+    ) -> [i32; 2] {
+        match object.role {
+            Role::Scenery => self.scenery_grid,
+            Role::Actor => {
+                let origin = reflection.transform_point3(object.origin);
+                view.to_pixels(origin).round().as_ivec2().to_array()
+            }
         }
     }
 
@@ -305,15 +326,6 @@ impl Placed<'_> {
         let centre = self.matrix.transform_point3(bounds.centre);
         let radius = bounds.radius * self.matrix.x_axis.length();
         (centre - mirror.point).dot(mirror.normal) > -radius
-    }
-
-    fn grid_origin(&self, reflection: &Affine3A, view: &View) -> [i32; 2] {
-        let origin = match self.role {
-            Role::Scenery => Vec3::ZERO,
-            Role::Actor => self.origin,
-        };
-        let pixels = view.to_pixels(reflection.transform_point3(origin));
-        pixels.round().as_ivec2().to_array()
     }
 
     /// The plane a mirror part lies in, taken from its first corner.

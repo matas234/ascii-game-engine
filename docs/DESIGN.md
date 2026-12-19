@@ -48,7 +48,9 @@ plank, so lines on a surface read as lines while staying on the grid.
 Every material has a `Look`: a cell size, a layout and an outline.
 
 - `Layout::Grid`: upright rows and columns, pinned to the object's origin on
-  screen. Still scenery shares the world's origin. This is the bulk of a picture.
+  screen. Still scenery shares one grid. It is pinned to the world while the camera
+  pans, and to the point the camera looks at while it turns or zooms, so it never races
+  across the screen. This is the bulk of a picture.
 - `Layout::Surface`: a lattice in the surface's own uv, so glyphs ride on it as it
   bends and turns. Where the surface shrinks on screen, every second glyph
   fades out, so the spacing stays even and nothing pops.

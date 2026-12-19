@@ -9,6 +9,7 @@ mod frame_buffers;
 mod frame_layout;
 mod frame_scene;
 mod geometry_pass;
+mod glyph_grid;
 mod glyph_maker;
 mod gpu;
 mod gpu_timer;

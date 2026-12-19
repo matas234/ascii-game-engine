@@ -403,3 +403,48 @@ fn a_broken_shader_is_an_error_that_names_its_file() -> TestResult {
     assert!(message.contains("missing_function"), "{message}");
     Ok(())
 }
+
+/// Changed pixels for each lit one, from frame to frame while the camera moves.
+fn restlessness(
+    stage: &mut Offscreen<Still>,
+    step: fn(&mut Camera),
+) -> Result<f32, OffscreenError> {
+    const FRAMES: usize = 6;
+    let pictures = (0..FRAMES)
+        .map(|_| {
+            step(&mut stage.world.camera);
+            picture(stage)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let changes = pictures.windows(2).map(|pair| {
+        let lit = pair[0].pixels().filter(|pixel| is_lit(pixel)).count();
+        differing(&pair[0], &pair[1], [0, 0]) as f32 / lit as f32
+    });
+    Ok(changes.sum::<f32>() / (FRAMES - 1) as f32)
+}
+
+/// Looks at the floor 14 metres from the world's origin.
+fn far_stage() -> Result<Offscreen<Still>, OffscreenError> {
+    let mut stage = stage()?;
+    stage.world.camera.focus = vec3(10.0, 10.0, 0.0);
+    Ok(stage)
+}
+
+#[test]
+fn glyphs_stay_in_place_while_the_camera_turns() -> TestResult {
+    let changed = restlessness(&mut far_stage()?, |camera| camera.yaw += 0.002)?;
+    assert!(changed < 0.25, "{changed}");
+    Ok(())
+}
+
+#[test]
+fn glyphs_stay_in_place_while_the_camera_zooms() -> TestResult {
+    let zoom = |camera: &mut Camera| {
+        if let Projection::Orthographic { pixels_per_metre } = &mut camera.projection {
+            *pixels_per_metre *= 1.002;
+        }
+    };
+    let changed = restlessness(&mut far_stage()?, zoom)?;
+    assert!(changed < 0.25, "{changed}");
+    Ok(())
+}

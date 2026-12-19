@@ -51,7 +51,7 @@ rate is no measure, because the driver caps it.
 - Glyphs keep their size when the camera zooms in. Zoomed out, they shrink and stand
   closer together. They may change size for other reasons too.
 - A still world does not shimmer while the camera pans. The camera and every object snap
-  to whole pixels, so new passes must work from the world's origin, not the screen's.
+  to whole pixels, so new passes must work from the grid's origin, not the screen's.
   `engine/tests/rendering.rs` checks this.
 - The CPU does no work per glyph of the world, and no frame waits for data from the GPU.
 - Target: 240 frames a second at 2560x1440 with millions of glyphs.
