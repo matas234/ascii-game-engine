@@ -1,0 +1,124 @@
+# Design
+
+A game engine that draws 3D worlds as text. A hidden 3D render supplies depth,
+colour, light and surface data. Shaders turn that data into glyphs, and only
+glyphs reach the screen, on black.
+
+The picture should read as ASCII in a terminal first. Most of it is a strict
+character grid. The glyphs that leave the grid (grass, outlines, sparks, cloth)
+are what make it more than that.
+
+## Coordinates and camera
+
+- 1 unit is 1 metre. Right-handed, z up, as in Blender. Models face -Y.
+- The camera is orthographic, turned 45 degrees and tilted 35 degrees down by
+  default. `Projection::Orthographic` holds the zoom.
+- The camera and every moving object snap to whole pixels on screen. A still
+  world then rasterises to the same pixels wherever the camera goes, so glyphs
+  do not shimmer. This is the reason for the orthographic default.
+- The picture is drawn a little larger than the screen and then cut. The margin
+  keeps glyphs whose middle is just outside, and leaves room to put the world's
+  origin on a multiple of 16 pixels, so half-size passes such as bloom stay still.
+
+## How a frame is drawn
+
+1. **Fields**: 2D simulations on the GPU (water waves, trampled grass).
+2. **Shadow map** for the sun.
+3. **Geometry**: the 3D scene into a G-buffer: instance id, base colour, normal,
+   surface coordinates and depth. Mirrors draw the reflected scene into the same
+   buffer behind a stencil, so reflections become glyphs like anything else.
+4. **Anchors**: a compute pass finds the pixels where a glyph belongs.
+5. **Glyphs**: one compute pass per material kind turns anchors into glyphs. Light
+   is worked out here, per glyph and not per pixel, which is what makes it cheap.
+   Outlines, swarms and bursts add their own glyphs to the same buffer.
+6. **Halo**: a copy of the depth, brought forward around things that stand in front
+   of others.
+7. **Text**: all glyphs in two indirect draws, tested against that depth, each cut to
+   the box of its ink. Then bloom.
+
+No step reads back to the CPU, and CPU cost does not depend on the glyph count.
+
+## Where glyphs go
+
+Characters follow shape too: `line_character` picks `/ \ | - _` along a joint or a
+plank, so lines on a surface read as lines while staying on the grid.
+
+Every material has a `Look`: a cell size, a layout and an outline.
+
+- `Layout::Grid`: upright rows and columns, pinned to the object's origin on
+  screen. Still scenery shares the world's origin. This is the bulk of a picture.
+- `Layout::Surface`: a lattice in the surface's own uv, so glyphs ride on it as it
+  bends and turns. Where the surface shrinks on screen, every second glyph
+  fades out, so the spacing stays even and nothing pops.
+- **Outlines** sit on silhouettes and creases. They keep to the object's rows but
+  slide freely along them, so a contour is exact.
+- **Swarms** are free points: blades of grass, fireflies, rain. Each is placed by a
+  WGSL function of its root, its seed and the time.
+- **Bursts** are free points too, set off by the game. The CPU sends one record for each
+  burst, and the graphics card works out every particle from its number and its age.
+
+Materials pick from four glyph sizes, so a hero can be drawn finer than the floor.
+Zooming in keeps that size. Zooming out past `Camera::full_size_zoom` steps down through
+the same sizes, so things keep their shape as they get smaller. The steps are visible,
+but each size sits on whole pixels, so the picture stays crisp and still.
+
+A glyph's `scale` takes 4 spare bits, in steps of a quarter of a doubling. The atlas holds
+letters at four times their size, so they stay sharp when they grow. Only glyphs at their
+usual size sit on whole pixels, so scaling is for things that move.
+
+A glyph is cut where something nearer covers it, with a thin dark gap around it.
+Glyphs blend by taking the brighter one, so their order does not matter and cannot
+flicker.
+
+## Materials
+
+A material is a Rust struct with the settings and a WGSL file with up to three
+functions: `displace` (per vertex), `paint` (per pixel) and `glyph` (per glyph).
+The settings derive generates the matching WGSL struct.
+In WGSL, `'#'` is a character and `" .:-=+*#"` a ramp of them.
+
+## Wind and water
+
+`World::wind` drives one gusting field that `wind_at` reads anywhere, so grass and
+cloth sway together. Grass is drawn as on-grid characters that lean with the wind,
+plus a few free blades.
+
+Fields are 256 x 256 cells over an area of ground, stepped on the GPU. The ripples
+follow the wave equation with a weak pull to level: a footstep only pushes water
+down, and without the pull its hollow would stay.
+
+## Physics
+
+Rapier does the work in `scene/physics`, and none of its types leave that folder. Each
+tick steps physics first and runs the game's update after it, so the game sees where
+things ended up. Objects the game moved take their bodies along; moving bodies then take
+their objects along. Frames glide between ticks as they do for everything else.
+
+Characters feel gravity only in the air. On the ground the controller keeps their feet
+down, and pressing them into the floor as well made them lose whole steps. A character
+in the air is neither snapped to the ground nor lifted over steps, so a jump keeps its arc.
+
+Water splits each moving body into a few cells and lifts every wet one by the weight of
+the water it pushes aside. That also rights a body or tips it over. The lift is worked out
+for where a cell will be after the step, since light bodies would bob forever otherwise.
+The waves that rock things are a formula on the CPU, apart from the ripples on the GPU,
+which no update can read back.
+
+Zones are not bodies. After each step, every zone asks Rapier's search tree what overlaps
+it and compares the answer with the last one. Characters and bodies at rest count that
+way, which Rapier's own sensors leave out by default, and rays pass through.
+
+`scene/joint.rs` works out where a joint is. Lights, zones and the renderer all use it, so
+a sword hits where it is drawn. A zone looks once in each step and not in between, so a
+fast blade needs a region wide enough to leave no gaps.
+
+## Without a window
+
+`Offscreen` plays a game and returns pictures, frame times and glyph counts. The
+rendering tests, `game snapshot` and `game benchmark` all use it.
+
+## Layers of the code
+
+`app` (window, input, clock) -> `scene` (what exists) -> `render` (how it is
+drawn). `asset`, `glyph` and `material` are used by both `scene` and `render`.
+`scene` never touches the GPU.

@@ -1,89 +1,54 @@
-mod demo;
-mod fox_demo;
-mod material;
-mod materials_demo;
-mod model;
-mod occlusion;
-mod scatter;
-mod shading;
-mod shapes;
-mod sphere_demo;
-mod stress;
+mod bursts;
+mod chapel;
+mod courtyard;
+#[cfg(test)]
+mod courtyard_tests;
+mod dragon;
+mod fields;
+mod hero;
+mod materials;
+mod options;
+mod pond;
+mod props;
+mod strike;
+mod studio;
+mod swarms;
 
-use std::path::Path;
+use std::error::Error;
+use std::process::ExitCode;
 
-use engine::{Game, Settings};
+use engine::app::AppSettings;
 
-use crate::demo::Demo;
-use crate::fox_demo::FoxDemo;
-use crate::materials_demo::MaterialsDemo;
-use crate::sphere_demo::SphereDemo;
-use crate::stress::Stress;
+use courtyard::Courtyard;
+use options::Mode;
 
-const SNAPSHOT_SIZE: [u32; 2] = [1280, 720];
-const BENCHMARK_FRAMES: u32 = 200;
-// Radians: a three-quarter view, so the legs and tail overlap the body.
-const FOX_START_TURN: f32 = 1.1;
-
-fn option_value<'a>(arguments: &'a [String], name: &str) -> Option<&'a str> {
-    let position = arguments.iter().position(|argument| argument == name)?;
-    arguments.get(position + 1).map(String::as_str)
+fn main() -> ExitCode {
+    // Debug builds of wgpu warn about vertex outputs that a pipeline leaves unused.
+    let quiet = "warn,wgpu_hal::vulkan::instance=error";
+    let default_filter = env_logger::Env::default().default_filter_or(quiet);
+    env_logger::Builder::from_env(default_filter).init();
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", describe(error.as_ref()));
+            ExitCode::FAILURE
+        }
+    }
 }
 
-fn run_stress_test(glyph_count: &str) {
-    let glyph_count = glyph_count.parse().expect("--stress takes a glyph count");
-    let settings = Settings {
-        title: format!("Stress test: {glyph_count} glyphs"),
-        vsync: false,
-        report_frame_time: true,
-        ..Settings::default()
-    };
-    engine::run(settings, Stress::new(glyph_count));
+fn run() -> Result<(), Box<dyn Error>> {
+    match options::parse(std::env::args().skip(1))? {
+        Mode::Play => {
+            engine::run(AppSettings::titled("Courtyard"), Courtyard::start)?;
+        }
+        Mode::Snapshot { file, shot } => studio::snapshot(&shot, &file)?,
+        Mode::Benchmark(shot) => studio::benchmark(&shot)?,
+    }
+    Ok(())
 }
 
-fn run_benchmark(glyph_count: &str) {
-    let glyph_count = glyph_count
-        .parse()
-        .expect("--benchmark takes a glyph count");
-    let mut stress = Stress::new(glyph_count);
-    let frame_time =
-        engine::measure_frame_time(&mut stress, SNAPSHOT_SIZE, BENCHMARK_FRAMES);
-    let [width, height] = SNAPSHOT_SIZE;
-    let milliseconds = frame_time.as_secs_f64() * 1000.0;
-    println!(
-        "{glyph_count} glyphs at {width}x{height}: {milliseconds:.2} ms per frame"
-    );
-}
-
-fn main() {
-    let arguments: Vec<String> = std::env::args().collect();
-    if let Some(glyph_count) = option_value(&arguments, "--benchmark") {
-        run_benchmark(glyph_count);
-        return;
-    }
-    if let Some(glyph_count) = option_value(&arguments, "--stress") {
-        run_stress_test(glyph_count);
-        return;
-    }
-    let game = chosen_game(&arguments);
-    if let Some(path) = option_value(&arguments, "--snapshot") {
-        engine::save_snapshot(game.as_ref(), SNAPSHOT_SIZE, Path::new(path))
-            .expect("saved snapshot");
-        return;
-    }
-    engine::run(Settings::default(), game);
-}
-
-fn chosen_game(arguments: &[String]) -> Box<dyn Game> {
-    let given = |flag: &str| arguments.iter().any(|argument| argument == flag);
-    if given("--materials") {
-        return Box::new(MaterialsDemo::new());
-    }
-    if given("--fox") {
-        return Box::new(FoxDemo::new().turned(FOX_START_TURN));
-    }
-    if given("--sphere") {
-        return Box::new(SphereDemo::new());
-    }
-    Box::new(Demo::new())
+/// An error and everything that caused it.
+fn describe(error: &dyn Error) -> String {
+    let causes = std::iter::successors(error.source(), |&cause| cause.source());
+    causes.fold(error.to_string(), |text, cause| format!("{text}: {cause}"))
 }

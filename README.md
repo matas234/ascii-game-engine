@@ -1,457 +1,148 @@
 # Game Engine
 
-A text-first game engine in Rust. Everything on screen is made of glyphs:
-characters drawn on the GPU with their own colour, glow, scale and rotation,
-placed freely instead of on a grid.
+A Rust engine for 3D games that look like text in a terminal.
 
-Games are 3D models seen through a fixed, tilted camera. Each model is drawn
-as glyphs fixed to its surface, about one character apart, that face the camera
-and turn with the model. 2D glyph art, made with the converter and the editor,
-is for UI, text and hand-drawn details. Features get added when a game needs
-them.
+![A knight with a torch wades through a moonlit pond](docs/images/pond.png)
 
-## Layout
+The engine renders a 3D world you never see, then turns its depth, colour and light
+into characters. Everything on screen is a glyph on black. Most glyphs sit on a strict
+grid; outlines, grass blades and sparks leave it where that helps the shape.
 
-- `engine/`: the library. Window, renderer, text, input and timing.
-- `game/`: a game built on `engine`, and the 3D prototypes.
-- `converter/`: a command-line program that turns images into glyph art.
-- `editor/`: a separate native program for editing glyph art, built with
-  `egui`. It uses the engine's built-in features only, not a game's own code.
+You get:
 
-## Requirements
+- **Materials** that decide, in a few lines of WGSL, which character each spot shows
+- **Moving effects**: waves around a wader, grass in the wind, splashes, sparks, mirrors,
+  glow
+- **Light** from a sun and from lamps, with shadows
+- **Physics**: solid ground, things to push, characters that walk and
+  jump, water to float in, zones that notice who comes in,
+  blades and jaws that hit where you see them
+- **Blender files** as models and levels, animations included
 
-- Rust stable, installed with rustup.
-- Windows: the MSVC toolchain with the "Desktop development with C++" build
-  tools. The GNU toolchain fails to build the dependencies on this machine
-  because `dlltool` is not on PATH. Either prefix every command with
-  `cargo +stable-x86_64-pc-windows-msvc`, or make MSVC the default once with
-  `rustup default stable-x86_64-pc-windows-msvc`. The commands below assume
-  the default.
+## Run the demo
 
-## Run
+You need Windows, [Rust](https://rustup.rs) with the MSVC build tools, and Blender.
 
 ```sh
-cargo run -p game
+cargo run --release -p game
 ```
 
-This shows the first milestone scene: text at 64, 24 and 12 px, glowing
-glyphs, and a two-frame robot loaded from `game/assets/robot.json`. The arrow
-keys or WASD move the robot. A `+` follows the mouse and glows while the left
-button is held.
+| Key | Does |
+| --- | --- |
+| W A S D | walk, with Shift to run |
+| Space | jump |
+| F or left click | swing the sword |
+| Q E | turn the camera |
+| Mouse wheel | zoom |
+| F11 | fullscreen |
+| Escape | quit |
 
-Other modes:
+Wade into the pond, push the crates or jump on them, look in the chapel's mirror, and go near the
+dragon.
 
-```sh
-cargo run -p game -- --sphere   # a turning sphere made of surface glyphs
-cargo run -p game -- --fox      # the Fox sample model, the same way
-cargo run -p game -- --materials  # fur, scales and grass in the wind
-cargo run -p game -- --snapshot frame.png   # render one frame to a PNG, no window
-cargo run --release -p game -- --stress 30000     # 30,000 rotating glyphs
-cargo run --release -p game -- --benchmark 30000  # same, offscreen, average time
-```
+## Write a game
 
-`--stress` prints the frame time every second. Use `--release` for both
-performance modes; debug builds are several times slower.
+This is a whole game, a dragon that turns. Run it with
+`cargo run -p engine --example hello`.
 
-## Development
+```rust
+use engine::prelude::*;
 
-```sh
-cargo fmt --all
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
+#[derive(Settings)]
+struct Scales {
+    /// Width of a scale in metres.
+    size: f32,
+    glow: f32,
+}
 
-Lines are limited to 88 characters (`rustfmt.toml`).
+impl Material for Scales {
+    const SHADER: Shader = shader!("examples/shaders/scales.wgsl");
 
-## Assets
+    fn look(&self) -> Look {
+        Look::new(CellSize::Small).outlined(Outline::Silhouette)
+    }
+}
 
-An asset is a set of glyphs saved as JSON. No existing ASCII-art format fits:
-they all assume a fixed grid and have no glow.
+struct Hello {
+    dragon: ObjectId,
+}
 
-Each glyph has a stable `id`, a Unicode character, a position (x, y, z),
-scale, rotation, colour, glow and an optional background fill. Files have a
-top-level `version` field.
+impl Game for Hello {
+    fn update(&mut self, world: &mut World, _: &Input, tick: &Tick) {
+        if let Some(dragon) = world.object_mut(self.dragon) {
+            dragon.transform.rotation *= Quat::from_rotation_z(tick.seconds);
+        }
+    }
+}
 
-| Field | Required | Meaning |
-|---|---|---|
-| `id` | yes | Stays the same for the same glyph in every frame |
-| `char` | yes | One Unicode character. Characters the font lacks draw as `?` |
-| `pos` | yes | `[x, y, z]` relative to the pivot |
-| `colour` | yes | `#rrggbb` or `#rrggbbaa`, sRGB |
-| `scale` | no | Default 1 |
-| `rotation` | no | Degrees, counter-clockwise. Default 0 |
-| `glow` | no | Glow strength. Default 0 |
-| `glow_colour` | no | Default: the glyph's colour |
-| `background` | no | Fills the character's box. Default: none |
+fn start(world: &mut World) -> Result<Hello, Box<dyn Error + Send + Sync>> {
+    // A model names its materials in Blender; the game says what they do.
+    for name in ["scales", "belly", "membrane", "horn", "eye"] {
+        let (size, glow) = (0.3, 1.5);
+        world.materials.add(name, Scales { size, glow });
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/models/dragon.blend");
+    let dragon = world.add_model(Model::load(path)?)?;
+    let light = Light::at(vec3(5.0, -6.0, 7.0)).reaching(25.0);
+    world.add_light(light.with_strength(6.0));
+    world.camera.focus = vec3(0.0, 0.0, 2.0);
+    Ok(Hello {
+        dragon: world.spawn(Object::actor(dragon)),
+    })
+}
 
-Unknown fields are rejected, so a typo fails loudly instead of being ignored.
-
-Coordinates:
-
-- 1 unit is one character tall. The camera decides how many pixels that is, so
-  art looks the same at any resolution.
-- In 2D art, y points up the screen. The image converter flips images once
-  on import. In the 3D world, x is east, y is north and z is up, and a camera
-  at pitch 0 looks straight down, so 2D art is the world seen from above.
-- Each asset has a pivot. Glyph positions are relative to it, so an NPC with
-  its pivot at its feet stands on the ground where it is placed.
-- In 2D, z is the drawing layer. Within a frame, list glyphs from the lowest
-  layer up. The renderer draws them in file order and keeps a depth buffer,
-  so a glyph listed after a higher one would be hidden behind that glyph's
-  soft edges. Loading rejects a frame whose z goes down.
-
-Animation is a list of frames, each with its own duration. Keyframed glyph
-properties, interpolated by the engine, come later.
-
-```json
-{
-  "version": 1,
-  "pivot": [0.0, 0.0],
-  "frames": [
-    { "duration_ms": 150, "glyphs": [
-      { "id": 1, "char": "@", "pos": [0.0, 1.0, 0.0], "colour": "#ffcc00", "glow": 0.6 },
-      { "id": 2, "char": "/", "pos": [-0.5, 0.0, 0.0], "colour": "#aaaaaa" }
-    ]}
-  ]
+fn main() -> Result<(), Box<dyn Error>> {
+    Ok(engine::run(AppSettings::titled("Hello"), start)?)
 }
 ```
 
-JSON is the format for now. A compiled binary format can follow if load times
-or file sizes call for it.
+Its shader picks the characters:
 
-## Converting images
-
-```sh
-cargo run --release -p converter -- in.png out.json --preview preview.png
+```wgsl
+fn glyph(surface: Surface, settings: Settings) -> Glyph {
+    let scale = fract(surface.uv / settings.size) * 2.0 - 1.0;
+    if length(scale) > 1.0 {
+        return lit(select(')', '(', scale.x < 0.0), surface);
+    }
+    var result = shaded(" .:-co8@", surface);
+    result.colour *= settings.glow;
+    return result;
+}
 ```
 
-| Option | Meaning |
-|---|---|
-| `--columns N` | Width in characters. Default: image width / 4, at most 320 |
-| `--characters TEXT` | Characters to choose from. Default: printable ASCII |
-| `--brighten AMOUNT` | 0 to 1, see below. Default: 0 |
-| `--glow AMOUNT` | Glow strength of the brightest cells, 0 for none. Default: 0.6 |
-| `--match METHOD` | `density` or `shape`, see below. Default: `density` |
-| `--detail N` | Add up to N glyphs off the grid, see below. Default: 0 |
-| `--edges N` | Add up to N line characters along edges, see below. Default: 0 |
-| `--preview PATH` | Also render the art to a PNG |
+[docs/GUIDE.md](docs/GUIDE.md) covers the rest: materials, swarms, fields, physics,
+Blender files and pictures without a window. [docs/DESIGN.md](docs/DESIGN.md) explains
+how a frame is drawn and why.
 
-The converter writes the base layer: one glyph per cell of a grid shaped like
-the font's character box, at z = 0. For each cell it:
+## Speed
 
-- averages the colour of the cell's visible pixels, in linear light, and the
-  alpha of all its pixels,
-- picks the character whose ink covers the share of the character box closest
-  to how bright the cell is. Coverage is measured from the font atlas, so the
-  ranking matches what the engine draws. Brightness is the cell's strongest
-  colour channel, so saturated colours such as pure blue get dense
-  characters too,
-- gives the glyph the average colour and alpha, so half-transparent areas
-  draw as translucent glyphs,
-- makes cells above 60% brightness glow, more the brighter they are.
+Release build at 2560x1440 on an RTX 2070 Super, without a window:
 
-A dark cell gets a sparse character in a dark colour, so it is dimmed twice:
-a brown cell at 20% draws at about 20% of 20%. That gives strong contrast,
-with dark areas fading out and bright ones standing forward. `--brighten`
-trades that contrast for detail in the dark areas. At 1 every glyph is drawn
-at full brightness and only the character shows how dark a cell is, so a cell
-at 20% draws at 20%. Values in between keep part of the darkness.
+| Scene | Glyphs | Frames a second |
+| --- | --- | --- |
+| Courtyard | 30,000 | 350 |
+| Stress test | 1,000,000 | 368 |
+| Stress test | 2,000,000 | 218 |
 
-Glow above about 1 turns large bright areas into white blobs, because the
-bloom of neighbouring glyphs adds up.
-
-Cells that are almost fully transparent, or match a space, get no glyph. Ids
-count from 1, row by row from the top left. The pivot is the bottom centre of
-the image, so a character drawn at the ground's y stands on it. The engine
-call is `engine::convert_image`, so the editor can use it too.
-
-`--characters " ░▒▓█"` gives smooth block shading. The engine draws light ink
-on a dark background, so a dark subject on a bright background comes out as
-sparse characters.
-
-`--match shape` picks characters by shape as well as ink, so edges become
-`/`, `|`, `_` or `L` instead of shading. The converter splits each cell and
-each character's ink into an 8 x 18 grid and picks the character with the
-highest SSIM score. Both grids are blurred slightly first, so a line that
-misses a character's stroke by a little still matches it. The score leaves
-out SSIM's contrast term: ink is scaled up so the densest character matches a
-white cell, which gives thin characters more contrast than any cell has.
-Flat cells still get characters of the right density.
-
-Characters sit on the font's baseline, so a line along the very bottom of a
-cell matches nothing well: `_` is drawn above the descenders.
-
-A release build converts a 120-column image in about 1.8 s with density
-matching, most of it building the font atlas, and 5 s with shape matching.
-
-### Detail
-
-`--detail N` adds up to N glyphs at free positions, on z = 2, over the base
-layer and edges. The converter draws the base layer on a
-canvas at the image's resolution and compares it with the image, styled the
-way the base draws it. Then it repeats:
-
-- find the half-cell area that differs most from the image,
-- try every character there, nudged up to 2 px each way, with the colour that
-  fits best,
-- keep the best one if it cuts the difference enough.
-
-It compares squares about a sixth of a cell tall, roughly a stroke and the
-gap beside it, so the gaps inside a glyph do not count as missing detail.
-Comparing single pixels stacked glyphs up to fill those gaps and painted over
-the image. Detail glyphs are never darker than what they cover: over a game
-scene a darkening glyph would show as black ink. The converter stops early
-when no spot improves enough.
-
-On a 1137 x 1891 image at the default 284 columns (45,802 base glyphs),
-release build:
-
-| `--detail` | Time |
-|---|---|
-| 0 | 3.9 s |
-| 3,000 | 6.0 s |
-| 10,000 | 11.4 s |
-
-At 120 columns the same image took 51 s for 10,000 detail glyphs, and the
-search stopped at 8,115 because few spots still helped. With small cells
-the base layer already draws most of the image, so detail sharpens rings,
-lines and sparks without smearing.
-
-Glow from bright base cells shines through detail glyphs, so very bright
-areas show bands.
-
-### Edges
-
-`--edges N` adds up to N line characters on z = 1, between the base layer and
-detail. The converter finds edges with a Sobel gradient on all colour
-channels, thinned to one pixel, and walks them strongest first. On each edge
-it tries the line characters closest to the edge's direction, with the
-stroke's centre on the edge, and keeps the one that cuts the difference from
-the image most, if it cuts it enough. Edge pixels near a placed stroke are
-skipped, so glyphs follow an edge one stroke length apart. Detail is placed
-after edges, on the same canvas.
-
-A line character is one whose ink is at least 3 times longer than wide and
-straight: `| / \ - _ ! [ ] : ;` and similar. Braces and parentheses are long
-but bent, so they are left out.
-
-On the same 1137 x 1891 image at 284 columns, release build, no preview:
-
-| `--edges` | Time |
-|---|---|
-| 0 | 1.8 s |
-| 3,000 | 2.1 s |
-| 10,000 | 2.1 s |
-
-At 10,000 the converter stopped at 8,007 edges because no other edge helped.
-
-## Editor
+Measure it yourself:
 
 ```sh
-cargo run --release -p editor -- art.json   # the file is optional
+cargo run --release -p game -- benchmark --size 2560x1440
+cargo run --release -p engine --example stress -- 1000000
 ```
 
-The canvas is the engine's own render, glow included, so art looks as it
-will in a game. Right or middle drag pans and the scroll wheel zooms.
+In a window, the driver may hold frames back to suit the monitor.
 
-- **Select (V)**: click a glyph, or drag a box around glyphs, to select them.
-  Shift adds to the selection, Ctrl+A selects the whole frame and Esc clears
-  it. Dragging a selected glyph moves the selection by whole cells, or freely
-  with Alt held. One selected glyph shows its character, colour and glow to
-  edit. H flips the selection left to right and Delete removes it. The
-  selection is a set of glyph ids, so it follows the same glyphs across
-  frames.
-- **Copy and paste**: Ctrl+C puts the selection on the system clipboard as a
-  one-frame asset in the JSON format, so art can move between editor windows.
-  Ctrl+V pastes it into the cell under the pointer with new ids, and Ctrl+X
-  cuts.
-- **Text (T)**: click a cell and type. Characters land on the grid in the
-  brush's colour and layer, a space clears a cell, Backspace steps back and
-  clears, Enter starts the next line and Esc stops. Everything typed after one
-  click undoes in one step, and keys typed into text are not shortcuts.
-- **Pivot (P)**: click where the asset's pivot goes, such as a character's
-  feet. It snaps to half cells, and every frame moves so that point becomes
-  the origin. An orange cross always marks the pivot.
-- **Flip asset** mirrors every frame around the pivot, so a character faces
-  the other way. Flipping swaps mirrored characters such as `/` and `\`, `(`
-  and `)`, and box-drawing corners. Letters stay as they are.
-- **Brush (B)**: drag to apply it within its radius. Paint changes the
-  character and colour of glyphs under it, Draw fills grid cells on one layer
-  and adds glyphs where cells are empty, and Erase removes glyphs. New glyphs
-  line up with the frame's first glyph, so they fit converted art.
-- **Frames**: duplicate, delete and reorder frames and set their duration.
-  Space plays the animation, and the left and right arrows step through it.
-  A duplicated frame keeps its glyph ids.
-- Ctrl+Z and Ctrl+Y undo and redo, up to 50 steps. One stroke is one step.
-  Ctrl+S saves and Ctrl+O opens.
+## What is missing
 
-Changing a glyph's colour also sets its glow colour. The editor checks the
-same rules as the loader when it saves.
-
-The engine renders into a texture through `TextureRenderer`, which the editor
-shows as an image. egui treats texture colours as already gamma-encoded, so
-it samples `encoded_view`, which reads the sRGB bytes without decoding them.
-Sampling the sRGB view showed every colour too dark.
-
-`cargo test -p editor` drives the real UI headlessly with `egui_kittest`. Set
-`EDITOR_SNAPSHOT` to a folder to save what those tests draw as PNGs.
-
-On the 1137 x 1891 portrait converted with 10,000 edges (53,809 glyphs), in
-that test harness, which also runs accessibility checks each frame:
-
-| Build | Open | Frame |
-|---|---|---|
-| Release | 2.3 s | 17 ms |
-| Debug | 5.9 s | 33 ms |
-
-## Rendering
-
-- Glyphs are MSDF (multi-channel signed distance fields), so they stay sharp
-  at any size. Outlines come from `ttf-parser`, and `fdsm` generates the
-  distance fields at startup from the bundled JetBrains Mono
-  (`engine/assets/fonts`, SIL Open Font License).
-- The atlas also stores the true distance. The shader uses the MSDF only near
-  a glyph's edge and the true distance elsewhere. Without that, stray lines
-  appear around glyphs at small sizes.
-- The font must cover printable ASCII, box-drawing (`─│┌┐`), block elements
-  (`░▒▓█▀▄`) and symbols such as `≈ · •`.
-- The renderer draws a flat list of glyph instances and does not care where
-  they came from.
-- A camera matrix positions everything. The camera is orthographic, and
-  `Camera::pitch` tilts it from looking straight down. At pitch 0 it is the
-  2D view. Glyph quads lie along the screen's axes, so they face the camera at
-  any pitch.
-- A depth buffer handles layering.
-- Glyphs use premultiplied alpha and are not sorted. Sorting is added only if
-  overlaps visibly break.
-- Glow is one bloom pass over the whole frame, not a halo per glyph, so its
-  cost does not grow with the glyph count.
-
-## Plan
-
-1. Glyph renderer: MSDF atlas, instanced glyphs, camera matrix, depth buffer.
-   Done.
-2. Bloom glow pass. Done.
-3. Fixed timestep and keyboard and mouse input. Done.
-4. JSON asset format, loading and flipbook playback. Done.
-5. Image-to-glyph converter: the base layer, matched by ink coverage. Done.
-6. Shape matching: compare each cell with every character's ink with SSIM, so
-   edges become `/`, `|` or `_` instead of density shading. `--match shape`.
-   Done.
-7. Detail layers: free glyphs on z = 2 placed off the grid where the drawn
-   result differs most from the image. `--detail N`, default 0. Done.
-8. Edge layer on z = 1: find edges in the image (gradient on every colour
-   channel, thinned to one pixel), then propose a line character for each
-   edge, strongest first, spaced one stroke length apart. A proposal is kept
-   only if it improves the canvas, as detail glyphs are, so edges the base
-   already draws, and thin lines found as two edges, add nothing. Glyphs are
-   not rotated. Each character's stroke angle, centre and length are measured
-   from the font: `/` and `\` lean about 65 to 70 degrees, `-` sits at
-   mid-height and `_` on the baseline. `--edges N` is a budget, default 0.
-   Done.
-9. Editor: edit characters and colours one glyph at a time, paint, draw and
-   erase with a brush, and edit animation frames. Done.
-10. Asset tools in the editor: select glyphs with a box, then move, copy, cut
-    and paste them; a text tool that types onto the grid; flip a selection or
-    the whole asset, swapping mirrored characters such as `/` and `\`; set
-    the asset's pivot. Done.
-11. Tilted camera and surface glyphs: `Camera::pitch`, glyphs that face the
-    camera, and a turning sphere of glyphs fixed to its surface (`--sphere`).
-    Done.
-12. glTF models: load a model's first mesh, scatter points evenly over its
-    surface, hide points that other parts cover with a depth map, and shade
-    them by a sun (`--fox`). Done.
-13. Materials: rules that pick each point's character and colour from its
-    place on the surface, its light, its direction and time. `Shaded` picks
-    density by light, `Fur` draws strokes along a combing direction, `Scales`
-    draws overlapping rims in offset rows of uv, and `Grass` leans blades in
-    waves of wind (`--materials`). Done.
-14. Animated models: glTF skinning, so the Fox walks and runs with its points
-    fixed to the moving surface.
-15. Simulation: cloth and water as moving meshes that use the same surface
-    points.
-
-The first milestone loads a hand-written file of about 50 glyphs, each with
-its own position, scale, rotation, colour and glow, and plays a 2-frame
-flipbook. It is done when:
-
-- the glyphs read clearly at 12 px and at 64 px,
-- the frame time with 30,000 glyphs on screen is measured and written down,
-- clippy and the tests pass.
-
-All three are met. Frame time, measured offscreen at 1280x720 with
-`--benchmark`: rotating glyphs, one in ten glowing, waiting for the GPU every
-frame. RTX 2070 Super, Ryzen 7 3700X.
-
-| Glyphs | Release | Debug |
-|---|---|---|
-| 1,000 | 0.5 ms | |
-| 30,000 | 2.0 ms | 12.5 ms |
-| 100,000 | 5.6 ms | |
-
-The debug build is slower because the engine's own code is not optimised.
-Dependencies are, through `[profile.dev.package."*"]`.
-
-## Later
-
-These wait until a game needs them.
-
-- **Point density by distance**: with a perspective camera, points fade in by
-  priority as the camera gets closer, so glyphs do not slide across surfaces.
-  The fixed orthographic camera does not need it.
-- **Rules** are Rust: a trait with built-in presets such as wave and sway, plus
-  custom rules registered by a game. They run on the CPU first, and static
-  fields are computed once. A preset can move to the GPU inside the engine
-  without changing assets.
-- **Named animations** for 2D assets: several, such as idle and walk, in
-  format version 2, with onion skinning and in-betweens.
-- **2D scenes**: a scene file that places 2D asset instances.
-- **Converter layers**: add an image as another layer of an existing asset,
-  with its own z and offset.
-- **Converter input**: JPEG, and animated GIF frames as flipbook frames.
-- **Effect cycles** in the editor: flicker, pulse, sway and drift loops
-  generated on a selection. Until then they are animated by hand.
-- **Cutout rigs**: groups of glyphs that move and rotate as one part around
-  their own pivot.
-- **Distance**: 2D has none, so assets drawn smaller are scaled. Lower-density
-  versions of an asset, and fading far layers, come with 3D.
-- **Web**: the engine can be ported to WebGPU. It is not needed while the
-  editor is native.
-
-## Timing and input
-
-`Game::update` runs at a fixed rate, 60 times a second by default
-(`Settings::updates_per_second`), whatever the frame rate. A frame may run no
-updates or several. After a stall longer than 250 ms the game slows down
-instead of catching up. `draw` runs once per frame.
-
-`update` receives an `Input`:
-
-- `key_held`, `key_pressed`, `key_released` take a `KeyCode`. Keys are
-  physical positions, so WASD stays in place on any keyboard layout.
-- `mouse_held`, `mouse_pressed`, `mouse_released` take a `MouseButton`.
-- `cursor_position` is in world units, through the camera of the last frame,
-  and `None` outside the window.
-
-"Pressed" and "released" last for exactly one update, so a tap between two
-updates is still seen. Losing window focus releases every held key.
-
-## Decisions
-
-- The renderer still takes only glyphs. The game hides model points that
-  other parts cover with a depth map it rasterises on the CPU, so meshes are
-  never drawn.
-- A material is a Rust trait: `glyph(&Sample) -> Option<Glyph>`. The sample
-  holds the point's world position and normal, its uv, its colour, its light,
-  the time and the camera's axes, so a material can draw strokes that follow
-  the surface as seen on screen.
-- Model points are scattered once, no two closer than a set spacing, so they
-  spread evenly without clumps.
-- Dense effects are not capped in the engine. Measure first, then cap.
+- Sound.
+- Textures: a model's colour comes from its materials and vertex colours.
+- Grass, sparks and other swarms in mirrors.
+- A steady picture while the camera turns or zooms. It holds still while panning.
 
 ## Credits
 
 - JetBrains Mono, SIL Open Font License.
-- `game/assets/models/Fox.glb` from the Khronos glTF Sample Assets: model by
+- `assets/models/fox.glb` from the Khronos glTF Sample Assets: model by
   PixelMannen (CC0), rigging and animation by tomkranis (CC BY 4.0), glTF
   conversion by @AsoboStudio and @scurest (CC BY 4.0).

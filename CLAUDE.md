@@ -1,66 +1,79 @@
-# Game engine
+# Style
 
-A text-first Rust game engine: every on-screen element is a free-floating glyph
-with colour and glow. README.md holds the design, the asset format and the
-build plan. Read it before working on rendering, assets or the editor.
+Make illegal states unrepresentable. 
+Typed errors for expected failures. No unwraps. Keep nesting minimal, return early to keep the happy flow unnested where appropriate. Use pattern matching when its appopriate. Iterator chains over manual loops. Layered structure.
+Modules. Keep names descriptive. Comments for math, or the WHY? Never the WHAT, code should answer that.
 
-## Commands
+# What this is
 
-Use the MSVC toolchain. The default GNU toolchain fails on this machine
-(`dlltool` not on PATH).
+A Rust engine that draws 3D worlds as text, and a demo game on top of it. Read
+`docs/DESIGN.md` before changing how things are drawn, and `docs/GUIDE.md` for the API.
+
+# Commands
 
 ```sh
-cargo +stable-x86_64-pc-windows-msvc run -p game
-cargo +stable-x86_64-pc-windows-msvc fmt --all
-cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets -- -D warnings
-cargo +stable-x86_64-pc-windows-msvc test --workspace
+cargo fmt                                    # before every commit
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                       # draws real frames, needs a graphics card
+cargo run --release -p game
 ```
 
-To check what the engine draws, render a frame with
-`cargo +stable-x86_64-pc-windows-msvc run -p game -- --snapshot <path>.png` and
-look at the PNG. Never screenshot the desktop: other windows may be in front,
-and forcing focus interrupts the user.
+To see a change, take a picture and look at it. `--walk` holds keys down meanwhile:
 
-## Scope
+```sh
+cargo run --release -p game -- snapshot target/shot.png --at -6,-1.5 --walk 1,0.6 \
+    --seconds 1.5 --zoom 100 --size 1280x720
+```
 
-- Games are 3D models under a fixed, tilted orthographic camera, drawn as
-  glyphs fixed to their surfaces. 2D glyph art is for UI, text and hand-drawn
-  details.
-- Follow the plan in README.md in order and do not start a later step early.
-- Do not build the items under "Later" in README.md, such as a perspective
-  camera or web support, until a game needs them.
+To see what a change costs, compare `game benchmark --size 2560x1440` and
+`--example stress -- 2000000` before and after. Use release builds. The window's frame
+rate is no measure, because the driver caps it.
 
-## Rendering rules
+# Layers
 
-Do not trade these away for a shortcut.
+| Folder | Holds |
+| --- | --- |
+| `engine/src/app` | window, input, clock |
+| `engine/src/scene` | what exists: objects, lights, camera, swarms, fields, physics |
+| `engine/src/render` | how it is drawn, and all WGSL of the engine |
+| `engine/src/{asset,glyph,material}` | Blender files, the font, shaders and settings |
+| `engine_derive` | `#[derive(Settings)]` |
+| `game` | the demo. Only uses the engine's public API |
+| `attic` | old code kept for reference. Not built |
 
-- The renderer takes a flat list of glyph instances and nothing else.
-- Glyph positions are x, y, z, with z up. In 2D art, z is the drawing
-  layer.
-- Rotation is a single angle.
-- The glyph shader takes a camera matrix. The camera is orthographic, and
-  its pitch tilts it from looking straight down.
-- A depth buffer exists from the start.
+`scene` never touches the GPU. Rapier's types stay inside `scene/physics`.
 
-## Fixed decisions
+# What must stay true
 
-- Everything a game or asset author writes is Rust or JSON. WGSL stays inside
-  the engine's renderer and is never part of a public API.
-- Asset files are JSON, with a top-level `version` and a stable `id` per glyph.
-  A glyph stores its Unicode character, never a font index.
-- World units: 1 unit is one character tall, z is up, and each asset has a
-  pivot. 2D art is the world seen from straight above, so its y points up the
-  screen.
-- Glyphs use premultiplied alpha and are not sorted. Glow is one bloom pass
-  over the frame, never a per-glyph halo.
-- The editor is a separate native `egui` program. It is not a web app and is
-  not built into the game.
-- Performance: measure before optimising or capping. Record measurements in
-  README.md.
+- Only glyphs reach the screen, on black.
+- The picture reads as ASCII in a terminal first. The strict grid carries the structure,
+  and free glyphs are the exception.
+- Glyphs keep their size when the camera zooms in. Zoomed out, they shrink and stand
+  closer together. They may change size for other reasons too.
+- A still world does not shimmer while the camera pans. The camera and every object snap
+  to whole pixels, so new passes must work from the world's origin, not the screen's.
+  `engine/tests/rendering.rs` checks this.
+- The CPU does no work per glyph of the world, and no frame waits for data from the GPU.
+- Target: 240 frames a second at 2560x1440 with millions of glyphs.
 
-## Code style
+# Traps
 
-- Lines are at most 88 characters (`rustfmt.toml`). rustfmt does not wrap
-  comments, so wrap long comments by hand.
-- Stable rustfmt collapses runs of blank lines to one. Do not add layout rules
-  that need more.
+- **Linker error LNK1104**: rust-analyzer holds `engine_derive`'s DLL. Build with
+  `CARGO_TARGET_DIR=target/agent` instead of stopping it.
+- **Ignored tests**: run them by name. Two of them open a window, and a process can open
+  only one: `cargo test -p engine --lib -- --ignored blender_tests`.
+- **Numbers shared with WGSL**: `GLYPHS_IN_BATCH` in `text_pass.rs` and
+  `CharacterSet::MAX_LEN` are written again in the shaders. Change both.
+- **Fields** only advance when a frame is drawn. `Offscreen::update` alone leaves them
+  still; `Offscreen::play` draws.
+- **`cast_ray`** finds nothing before the first update.
+- **`.blend` files** are built by the `.py` beside them. Edit the script and run
+  `blender --background --factory-startup --python FILE`. First check that the `.blend`
+  has no changes of its own in git.
+- **glam**: Rapier uses another version, so its vectors are other types. Convert in
+  `scene/physics/convert.rs`.
+
+# Git
+
+- Small commits with short, plain subjects. Push only when asked.
+- Never commit `REF1.mp4` and `REF2.mp4`. They are reference videos for the look.
