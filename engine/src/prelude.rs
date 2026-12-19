@@ -14,5 +14,5 @@ pub use crate::ui::{
     Align, Anchor, Backdrop, Contents, Frame, Ink, Length, Meter, Panel, Portrait,
     Sketch, Stack, Text, Theme, Touch, Ui,
 };
-pub use crate::{Game, Settings, shader};
+pub use crate::{Game, Loading, Settings, shader};
 pub use glam::{Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
