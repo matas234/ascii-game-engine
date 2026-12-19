@@ -15,8 +15,8 @@ use crate::PhysicsSystems;
 #[require(Transform, Inside)]
 pub struct Zone {
     pub region: Region,
-    /// Notices solid bodies as well, such as walls and the ground, where the region cuts
-    /// their surface. They are hollow inside.
+    /// Notices solid bodies as well, such as walls and the ground, where the region
+    /// cuts their surface. They are hollow inside.
     pub notices_solids: bool,
 }
 

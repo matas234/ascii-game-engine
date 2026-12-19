@@ -14,12 +14,12 @@ const STEEPEST_CLIMB: f32 = 50.0_f32.to_radians();
 const GROUND_REACH: f32 = 0.05;
 /// How hard a character shoves, as the weight that leans into it.
 const KILOGRAMS: f32 = 80.0;
-/// A character that is moved further than this in one update is put there at once, so it
-/// does not knock over what is in between.
+/// A character that is moved further than this in one update is put there at once, so
+/// it does not knock over what is in between.
 const FURTHEST_GLIDE: f32 = 1.0;
 
-/// An upright pill that stands on the thing's origin. It moves by its `Walk`, and pushes
-/// what is in its way. Its size does not follow the scale of the thing.
+/// An upright pill that stands on the thing's origin. It moves by its `Walk`, and
+/// pushes what is in its way. Its size does not follow the scale of the thing.
 #[derive(Clone, Component, Copy, Debug, PartialEq)]
 #[require(
     Transform,
@@ -235,7 +235,8 @@ fn settle(
 }
 
 /// Rapier's controller misses the ground where a character stands on the open rim of a
-/// mesh, such as a path that ends above the grass, though it does hold the character up.
+/// mesh, such as a path that ends above the grass, though it does hold the character
+/// up.
 fn has_ground_below(
     rapier: &RapierContext,
     character: Entity,

@@ -135,8 +135,8 @@ impl Hollow {
         }
     }
 
-    /// Lifts and slows a body for the next step, and gives the share of it that is under
-    /// water. A wet one stays awake, for the waves.
+    /// Lifts and slows a body for the next step, and gives the share of it that is
+    /// under water. A wet one stays awake, for the waves.
     ///
     /// The lift fits where each cell will be after the step. Fitting it to where the
     /// cells are now would feed every bob a little energy, and light bodies would never
