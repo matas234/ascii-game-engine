@@ -252,12 +252,36 @@ Bevy's to tell now, and its count stops at the end of the clip.
 
 ### 5. The demo, then the switch
 
-- [ ] Split `Demo` into plugins: hero, animals, pond, weather, journey.
-- [ ] Make a level a root entity whose children go with it. `LevelMemory` becomes
+- [x] Split `Demo` into plugins: hero, animals, pond, weather, journey.
+- [x] Make a level a root entity whose children go with it. `LevelMemory` becomes
       components that are saved and put back.
-- [ ] Port `snapshot`, `benchmark` and their options.
-- [ ] Compare every snapshot with the baseline.
+- [x] Port `snapshot`, `benchmark` and their options.
+- [x] Compare every snapshot with the baseline.
 - [ ] Delete `engine`. Update `DESIGN.md`, `GUIDE.md`, `LEVELS.md` and `CLAUDE.md`.
+
+The demo lives in `demo` until `engine` and the old `game` go. `GlyphLevel` draws a file
+as a level and triggers `LevelReady`, where the game adds the rest. `Markers` finds its
+empties, `Faces` spreads roots over a material, and `GlyphSwarm` removes a swarm with its
+entity. `LevelMemory` sits beside the level and keeps the places of `Remembered` things.
+
+The old tests of the demo pass with the same numbers. Known differences in the snapshots:
+
+- Some crates and barrels land up to 70 cm from where they did. Nobody has confirmed why.
+- Some characters on dirt and stone differ. Nobody has looked into why.
+- The pond is about 3 pixels off, probably because the hero walks one update less.
+
+`benchmark --size 2560x1440` in a release build, measured three times in turn:
+
+| | Frame | CPU | GPU |
+| --- | --- | --- | --- |
+| Old game | 2.22 ms | 0.57 ms | 1.77 ms |
+| Demo on Bevy | 2.87 ms | 1.71 ms | 1.76 ms |
+
+`Level::ground_at` is not ported, because the demo does not use it.
+
+**Trap**: Rapier copies a thing's `Velocity` into its body before each step, so whatever
+changes the body in between has to update `Velocity` too. `note_shoves` does that for
+characters.
 
 ### 6. The game
 
