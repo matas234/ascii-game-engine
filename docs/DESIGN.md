@@ -12,10 +12,13 @@ are what make it more than that.
 
 - 1 unit is 1 metre. Right-handed, z up, as in Blender. Models face -Y.
 - The camera is orthographic, turned 45 degrees and tilted 35 degrees down by
-  default. `Camera::pixels_per_metre` sets the zoom.
+  default. `Projection::Orthographic` holds the zoom.
 - The camera and every moving object snap to whole pixels on screen. A still
   world then rasterises to the same pixels wherever the camera goes, so glyphs
   do not shimmer. This is the reason for the orthographic default.
+- The picture is drawn a little larger than the screen and then cut. The margin
+  keeps glyphs whose middle is just outside, and leaves room to put the world's
+  origin on a multiple of 16 pixels, so half-size passes such as bloom stay still.
 
 ## How a frame is drawn
 
@@ -28,11 +31,17 @@ are what make it more than that.
 5. **Glyphs**: one compute pass per material kind turns anchors into glyphs. Light
    is worked out here, per glyph and not per pixel, which is what makes it cheap.
    Outlines and swarms add their own glyphs to the same buffer.
-6. **Text**: one indirect draw of all glyphs, then bloom.
+6. **Halo**: a copy of the depth, brought forward around things that stand in front
+   of others.
+7. **Text**: all glyphs in two indirect draws, tested against that depth, each cut to
+   the box of its ink. Then bloom.
 
 No step reads back to the CPU, and CPU cost does not depend on the glyph count.
 
 ## Where glyphs go
+
+Characters follow shape too: `line_character` picks `/ \ | - _` along a joint or a
+plank, so lines on a surface read as lines while staying on the grid.
 
 Every material has a `Look`: a cell size, a layout and an outline.
 
@@ -59,6 +68,21 @@ A material is a Rust struct with the settings and a WGSL file with up to three
 functions: `displace` (per vertex), `paint` (per pixel) and `glyph` (per glyph).
 The settings derive generates the matching WGSL struct.
 In WGSL, `'#'` is a character and `" .:-=+*#"` a ramp of them.
+
+## Wind and water
+
+`World::wind` drives one gusting field that `wind_at` reads anywhere, so grass and
+cloth sway together. Grass is drawn as on-grid characters that lean with the wind,
+plus a few free blades.
+
+Fields are 256 x 256 cells over an area of ground, stepped on the GPU. The ripples
+follow the wave equation with a weak pull to level: a footstep only pushes water
+down, and without the pull its hollow would stay.
+
+## Without a window
+
+`Offscreen` plays a game and returns pictures, frame times and glyph counts. The
+rendering tests, `game snapshot` and `game benchmark` all use it.
 
 ## Layers of the code
 
