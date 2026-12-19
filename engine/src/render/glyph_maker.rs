@@ -3,10 +3,10 @@ use bytemuck::{Pod, Zeroable};
 use super::bindings::{Bindings, Slot};
 use super::gpu::Gpu;
 use super::kinds::KindStore;
-use super::page::Page;
 use super::pipelines::{self, layout};
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::shadow_pass::ShadowPass;
+use super::targets::Targets;
 
 pub(crate) const GLYPH_CAPACITY: u32 = 1 << 21;
 /// Room for the glyphs of portraits, after those of the world.
@@ -56,7 +56,7 @@ impl GlyphMaker {
         gpu: &Gpu,
         modules: &ShaderModules,
         frame: &wgpu::BindGroupLayout,
-        page: &Page,
+        targets: &Targets,
         shadow: &ShadowPass,
     ) -> Result<Self, ShaderError> {
         use wgpu::BufferUsages as Usage;
@@ -94,7 +94,7 @@ impl GlyphMaker {
         // `dispatches`.
         let making =
             Bindings::compute(device, "making", &[a, b, c, Slot::StorageMut(&placed)]);
-        let surfaces = bind_surfaces(gpu, page, shadow);
+        let surfaces = bind_surfaces(gpu, targets, shadow);
         let groups = [frame, &surfaces.layout, &planning.layout];
         let plan_layout = layout(device, &groups);
         let anchor_module = modules.anchors()?;
@@ -127,8 +127,8 @@ impl GlyphMaker {
         })
     }
 
-    pub fn resize(&mut self, gpu: &Gpu, page: &Page, shadow: &ShadowPass) {
-        self.surfaces = bind_surfaces(gpu, page, shadow);
+    pub fn resize(&mut self, gpu: &Gpu, targets: &Targets, shadow: &ShadowPass) {
+        self.surfaces = bind_surfaces(gpu, targets, shadow);
     }
 
     pub fn find_anchors(
@@ -201,8 +201,8 @@ impl GlyphMaker {
     }
 }
 
-fn bind_surfaces(gpu: &Gpu, page: &Page, shadow: &ShadowPass) -> Bindings {
-    let [item, colour, normal, uv] = &page.surfaces;
+fn bind_surfaces(gpu: &Gpu, targets: &Targets, shadow: &ShadowPass) -> Bindings {
+    let [item, colour, normal, uv] = &targets.surfaces;
     Bindings::compute(
         &gpu.device,
         "surfaces",
@@ -211,7 +211,7 @@ fn bind_surfaces(gpu: &Gpu, page: &Page, shadow: &ShadowPass) -> Bindings {
             Slot::Texture(colour),
             Slot::Texture(normal),
             Slot::Exact(uv),
-            Slot::Depth(&page.depth_only),
+            Slot::Depth(&targets.depth_only),
             Slot::Depth(&shadow.map),
             Slot::ShadowSampler(&shadow.sampler),
         ],

@@ -1,6 +1,6 @@
 mod portraits;
 
-use glam::{Affine3A, Mat4, Vec2, Vec3};
+use glam::{Affine3A, Mat4, Vec3};
 use slotmap::Key;
 
 use super::frame_layout::{
@@ -22,7 +22,6 @@ use crate::ui::Rect;
 pub(crate) struct FrameScene {
     pub camera: Camera,
     pub view: View,
-    magnification: f32,
     /// Where the character grid of scenery starts, in pixels.
     scenery_grid: [i32; 2],
     pub uniform: FrameUniform,
@@ -43,13 +42,13 @@ pub(crate) struct Draws {
     pub mirrors: Vec<Draw>,
     /// The world's images in those mirrors.
     pub mirrored: Vec<Draw>,
-    /// Each has a part of the page to itself.
+    /// Each has a part of the picture to itself.
     pub portraits: Vec<PortraitDraws>,
 }
 
 /// One portrait in a panel.
 pub(crate) struct PortraitDraws {
-    /// In pixels of the page.
+    /// In pixels of the picture.
     pub area: Rect,
     pub parts: Vec<Draw>,
 }
@@ -76,8 +75,6 @@ struct Placed<'a> {
     textures: &'a TexturePool,
     matrix: Affine3A,
     origin: Vec3,
-    /// From there to where the object really is, less than a pixel away.
-    snapped_off: Vec3,
     role: Role,
     number: u32,
     first_joint: u32,
@@ -92,11 +89,10 @@ impl FrameScene {
         capacities: Capacities,
     ) -> Self {
         let view = &seen.view;
-        let shadow = ShadowView::new(&seen.world_view, seen.camera.focus, &world.sky);
+        let shadow = ShadowView::new(view, seen.camera.focus, &world.sky);
         let mut scene = Self {
             camera: seen.camera,
             view: *view,
-            magnification: seen.placement.magnification,
             scenery_grid: seen.origin.to_array(),
             uniform: uniform(world, seen, &shadow, between, capacities),
             items: Vec::new(),
@@ -184,11 +180,10 @@ impl FrameScene {
         between: f32,
     ) -> Placed<'a> {
         let mut transform = object.between(between);
-        let position = view.local(transform.position);
-        transform.position = match object.role {
-            Role::Actor => view.local_snapped(position),
-            Role::Scenery => position,
-        };
+        transform.position = view.local(transform.position);
+        if object.role == Role::Actor {
+            transform.position = view.local_snapped(transform.position);
+        }
         let first_joint = match stored.model.rig() {
             Some(rig) => self.add_joints(rig, &object.pose(rig, between)),
             None => NO_JOINTS,
@@ -198,7 +193,6 @@ impl FrameScene {
             textures,
             matrix: transform.matrix(),
             origin: transform.position,
-            snapped_off: position - transform.position,
             role: object.role,
             number,
             first_joint,
@@ -219,7 +213,6 @@ impl FrameScene {
         for part in 0..object.stored.materials.len() {
             let origin = self.grid_origin(object, &Affine3A::IDENTITY, view);
             let draw = self.add_item(object, part, &object.matrix, origin, 0);
-            self.nudge_last(object.snapped_off, view);
             self.draws.shadows.push(draw);
             if !is_seen {
                 continue;
@@ -246,8 +239,6 @@ impl FrameScene {
         for part in 0..object.stored.materials.len() {
             if !self.is_mirror(object, part) {
                 let draw = self.add_item(object, part, &matrix, origin, mirror);
-                let off = reflection.transform_vector3(object.snapped_off);
-                self.nudge_last(off, view);
                 self.draws.mirrored.push(draw);
             }
         }
@@ -273,8 +264,6 @@ impl FrameScene {
             mirror,
             portrait_metre: 0.0,
             texture: object.textures.layer_of(texture),
-            nudge: Vec2::ZERO,
-            padding: [0; 2],
         });
         Draw {
             item,
@@ -282,17 +271,6 @@ impl FrameScene {
             part,
             kind: self.materials[material].kind as usize,
         }
-    }
-
-    /// The page is too coarse for things that move on a magnified screen, so glyphs go
-    /// on to the nearest whole pixel of the screen.
-    fn nudge_last(&mut self, off: Vec3, view: &View) {
-        let Some(item) = self.items.last_mut() else {
-            return;
-        };
-        let metres = Vec2::new(off.dot(view.axes.right), -off.dot(view.axes.up));
-        let on_screen = metres * view.pixels_per_metre * self.magnification;
-        item.nudge = on_screen.round() / self.magnification;
     }
 
     /// Actors carry their own grid along. All scenery shares one.

@@ -10,7 +10,7 @@ use crate::pond::Pond;
 use crate::props::{BARREL_HEIGHT, CRATE_SIDE, Props};
 use crate::swarms::{Fireflies, Flowers, Grass};
 
-const BLADES_PER_SQUARE_METRE: f32 = 45.0;
+const BLADES_PER_SQUARE_METRE: f32 = 160.0;
 const FLOWERS_PER_SQUARE_METRE: f32 = 0.7;
 
 /// The chapel's floor, where things can be stacked at once.
@@ -45,6 +45,7 @@ fn grow_grass(level: &mut Level, Bending { trampling, sway }: Bending) {
         height: 0.24,
         fresh: vec3(0.16, 0.42, 0.17),
         faded: vec3(0.26, 0.34, 0.24),
+        full_zoom: 120.0,
     };
     level.add_swarm(level.roots_on("turf", BLADES_PER_SQUARE_METRE, 1), grass);
 }

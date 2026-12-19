@@ -64,9 +64,6 @@ struct Item {
     portrait_metre: f32,
     // Its layer in `textures`. From `FLAT_COLOUR` on, its low bytes are an sRGB colour.
     texture: u32,
-    // Pixels of the page from where the item was drawn to where its glyphs go.
-    nudge: vec2f,
-    padding: vec2u,
 }
 
 struct MaterialRecord {

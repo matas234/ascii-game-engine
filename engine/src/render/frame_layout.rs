@@ -81,8 +81,6 @@ pub(crate) struct ItemRecord {
     /// 0 unless this is in a portrait.
     pub portrait_metre: f32,
     pub texture: u32,
-    pub nudge: Vec2,
-    pub padding: [u32; 2],
 }
 
 #[repr(C)]

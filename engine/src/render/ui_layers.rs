@@ -1,21 +1,20 @@
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec2, UVec2, ivec2};
+use glam::{IVec2, Vec2, ivec2};
 
 use super::bindings::{Bindings, Slot};
 use super::geometry_pass::set_scissor;
 use super::glyph_maker::DRAW_BYTES;
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
-use super::halo_pass::{self, HaloPass};
-use super::page::{Page, Placement};
+use super::halo_pass::HaloPass;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT};
 use super::text_pass::{self, CORNERS, GLYPHS_IN_BATCH, INDICES, Shared};
 use crate::glyph::GlyphAtlas;
-use crate::ui::{PlacedPortrait, Rect, Shade, Step, UiGlyph, UiPicture, UiState};
+use crate::ui::{Rect, Shade, Step, UiGlyph, UiPicture, UiState};
 
 /// A glyph as `shaders/text.wgsl` reads it.
 #[repr(C)]
@@ -46,60 +45,13 @@ pub(super) struct UiLayers {
     shade: wgpu::RenderPipeline,
     glyphs: GrowingBuffer,
     shades: GrowingBuffer,
-    /// Where the screen is in the picture.
-    placement: GrowingBuffer,
+    /// The screen's top left corner in the picture.
+    origin: GrowingBuffer,
     corner: IVec2,
     glyph_bindings: Bindings,
     shade_bindings: Bindings,
-    portraits: Vec<PortraitBindings>,
     /// The revision of the panels that the buffers hold.
     revision: u64,
-}
-
-/// For drawing one portrait from where the page has it.
-struct PortraitBindings {
-    glyphs: Bindings,
-    depth: Bindings,
-}
-
-/// What panels need to know about a frame.
-pub(super) struct PlacedPanels<'a> {
-    /// The screen's top left corner in the picture.
-    pub corner: IVec2,
-    pub picture_size: [u32; 2],
-    pub page: &'a Page,
-    /// Where the page has each portrait.
-    pub places: &'a [Rect],
-    /// The glyphs that the graphics card made.
-    pub made: &'a wgpu::Buffer,
-}
-
-impl PlacedPanels<'_> {
-    /// Panels show everything at its usual size.
-    fn placement(&self, on_page: IVec2, on_screen: IVec2) -> Placement {
-        Placement {
-            on_page: on_page.as_vec2(),
-            in_picture: (self.corner + on_screen).as_vec2(),
-            picture_size: UVec2::from(self.picture_size).as_vec2(),
-            magnification: 1.0,
-            padding: 0.0,
-        }
-    }
-
-    fn bind_portrait(
-        &self,
-        gpu: &Gpu,
-        shared: &Shared,
-        (place, portrait): (&Rect, &PlacedPortrait),
-    ) -> PortraitBindings {
-        let usage = wgpu::BufferUsages::UNIFORM;
-        let mut placement = GrowingBuffer::new(gpu, "portrait placement", usage);
-        placement.write(gpu, &[self.placement(place.low, portrait.area.low)]);
-        PortraitBindings {
-            glyphs: text_pass::bind(gpu, self.made, &placement, shared),
-            depth: halo_pass::bind(gpu, self.page, &placement),
-        }
-    }
 }
 
 impl UiLayers {
@@ -112,17 +64,21 @@ impl UiLayers {
         use wgpu::BufferUsages as Usage;
         let glyphs = GrowingBuffer::new(gpu, "panel glyphs", Usage::STORAGE);
         let shades = GrowingBuffer::new(gpu, "shades", Usage::STORAGE);
-        let placement = GrowingBuffer::new(gpu, "panel placement", Usage::UNIFORM);
-        let shade_bindings = bind_shades(gpu, &shades, &placement);
+        let origin = GrowingBuffer::new(gpu, "panel origin", Usage::UNIFORM);
+        let shade_bindings = bind_shades(gpu, &shades, &origin);
         let layout = layout(&gpu.device, &[frame, &shade_bindings.layout]);
         Ok(Self {
             shade: shade_pipeline(gpu, &layout, &modules.shade()?),
-            glyph_bindings: text_pass::bind(gpu, &glyphs.buffer, &placement, shared),
+            glyph_bindings: text_pass::bind(
+                gpu,
+                &glyphs.buffer,
+                &origin.buffer,
+                shared,
+            ),
             shade_bindings,
-            portraits: Vec::new(),
             glyphs,
             shades,
-            placement,
+            origin,
             corner: IVec2::ZERO,
             revision: 0,
         })
@@ -134,15 +90,10 @@ impl UiLayers {
         ui: &UiState,
         atlas: &GlyphAtlas,
         shared: &Shared,
-        panels: PlacedPanels,
+        corner: Vec2,
     ) {
-        self.corner = panels.corner;
-        let placement = panels.placement(IVec2::ZERO, IVec2::ZERO);
-        self.placement.write(gpu, &[placement]);
-        let portraits = panels.places.iter().zip(&ui.picture().portraits);
-        self.portraits = portraits
-            .map(|portrait| panels.bind_portrait(gpu, shared, portrait))
-            .collect();
+        self.corner = corner.as_ivec2();
+        self.origin.write(gpu, &[corner]);
         if self.revision == ui.revision() {
             return;
         }
@@ -151,12 +102,12 @@ impl UiLayers {
         let glyphs = picture.glyphs.iter().map(|glyph| place(glyph, atlas));
         let glyphs: Vec<PlacedGlyph> = glyphs.collect();
         if self.glyphs.write(gpu, &glyphs) {
-            let (glyphs, placement) = (&self.glyphs.buffer, &self.placement);
-            self.glyph_bindings = text_pass::bind(gpu, glyphs, placement, shared);
+            let (glyphs, origin) = (&self.glyphs.buffer, &self.origin.buffer);
+            self.glyph_bindings = text_pass::bind(gpu, glyphs, origin, shared);
         }
         let shades: Vec<_> = picture.shades.iter().map(ShadeRecord::from).collect();
         if self.shades.write(gpu, &shades) {
-            self.shade_bindings = bind_shades(gpu, &self.shades, &self.placement);
+            self.shade_bindings = bind_shades(gpu, &self.shades, &self.origin);
         }
     }
 
@@ -188,9 +139,8 @@ impl UiLayers {
                         continue;
                     }
                     set_scissor(pass, &area);
-                    let portrait = &self.portraits[*number];
-                    made.halo.replace(pass, &portrait.depth);
-                    draw_portraits(pass, &made, &portrait.glyphs);
+                    made.halo.restore(pass);
+                    draw_portraits(pass, &made);
                     set_scissor(pass, &whole);
                 }
             }
@@ -201,16 +151,17 @@ impl UiLayers {
 /// What it takes to draw the glyphs that the graphics card made.
 pub(super) struct MadeGlyphs<'a> {
     pub pipeline: &'a wgpu::RenderPipeline,
+    pub glyphs: &'a Bindings,
     /// How many there are.
     pub draws: &'a wgpu::Buffer,
-    /// Keeps the world from cutting into portraits.
+    /// Keeps the world's solid glyphs from cutting into portraits.
     pub halo: &'a HaloPass,
 }
 
 /// All portraits share one list of glyphs, so the scissor has to cut out one of them.
-fn draw_portraits(pass: &mut wgpu::RenderPass, made: &MadeGlyphs, portrait: &Bindings) {
+fn draw_portraits(pass: &mut wgpu::RenderPass, made: &MadeGlyphs) {
     pass.set_pipeline(made.pipeline);
-    pass.set_bind_group(1, &portrait.group, &[]);
+    pass.set_bind_group(1, &made.glyphs.group, &[]);
     pass.draw_indexed_indirect(made.draws, 2 * DRAW_BYTES);
     pass.draw_indexed_indirect(made.draws, 3 * DRAW_BYTES);
 }
@@ -233,19 +184,12 @@ impl From<&Shade> for ShadeRecord {
     }
 }
 
-fn bind_shades(
-    gpu: &Gpu,
-    shades: &GrowingBuffer,
-    placement: &GrowingBuffer,
-) -> Bindings {
+fn bind_shades(gpu: &Gpu, shades: &GrowingBuffer, origin: &GrowingBuffer) -> Bindings {
     Bindings::new(
         &gpu.device,
         "shades",
         wgpu::ShaderStages::VERTEX,
-        &[
-            Slot::Storage(&shades.buffer),
-            Slot::Uniform(&placement.buffer),
-        ],
+        &[Slot::Storage(&shades.buffer), Slot::Uniform(&origin.buffer)],
     )
 }
 

@@ -16,6 +16,14 @@ fn lean(root: Root, settings: Settings) -> vec3f {
     return normalize(vec3f(sideways, 1.0));
 }
 
+// Glyphs keep their size however close the camera is, so closer up more blades have to
+// fill the room between them. New ones grow in. 0 for a blade that is not needed yet.
+fn growth(root: Root, settings: Settings) -> f32 {
+    let closeness = frame.pixels_per_metre / settings.full_zoom;
+    let needed = closeness * closeness;
+    return saturate((needed - random(root.index ^ 0x2545f491u)) / (needed * 0.15));
+}
+
 // A stroke stands on its root, so its middle is half its length up the blade.
 fn place(root: Root, settings: Settings) -> vec3f {
     const STROKE_PIXELS = 15.0;
@@ -25,7 +33,8 @@ fn place(root: Root, settings: Settings) -> vec3f {
 
 fn glyph(mote: Mote, settings: Settings) -> Glyph {
     let root = mote.root;
-    if is_covered(root) {
+    let grown = growth(root, settings);
+    if grown <= 0.0 || is_covered(root) {
         return no_glyph();
     }
     let ground = root.position.xy;
@@ -36,7 +45,7 @@ fn glyph(mote: Mote, settings: Settings) -> Glyph {
     let colour = mix(settings.faded, settings.fresh, fresh);
     var blade = glyph_of('|', colour * light * shade);
     blade.turn = turn_along(lean(root, settings));
-    blade.scale = mix(0.8, 1.45, root.seed);
+    blade.scale = grown * mix(0.8, 1.45, root.seed);
     blade.solid = true;
     return blade;
 }

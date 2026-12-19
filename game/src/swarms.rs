@@ -10,6 +10,8 @@ pub struct Grass {
     pub height: f32,
     pub fresh: Vec3,
     pub faded: Vec3,
+    /// Pixels to a metre at which every blade shows.
+    pub full_zoom: f32,
 }
 
 impl SwarmRule for Grass {

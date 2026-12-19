@@ -9,7 +9,7 @@ struct Shade {
 }
 
 @group(1) @binding(0) var<storage, read> shades: array<Shade>;
-@group(1) @binding(1) var<uniform> placement: Placement;
+@group(1) @binding(1) var<uniform> origin: vec2f;
 
 struct ShadeVaryings {
     @builtin(position) clip: vec4f,
@@ -25,8 +25,8 @@ fn shade_vertex_main(
         vec2f(0, 0), vec2f(0, 1), vec2f(1, 0), vec2f(1, 0), vec2f(0, 1), vec2f(1, 1),
     );
     let shade = shades[number];
-    let pixel = page_to_picture(placement, mix(shade.low, shade.high, CORNERS[vertex]));
-    let device = picture_to_clip(placement, pixel);
+    let pixel = origin + mix(shade.low, shade.high, CORNERS[vertex]);
+    let device = (pixel / vec2f(frame.size) * 2.0 - 1.0) * vec2f(1.0, -1.0);
     return ShadeVaryings(vec4f(device, 0.0, 1.0), shade.light);
 }
 

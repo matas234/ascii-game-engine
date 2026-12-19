@@ -22,7 +22,8 @@ struct TextInfo {
 // Left, top, right and bottom of each character's ink, in pixels from the cell's top
 // left corner. 1024 for each size.
 @group(1) @binding(3) var<storage, read> ink_boxes: array<vec4f>;
-@group(1) @binding(4) var<uniform> placement: Placement;
+// Where the glyphs' positions are counted from, in the picture.
+@group(1) @binding(4) var<uniform> origin: vec2f;
 
 // As in `text_pass.rs`.
 const GLYPHS_IN_BATCH = 4096u;
@@ -46,18 +47,17 @@ fn glyph_at(vertex: u32, batch: u32) -> PlacedGlyph {
     return placed_glyphs[batch * GLYPHS_IN_BATCH + vertex / 4u];
 }
 
-// One corner of a glyph's quad, which reaches `gap` pixels of the page past its ink.
+// One corner of a glyph's quad, which reaches `gap` pixels past its ink.
 fn corner_of(placed: PlacedGlyph, vertex: u32, gap: f32) -> TextVaryings {
     let character = placed.shape & 1023u;
     let layer = (placed.shape >> 10u) & 3u;
     let turn = unpack_turn(placed.shape);
     let scale = unpack_scale(placed.shape);
     let size = info.sizes[layer];
-    let shown_scale = scale * placement.magnification;
-    let middle = page_to_picture(placement, placed.position);
     // Half a pixel more on each side leaves room for the smooth edges of a turned glyph.
-    let is_exact = turn == 0.0 && shown_scale == 1.0 && all(fract(middle) == vec2f(0.0));
-    let room = select(1.0 / shown_scale, 0.0, is_exact) + 2.0 * gap / scale;
+    let is_exact = turn == 0.0 && scale == 1.0
+        && all(fract(placed.position) == vec2f(0.0));
+    let room = select(1.0 / scale, 0.0, is_exact) + 2.0 * gap / scale;
     let ink = ink_boxes[layer * 1024u + character];
     let side = vec2f(vec2u(vertex & 1u, (vertex >> 1u) & 1u));
     let corner = mix(ink.xy, ink.zw, side) - size.cell / 2.0 + (side - 0.5) * room;
@@ -67,7 +67,7 @@ fn corner_of(placed: PlacedGlyph, vertex: u32, gap: f32) -> TextVaryings {
         corner.x * cosine + corner.y * sine,
         corner.y * cosine - corner.x * sine,
     ) * scale;
-    let pixel = middle + turned * placement.magnification;
+    let pixel = origin + placed.position + turned;
     let slope = unpack2x16float(placed.slope) / 1024.0;
     let depth = placed.depth + dot(turned, slope)
         - BIAS_METRES * frame.depth_per_metre;
@@ -77,14 +77,15 @@ fn corner_of(placed: PlacedGlyph, vertex: u32, gap: f32) -> TextVaryings {
         f32(character / size.tiles_per_row),
     );
     var out: TextVaryings;
-    out.clip = vec4f(picture_to_clip(placement, pixel), saturate(depth), 1.0);
+    let device = (pixel / vec2f(frame.size) * 2.0 - 1.0) * vec2f(1.0, -1.0);
+    out.clip = vec4f(device, saturate(depth), 1.0);
     out.texel = tile * size.tile + size.margin
         + (corner + size.cell / 2.0) * TEXELS_PER_PIXEL;
     out.colour = unpack_hdr(placed.colour);
     out.layer = layer;
     // Level 2 has one texel for each pixel, which is exact for a glyph that is
     // upright and on whole pixels. Others look sharper a little above it.
-    out.level = select(max(1.4 - log2(shown_scale), 0.0), 2.0, is_exact);
+    out.level = select(max(1.4 - log2(scale), 0.0), 2.0, is_exact);
     return out;
 }
 

@@ -49,9 +49,8 @@ rate is no measure, because the driver caps it.
 - Only glyphs reach the screen, on black.
 - The picture reads as ASCII in a terminal first. The strict grid carries the structure,
   and free glyphs are the exception.
-- The zoom never changes which glyphs there are or where they are in the world. It only
-  magnifies them, as if the camera came closer to a printed page. The game limits how far
-  out the camera zooms, so that the smallest glyphs can still be read.
+- The zoom never changes the size of glyphs. They may change size for other reasons. The
+  game limits how far out the camera zooms, so that things still read.
 - A still world does not shimmer while the camera pans. The camera and every object snap
   to whole pixels, so new passes must work from the grid's origin, not the screen's.
   `engine/tests/rendering.rs` checks this.
@@ -67,9 +66,6 @@ rate is no measure, because the driver caps it.
 - **Numbers shared with WGSL**: `GLYPHS_IN_BATCH` in `text_pass.rs`, `PORTRAIT_CAPACITY`
   in `glyph_maker.rs` and `CharacterSet::MAX_LEN` are written again in the shaders.
   Change both.
-- **Page and picture**: the hidden render and the glyphs are made on a page that does not
-  know of the zoom. Its pixels are not those of the screen. `Placement` leads from one to
-  the other, and only the halo and text passes may use it.
 - **Panels** are made by updates, so `Offscreen::draw` before the first one shows none.
 - **Fields** only advance when a frame is drawn. `Offscreen::update` alone leaves them
   still; `Offscreen::play` draws.

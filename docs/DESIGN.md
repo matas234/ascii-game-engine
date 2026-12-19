@@ -44,24 +44,6 @@ are what make it more than that.
 
 No step reads back to the CPU, and CPU cost does not depend on the glyph count.
 
-## The page and the zoom
-
-Zooming is like coming closer to a printed page: the same glyphs in the same places, only
-larger. So there are two kinds of pixels. Steps 1 to 5 work on a page that always has
-`Camera::full_size_zoom` pixels to a metre. The halo and the text are drawn into the picture,
-which has the pixels of the screen, and a `Placement` says where the page lands there. The
-atlas holds letters at four times their size, so they stay sharp when magnified.
-
-The page shows more of the world than the screen, enough for a zoom of three quarters of the
-usual one. Within that range zooming touches nothing on the page. Further out a larger page
-is made, up to half the usual zoom. Beyond that there are fewer glyphs, because a page of the
-whole world would not fit in memory. The demo stops at three quarters, where the smallest
-glyphs can still be read.
-
-A point of the still world is always on a whole pixel of the picture, so panning does not
-shimmer at any zoom. Things that move snap to the page's pixels, which are coarse on a
-magnified screen. Their glyphs are then nudged on to the nearest pixel of the screen.
-
 ## Where glyphs go
 
 Characters follow shape too: `line_character` picks `/ \ | - _` along a joint or a
@@ -71,7 +53,7 @@ Every material has a `Look`: a cell size, a layout and an outline.
 
 - `Layout::Grid`: upright rows and columns, pinned to the object's origin on
   screen. Still scenery shares one grid. It is pinned to the world while the camera
-  pans, and to the point the camera looks at while it turns, so it never races
+  pans, and to the point the camera looks at while it turns or zooms, so it never races
   across the screen. This is the bulk of a picture.
 - `Layout::Surface`: a lattice in the surface's own uv, so glyphs ride on it as it
   bends and turns. Where the surface shrinks on screen, every second glyph
@@ -84,7 +66,9 @@ Every material has a `Look`: a cell size, a layout and an outline.
   burst, and the graphics card works out every particle from its number and its age.
 
 Materials pick from four glyph sizes, so a hero can be drawn finer than the floor.
-The zoom changes nothing about the glyphs, see below.
+The zoom never changes a glyph's size. Zoomed out, things are made of fewer glyphs, so a
+game has to stop the zoom while its smallest important shape still reads. The demo stops
+at 48 pixels to a metre, where the hero is still a figure.
 
 A glyph's `scale` takes 4 spare bits, in steps of a quarter of a doubling. The atlas holds
 letters at four times their size, so they stay sharp when they grow. Only glyphs at their
@@ -121,10 +105,9 @@ Backdrops only take light away from what is below, so nothing but glyphs reaches
 screen. Panels are drawn from the lowest up, each with its backdrop, its portraits and its
 characters.
 
-A portrait is not a second renderer. The page has a shelf below the world that no screen
-shows. The object is drawn there, moved so that the world's camera sees it as the portrait
-wants. Every pass then treats it like the world, and the text pass shows that part of the
-page in the panel at its usual size, whatever the zoom. Its glyphs go
+A portrait is not a second renderer. Its panel hides that part of the world anyway, so the
+hidden render is emptied there and the object drawn in its place, moved so that the world's
+camera sees it as the portrait wants. Every pass then treats it like the world. Its glyphs go
 to the end of the glyph buffer, because they are drawn later, with their panel. Shaders
 see its positions and normals in the portrait's own axes, so it looks the same wherever the
 world's camera is.

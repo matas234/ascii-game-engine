@@ -2,7 +2,6 @@
 // nearer things so that glyphs behind them keep a small gap.
 
 @group(1) @binding(0) var depth_texture: texture_depth_2d;
-@group(1) @binding(1) var<uniform> placement: Placement;
 
 // How far something must stand in front of a glyph to cut a gap into it.
 const GAP_METRES = 0.3;
@@ -20,9 +19,7 @@ fn halo_main(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
         vec2i(3, 0), vec2i(-3, 0), vec2i(0, 3), vec2i(0, -3),
         vec2i(2, 2), vec2i(-2, 2), vec2i(2, -2), vec2i(-2, -2),
     );
-    // Keeps pixels that lie between two of the page from going now here, now there.
-    const ASIDE = 0.0078125;
-    let pixel = vec2i(floor(picture_to_page(placement, at.xy) + ASIDE));
+    let pixel = vec2i(at.xy);
     let last = vec2i(textureDimensions(depth_texture)) - 1;
     var nearest = 1.0;
     for (var i = 0; i < 8; i++) {
@@ -30,6 +27,5 @@ fn halo_main(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
         nearest = min(nearest, textureLoad(depth_texture, beside, 0));
     }
     let gap = GAP_METRES * frame.depth_per_metre;
-    let here = textureLoad(depth_texture, clamp(pixel, vec2i(0), last), 0);
-    return min(here, nearest + gap);
+    return min(textureLoad(depth_texture, pixel, 0), nearest + gap);
 }

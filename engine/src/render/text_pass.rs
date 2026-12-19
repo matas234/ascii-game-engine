@@ -1,15 +1,15 @@
 use bytemuck::{Pod, Zeroable};
+use glam::Vec2;
 
 use super::bindings::{Bindings, Slot};
 use super::glyph_maker::{DRAW_BYTES, GlyphMaker};
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
 use super::halo_pass::HaloPass;
-use super::page::Placement;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT, Targets};
-use super::ui_layers::{MadeGlyphs, PlacedPanels, UiLayers};
+use super::ui_layers::{MadeGlyphs, UiLayers};
 use crate::glyph::{CellSize, CharacterSet, GlyphAtlas, SizeImage};
 use crate::ui::UiState;
 
@@ -44,8 +44,6 @@ pub(crate) struct TextPass {
     /// The corners of one batch, two triangles to a glyph.
     indices: wgpu::Buffer,
     shared: Shared,
-    /// Where the world is in the picture.
-    placement: GrowingBuffer,
     world: Bindings,
     ui: UiLayers,
 }
@@ -60,33 +58,30 @@ impl TextPass {
     ) -> Result<Self, ShaderError> {
         use wgpu::BufferUsages as Usage;
         let shared = Shared::new(gpu, atlas);
-        let placement = GrowingBuffer::new(gpu, "text placement", Usage::UNIFORM);
-        let world = bind(gpu, &glyphs.placed, &placement, &shared);
+        let mut origin = GrowingBuffer::new(gpu, "origin", Usage::UNIFORM);
+        origin.write(gpu, &[Vec2::ZERO]);
+        let world = bind(gpu, &glyphs.placed, &origin.buffer, &shared);
         let pipeline_layout = layout(&gpu.device, &[frame, &world.layout]);
         let module = modules.text()?;
         Ok(Self {
             pipeline: pipeline(gpu, &pipeline_layout, &module, Step::Ink),
             solid: pipeline(gpu, &pipeline_layout, &module, Step::Depth),
             indices: batch_indices(gpu),
-            placement,
             world,
             ui: UiLayers::new(gpu, modules, frame, &shared)?,
             shared,
         })
     }
 
-    pub fn place(&mut self, gpu: &Gpu, placement: Placement) {
-        self.placement.write(gpu, &[placement]);
-    }
-
+    /// `corner` is the screen's top left corner in the picture.
     pub fn write_panels(
         &mut self,
         gpu: &Gpu,
         ui: &UiState,
         atlas: &GlyphAtlas,
-        panels: PlacedPanels,
+        corner: Vec2,
     ) {
-        self.ui.write(gpu, ui, atlas, &self.shared, panels);
+        self.ui.write(gpu, ui, atlas, &self.shared, corner);
     }
 
     pub fn encode(
@@ -130,6 +125,7 @@ impl TextPass {
         }
         let made = MadeGlyphs {
             pipeline: &self.pipeline,
+            glyphs: &self.world,
             draws: &glyphs.text_draws,
             halo,
         };
@@ -166,10 +162,11 @@ fn all_ink_boxes(atlas: &GlyphAtlas) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// Positions of glyphs are counted from `origin`.
 pub(super) fn bind(
     gpu: &Gpu,
     placed: &wgpu::Buffer,
-    placement: &GrowingBuffer,
+    origin: &wgpu::Buffer,
     shared: &Shared,
 ) -> Bindings {
     Bindings::new(
@@ -181,7 +178,7 @@ pub(super) fn bind(
             Slot::Uniform(&shared.info.buffer),
             Slot::TextureArray(&shared.atlas),
             Slot::Storage(&shared.ink_boxes.buffer),
-            Slot::Uniform(&placement.buffer),
+            Slot::Uniform(origin),
         ],
     )
 }

@@ -152,6 +152,6 @@ fn shade_anchors(@builtin(global_invocation_id) at: vec3u) {
 
     var result = glyph(surface, load_settings(material.settings));
     result.colour *= fade_and_turn.x;
-    let position = vec2f(pixel) + unpack2x16float(anchor.offset) + item.nudge;
+    let position = vec2f(pixel) + unpack2x16float(anchor.offset);
     emit(result, position, depth, normal, material.size);
 }

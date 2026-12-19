@@ -1,7 +1,7 @@
 use super::frame_scene::{Draw, Draws, PortraitDraws};
 use super::kinds::{KindPipelines, KindStore};
 use super::mesh_pool::MeshPool;
-use super::page::Page;
+use super::targets::Targets;
 use crate::ui::Rect;
 
 type ChoosePipeline = fn(&KindPipelines) -> &wgpu::RenderPipeline;
@@ -10,13 +10,13 @@ type ChoosePipeline = fn(&KindPipelines) -> &wgpu::RenderPipeline;
 pub(crate) fn encode(
     encoder: &mut wgpu::CommandEncoder,
     frame: &wgpu::BindGroup,
-    page: &Page,
+    targets: &Targets,
     kinds: &KindStore,
     pool: &MeshPool,
     draws: &Draws,
     blank: &wgpu::RenderPipeline,
 ) {
-    let mut pass = begin(encoder, page);
+    let mut pass = begin(encoder, targets);
     pass.set_bind_group(0, frame, &[]);
     pool.bind(&mut pass);
     let mut draw_all = |draws: &[Draw], choose: ChoosePipeline| {
@@ -36,7 +36,7 @@ pub(crate) fn encode(
         .for_each(|portrait| draw_portrait(&mut pass, portrait, kinds, pool, blank));
 }
 
-/// Draws an object on black, in a part of the page that the screen does not show.
+/// Draws an object in place of the part of the world that its panel covers anyway.
 fn draw_portrait(
     pass: &mut wgpu::RenderPass,
     portrait: &PortraitDraws,
@@ -53,7 +53,7 @@ fn draw_portrait(
     }
 }
 
-/// `area` has to be within what is drawn into.
+/// `area` has to be within the targets.
 pub(super) fn set_scissor(pass: &mut wgpu::RenderPass, area: &Rect) {
     let [low, size] = [area.low, area.size()].map(|side| side.as_uvec2());
     pass.set_scissor_rect(low.x, low.y, size.x, size.y);
@@ -61,9 +61,9 @@ pub(super) fn set_scissor(pass: &mut wgpu::RenderPass, area: &Rect) {
 
 fn begin<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
-    page: &Page,
+    targets: &Targets,
 ) -> wgpu::RenderPass<'a> {
-    let colours = page.surfaces.each_ref().map(|view| {
+    let colours = targets.surfaces.each_ref().map(|view| {
         Some(wgpu::RenderPassColorAttachment {
             view,
             resolve_target: None,
@@ -78,7 +78,7 @@ fn begin<'a>(
         label: Some("geometry"),
         color_attachments: &colours,
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &page.depth,
+            view: &targets.depth,
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(1.0),
                 store: wgpu::StoreOp::Store,
