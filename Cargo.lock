@@ -2454,6 +2454,8 @@ dependencies = [
  "bevy",
  "bevy_rapier3d",
  "glyphs",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

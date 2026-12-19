@@ -1,10 +1,19 @@
 //! Worlds of boxes that fall, walk, jump and float. Nothing is drawn.
 
+#[path = "physics/far_out.rs"]
+mod far_out;
+#[path = "physics/floating.rs"]
+mod floating;
+#[path = "physics/hits.rs"]
+mod hits;
 #[path = "physics/jumps.rs"]
 mod jumps;
+#[path = "physics/zones.rs"]
+mod zones;
 
 use std::time::Duration;
 
+use bevy::animation::AnimationPlugin;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::query::QuerySingleError;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -29,6 +38,7 @@ fn empty_world() -> App {
     let mut app = App::new();
     let fixed = Time::<Fixed>::from_hz(60.0);
     app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default()))
+        .add_plugins(AnimationPlugin)
         .init_asset::<Mesh>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(fixed.timestep()))
         .insert_resource(fixed)
@@ -295,4 +305,18 @@ fn a_mesh_that_is_too_flat_to_fall_is_marked() {
     let flat = add_mesh(&mut app, line, Vec3::ZERO, crate_of(1.0));
     app.update();
     assert!(app.world().get::<Bodyless>(flat).is_some());
+}
+
+#[test]
+fn a_person_who_is_put_elsewhere_does_not_ram_what_is_there() {
+    let mut app = world_with_floor();
+    let at = vec3(5.0, 0.0, 0.0);
+    let crate_id = add(&mut app, Vec3::ONE, at, crate_of(15.0));
+    let person = person(&mut app, Vec3::ZERO);
+    wait(&mut app, 0.5);
+    // Five centimetres into the crate.
+    let beside = Transform::from_xyz(4.25, 0.0, 0.0);
+    app.world_mut().entity_mut(person).insert(beside);
+    wait(&mut app, 1.0);
+    assert!(position(&app, crate_id).distance(at) < 0.2);
 }

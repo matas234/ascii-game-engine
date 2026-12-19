@@ -3,6 +3,8 @@
 
 mod body;
 mod character;
+mod water;
+mod zone;
 
 use bevy::prelude::*;
 pub use bevy_rapier3d;
@@ -10,6 +12,8 @@ use bevy_rapier3d::prelude::*;
 
 pub use body::{Body, BodyError, Bodyless, Shape};
 pub use character::{Character, Footing, Walk};
+pub use water::{Buoyant, Water};
+pub use zone::{Crossing, Inside, Region, Way, Zone, ZoneError};
 
 const GRAVITY: f32 = 9.81;
 
@@ -45,7 +49,12 @@ impl Plugin for GlyphPhysicsPlugin {
                     .in_set(PhysicsSystems::Step)
                     .before(PhysicsSet::SyncBackend),
             )
-            .add_plugins((body::plugin, character::plugin));
+            .add_plugins((
+                body::plugin,
+                character::plugin,
+                water::plugin,
+                zone::plugin,
+            ));
     }
 }
 

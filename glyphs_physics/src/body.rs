@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use glyphs::{GlyphMaterial, material_name};
 
-use crate::PhysicsSystems;
+use crate::{Buoyant, PhysicsSystems};
 
 /// Rolling things come to rest in the end.
 pub(crate) const SPIN_DAMPING: f32 = 0.4;
@@ -94,6 +94,7 @@ impl Body {
         if let Self::Moving { kilograms, .. } = *self {
             thing.insert((
                 RigidBody::Dynamic,
+                Buoyant::default(),
                 ColliderMassProperties::Mass(kilograms),
                 Friction::coefficient(0.6),
                 Damping {
