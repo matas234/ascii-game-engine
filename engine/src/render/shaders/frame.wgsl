@@ -62,7 +62,7 @@ struct Item {
     // How many metres of the world one metre of a portrait takes up. 0 for what is not
     // in a portrait.
     portrait_metre: f32,
-    // Its layer in `textures`, or from `FLAT_COLOUR` on one sRGB colour in its low bytes.
+    // Its layer in `textures`. From `FLAT_COLOUR` on, its low bytes are an sRGB colour.
     texture: u32,
 }
 

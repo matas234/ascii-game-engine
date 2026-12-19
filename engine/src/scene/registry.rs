@@ -2,8 +2,8 @@ use std::ops::{Deref, DerefMut};
 
 use slotmap::{Key, SlotMap};
 
-/// A slot map that can list what was added to it for a while, so that a level knows what
-/// belongs to it.
+/// A slot map that can list what was added to it for a while, so that a level knows
+/// what belongs to it.
 pub(crate) struct Registry<K: Key, V> {
     entries: SlotMap<K, V>,
     /// The lists being made. New keys go into the last one.

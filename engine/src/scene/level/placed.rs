@@ -42,7 +42,7 @@ pub(crate) struct Belongings {
     pub levels: Vec<LevelId>,
 }
 
-/// Looks things up in a level that is in the world. Does not find what was removed since.
+/// Looks things up in a level that is in the world. Skips what was removed since.
 #[derive(Clone, Copy)]
 pub struct LevelView<'a> {
     placed: &'a PlacedLevel,
@@ -65,8 +65,8 @@ impl World {
         Ok(self.levels.insert(placed))
     }
 
-    /// Removes everything that came with a level, and frees the models and textures that
-    /// nothing else uses.
+    /// Removes everything that came with a level, and frees the models and textures
+    /// that nothing else uses.
     pub fn remove_level(&mut self, id: LevelId) {
         let placed = self.levels.remove(id);
         let belongings = placed.into_iter().flat_map(|placed| placed.belongings);

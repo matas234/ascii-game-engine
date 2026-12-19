@@ -46,8 +46,8 @@ impl World {
         self.models.get(id).map(|stored| &stored.model)
     }
 
-    /// Frees a model that came from `add_model`. Objects that still have it are no longer
-    /// drawn.
+    /// Frees a model that came from `add_model`. Objects that still have it are no
+    /// longer drawn.
     pub fn remove_model(&mut self, id: ModelId) {
         self.models.remove(id);
     }
@@ -138,8 +138,8 @@ impl World {
         self.physics.submerged(id)
     }
 
-    /// The first body in the way of a ray. New bodies are found at once, and others where
-    /// they were at the start of this update.
+    /// The first body in the way of a ray. New bodies are found at once, and others
+    /// where they were at the start of this update.
     pub fn cast_ray(&self, from: Vec3, direction: Vec3, reach: f32) -> Option<RayHit> {
         self.physics.cast_ray(from, direction, reach)
     }

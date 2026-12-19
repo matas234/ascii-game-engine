@@ -185,8 +185,8 @@ impl Level {
         roots.collect()
     }
 
-    /// The highest point at a spot on the faces that use `material`. `None` if there are
-    /// none.
+    /// The highest point at a spot on the faces that use `material`. `None` if there
+    /// are none.
     pub fn ground_at(&self, material: &str, at: Vec2) -> Option<Vec3> {
         let triangles = || {
             self.objects()

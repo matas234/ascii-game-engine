@@ -204,8 +204,8 @@ impl Material for StainedGlass {
     const SHADER: Shader = shader!("shaders/materials/stained_glass.wgsl");
 }
 
-/// Adds those of everything that ever comes into the world. Adding one again would store
-/// it twice, so this is for the start only.
+/// Adds those of everything that ever comes into the world. Adding one again would
+/// store it twice, so this is for the start only.
 pub fn add_all(world: &mut World, ripples: FieldId) {
     add_level_materials(world, ripples);
     add_knight_materials(world);

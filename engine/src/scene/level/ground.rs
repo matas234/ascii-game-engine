@@ -3,8 +3,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use glam::{IVec2, Vec2, Vec3};
 
-/// The ground of each material that was asked about, so that only the first question has
-/// to look at every triangle.
+/// The ground of each material that was asked about, so that only the first question
+/// has to look at every triangle.
 #[derive(Default)]
 pub(super) struct Grounds(Mutex<HashMap<String, Ground>>);
 
