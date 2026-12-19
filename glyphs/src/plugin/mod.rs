@@ -22,6 +22,7 @@ use bevy::render::view::Msaa;
 use bevy::render::{ExtractSchedule, RenderApp};
 
 use crate::blender::BlenderPlugin;
+use crate::level;
 use crate::material::Materials;
 use crate::model::MeshLibrary;
 use crate::picture::UiPicture;
@@ -34,10 +35,13 @@ use draw::{GlyphGraph, draw_frame, quit_on_failure};
 pub(crate) use draw::{GlyphRenderer, RenderFailure};
 pub use gpu::GlyphGpu;
 pub use joints::{JointError, Joints};
+pub(crate) use models::Drawn;
 pub use models::GlyphModel;
-use models::{MaterialsOfMeshes, spawn_models};
+use models::{MaterialsOfMeshes, forget_materials, spawn_models};
+pub(crate) use parts::Sources;
 pub use parts::{GlyphMaterial, PartError, Undrawable, material_name};
 use parts::{find_parts, forget_meshes};
+pub(crate) use places::Places;
 pub use shown_view::ShownView;
 use shown_view::find_view;
 
@@ -67,7 +71,7 @@ impl GlyphPlugin {
 
 impl Plugin for GlyphPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlenderPlugin);
+        app.add_plugins((BlenderPlugin, level::plugin));
         add_resources(app);
         add_camera_parts(app);
         app.add_systems(First, clock::forget_shown_fields)
@@ -75,7 +79,7 @@ impl Plugin for GlyphPlugin {
                 FixedFirst,
                 (clock::remember_places, clock::advance_clock).chain(),
             )
-            .add_systems(Update, (spawn_models, quit_on_failure))
+            .add_systems(Update, (spawn_models, forget_materials, quit_on_failure))
             .add_systems(PostUpdate, (find_parts, forget_meshes).chain())
             .add_systems(
                 Last,

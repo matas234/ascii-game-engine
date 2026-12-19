@@ -2433,6 +2433,8 @@ dependencies = [
  "log",
  "naga",
  "pollster",
+ "serde",
+ "serde_json",
  "slotmap",
  "thiserror 2.0.21",
  "wgpu",

@@ -19,7 +19,7 @@ pub(crate) use field::{FieldKey, StoredField};
 pub use grid_role::{GridRole, PreviousTransform};
 pub use light::{GlyphLight, Sky};
 pub(crate) use mirror::MirrorPlane;
+pub use swarm::{GlyphSwarm, Root, SwarmId, SwarmRule, Swarms};
 pub(crate) use swarm::{PackedRoot, StoredSwarm};
-pub use swarm::{Root, SwarmId, SwarmRule, Swarms};
 pub(crate) use wind::GustDrift;
 pub use wind::Wind;

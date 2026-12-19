@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 
+use bevy::ecs::query::QueryData;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
 
+use crate::level::GlyphLevel;
 use crate::scene::GridRole;
 
 /// Draws a glTF file, as a thing that moves unless it is given another `GridRole`.
@@ -32,18 +34,43 @@ impl MaterialsOfMeshes {
     }
 }
 
+/// A file that is drawn in one way or the other.
+#[derive(QueryData)]
+pub(crate) struct Drawn {
+    file: AnyOf<(&'static GlyphModel, &'static GlyphLevel)>,
+}
+
+impl DrawnItem<'_, '_> {
+    pub fn file(&self) -> Option<&Handle<Gltf>> {
+        let (model, level) = self.file;
+        model.map(|model| &model.0).or(level.map(|level| &level.0))
+    }
+}
+
+/// Lets go of the materials and their textures once their meshes are gone.
+pub(super) fn forget_materials(
+    mut changes: MessageReader<AssetEvent<Mesh>>,
+    mut materials: ResMut<MaterialsOfMeshes>,
+) {
+    for change in changes.read() {
+        if let AssetEvent::Removed { id } = change {
+            materials.0.remove(id);
+        }
+    }
+}
+
 pub(super) fn spawn_models(
     mut commands: Commands,
-    waiting: Query<(Entity, &GlyphModel), Without<WorldAssetRoot>>,
+    waiting: Query<(Entity, Drawn), Without<WorldAssetRoot>>,
     server: Res<AssetServer>,
     files: Res<Assets<Gltf>>,
     meshes: Res<Assets<GltfMesh>>,
     mut materials: ResMut<MaterialsOfMeshes>,
 ) {
-    for (entity, GlyphModel(handle)) in &waiting {
-        let file = files.get(handle);
-        let Some(file) = file.filter(|_| server.is_loaded_with_dependencies(handle))
-        else {
+    for (entity, drawn) in &waiting {
+        let handle = drawn.file();
+        let loaded = handle.filter(|file| server.is_loaded_with_dependencies(*file));
+        let Some(file) = loaded.and_then(|file| files.get(file)) else {
             continue;
         };
         file.meshes

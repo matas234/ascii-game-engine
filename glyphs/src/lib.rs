@@ -5,6 +5,7 @@ extern crate self as glyphs;
 
 mod blender;
 pub mod glyph;
+pub mod level;
 pub mod material;
 pub mod model;
 pub mod offscreen;

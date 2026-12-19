@@ -9,7 +9,7 @@ use crate::scene::{GridRole, PreviousTransform};
 /// Where things and their parts are. Places of parts are added up from their thing and
 /// not from the world, because `f32` is too coarse far out.
 #[derive(SystemParam)]
-pub(super) struct Places<'w, 's> {
+pub(crate) struct Places<'w, 's> {
     things:
         Query<'w, 's, (&'static Transform, &'static PreviousTransform), With<GridRole>>,
     transforms: Query<'w, 's, &'static Transform>,
@@ -45,6 +45,13 @@ impl Places<'_, '_> {
     pub fn own(&self, entity: Entity) -> Affine3A {
         let own = self.transforms.get(entity);
         own.map_or(Affine3A::IDENTITY, Transform::compute_affine)
+    }
+
+    /// Takes points of an entity to points of one above it.
+    pub fn within(&self, entity: Entity, above: Entity) -> Affine3A {
+        self.upwards(entity)
+            .take_while(|&at| at != above)
+            .fold(Affine3A::IDENTITY, |below, at| self.own(at) * below)
     }
 
     /// Takes points of an entity to points of the world.

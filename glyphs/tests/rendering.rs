@@ -4,6 +4,8 @@
 mod far_out;
 #[path = "rendering/fields.rs"]
 mod fields;
+#[path = "rendering/levels.rs"]
+mod levels;
 #[path = "rendering/mirrors.rs"]
 mod mirrors;
 #[path = "rendering/models.rs"]

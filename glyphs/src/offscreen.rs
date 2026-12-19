@@ -15,10 +15,10 @@ use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use image::RgbaImage;
 
-use crate::plugin::{GlyphRenderer, RenderFailure, ShownMoment};
+use crate::plugin::{Drawn, GlyphRenderer, RenderFailure, ShownMoment};
 use crate::render::{Gpu, GpuError, read};
 use crate::scene::GlyphCamera;
-use crate::{GlyphCounts, GlyphGpu, GlyphModel, GlyphPlugin, RenderError};
+use crate::{GlyphCounts, GlyphGpu, GlyphPlugin, RenderError};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const OUTPUT: ManualTextureViewHandle = ManualTextureViewHandle(0);
@@ -210,14 +210,14 @@ impl Offscreen {
         self.app.world().resource::<Time<Fixed>>().timestep()
     }
 
-    /// Gives the first error among the models that have no parts yet.
+    /// Gives the first error among the models and levels that have no parts yet.
     fn is_loading(&mut self) -> Result<bool, OffscreenError> {
         let world = self.app.world_mut();
-        let mut waiting = world.query_filtered::<&GlyphModel, Without<Children>>();
+        let mut waiting = world.query_filtered::<Drawn, Without<Children>>();
         let server = world.resource::<AssetServer>();
         let states = waiting
             .iter(world)
-            .map(|GlyphModel(file)| server.load_state(file));
+            .filter_map(|drawn| Some(server.load_state(drawn.file()?)));
         let checked = states.map(|state| match state {
             LoadState::Failed(error) => Err(error),
             _ => Ok(()),

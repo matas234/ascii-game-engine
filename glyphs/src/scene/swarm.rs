@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
-use bevy::prelude::Resource;
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
+use bevy::prelude::{Component, Resource};
 use slotmap::SlotMap;
 
 use crate::glyph::CellSize;
@@ -116,6 +118,20 @@ impl Swarms {
     }
 }
 
+/// Ties a swarm to an entity, such as one below a level, and removes it with the entity.
+#[derive(Component, Debug)]
+#[component(immutable, on_remove = remove_swarm)]
+pub struct GlyphSwarm(pub SwarmId);
+
+fn remove_swarm(mut world: DeferredWorld, context: HookContext) {
+    let Some(&GlyphSwarm(id)) = world.get(context.entity) else {
+        return;
+    };
+    if let Some(mut swarms) = world.get_resource_mut::<Swarms>() {
+        swarms.remove(id);
+    }
+}
+
 /// Repeatable random numbers from 0 to 1 (the splitmix64 generator).
 struct Random(u64);
 
@@ -129,6 +145,17 @@ impl Random {
 
     fn next_vec3(&mut self) -> Vec3 {
         Vec3::new(self.next(), self.next(), self.next())
+    }
+
+    /// How far along two sides of a triangle a point is.
+    fn next_in_triangle(&mut self) -> Vec2 {
+        let point = Vec2::new(self.next(), self.next());
+        // Folds the far half of the square back onto the triangle.
+        if point.element_sum() > 1.0 {
+            Vec2::ONE - point
+        } else {
+            point
+        }
     }
 }
 
@@ -144,6 +171,41 @@ impl Root {
             })
             .collect()
     }
+
+    /// Roots spread evenly at random over triangles, between the roots at their corners.
+    pub(crate) fn on_triangles(
+        triangles: impl Iterator<Item = [Self; 3]>,
+        per_square_metre: f32,
+        seed: u64,
+    ) -> Vec<Self> {
+        let mut random = Random(seed);
+        triangles
+            .flat_map(|corners| on_triangle(corners, per_square_metre, &mut random))
+            .collect()
+    }
+}
+
+fn on_triangle(
+    [a, b, c]: [Root; 3],
+    per_square_metre: f32,
+    random: &mut Random,
+) -> Vec<Root> {
+    let across = b.position - a.position;
+    let down = c.position - a.position;
+    let expected = across.cross(down).length() / 2.0 * per_square_metre;
+    // A small triangle expects less than one root, so chance decides.
+    let count = (expected + random.next()) as usize;
+    (0..count)
+        .map(|_| {
+            let at = random.next_in_triangle();
+            let mix = |a: Vec3, b: Vec3, c: Vec3| a + (b - a) * at.x + (c - a) * at.y;
+            Root {
+                position: mix(a.position, b.position, c.position),
+                normal: mix(a.normal, b.normal, c.normal).normalize_or(Vec3::Z),
+                colour: mix(a.colour, b.colour, c.colour),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -155,5 +217,36 @@ mod tests {
         let roots = Root::in_box(Vec3::ZERO, Vec3::splat(2.0), 4000, 1);
         let mean = roots.iter().map(|root| root.position).sum::<Vec3>() / 4000.0;
         assert!((mean - Vec3::ONE).length() < 0.05, "{mean}");
+    }
+
+    #[test]
+    fn small_triangles_get_the_right_number_of_roots_on_average() {
+        let corner = |x, y| Root {
+            position: Vec3::new(x, y, 0.0),
+            normal: Vec3::Z,
+            colour: Vec3::ONE,
+        };
+        let triangle = [corner(0.0, 0.0), corner(0.1, 0.0), corner(0.0, 0.1)];
+        let triangles = std::iter::repeat_n(triangle, 10_000);
+        let count = Root::on_triangles(triangles, 40.0, 7).len();
+        assert!((1800..2200).contains(&count), "{count}, expected 2000");
+    }
+
+    #[test]
+    fn a_swarm_goes_with_its_entity() {
+        #[derive(crate::Settings)]
+        struct Moss;
+
+        impl SwarmRule for Moss {
+            const SHADER: GlyphShader = crate::shader!("tests/shaders/spark.wgsl");
+        }
+
+        let mut world = bevy::prelude::World::new();
+        let mut swarms = Swarms::default();
+        let id = swarms.add(Vec::new(), Moss);
+        world.insert_resource(swarms);
+        let entity = world.spawn(GlyphSwarm(id)).id();
+        world.despawn(entity);
+        assert!(!world.resource::<Swarms>().contains(id));
     }
 }

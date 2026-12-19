@@ -45,7 +45,7 @@ type IsNew = (Without<GlyphPart>, Without<Undrawable>);
 
 /// What parts are made from.
 #[derive(SystemParam)]
-pub(super) struct Sources<'w> {
+pub(crate) struct Sources<'w> {
     meshes: Res<'w, Assets<Mesh>>,
     images: Res<'w, Assets<Image>>,
     gltf_materials: Res<'w, Assets<GltfMaterial>>,
@@ -124,6 +124,12 @@ impl Sources<'_> {
             library.insert(id, PartMesh::new(mesh, self.tint(id))?);
         }
         Ok(())
+    }
+
+    /// `None` until the mesh is loaded.
+    pub fn part_mesh(&self, id: AssetId<Mesh>) -> Option<Result<PartMesh, MeshError>> {
+        let mesh = self.meshes.get(id)?;
+        Some(PartMesh::new(mesh, self.tint(id)))
     }
 
     fn tint(&self, mesh: AssetId<Mesh>) -> Tint {
