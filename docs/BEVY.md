@@ -1,0 +1,220 @@
+# Moving to Bevy
+
+The engine becomes two Bevy plugins: a renderer that draws 3D worlds as text, and a UI
+made of character cells. Bevy takes over everything else. The game is written on top.
+
+Checked against the source of Bevy 0.20.1 and bevy_rapier3d 0.37.0. The phase 1
+prototype met its limits, so the move goes on.
+
+## What goes where
+
+| Today | After |
+| --- | --- |
+| `render`, `glyph`, `material`, WGSL | Stay. Read ECS data instead of `World` |
+| `ui` | Stays. Reads Bevy's input |
+| `scene`: swarms, bursts, fields, wind, mirrors | Stay, as components and resources |
+| `scene`: camera | Its maths stays. The camera becomes an entity |
+| `scene`: objects, transforms, levels | Bevy entities, `Transform`, parents and children |
+| `scene/physics` | `bevy_rapier3d`. Water and zones are ported on top |
+| `asset` | `bevy_gltf` and `bevy_animation`. The Blender export step stays |
+| `app`: window, input, clock | Bevy. Deleted |
+| `offscreen` | A Bevy app without a window, for the same tests and tools |
+
+```
+glyphs          the renderer plugin: materials, swarms, bursts, fields, models
+glyphs_derive   #[derive(Settings)]
+glyphs_ui       the panel plugin. Depends on glyphs
+game            the game
+```
+
+`render` reads types from `ui` today. That turns around: the flat picture of the panels
+(`UiPicture`, `UiGlyph`, `Rect`, placed portraits) moves into `glyphs`, and `glyphs_ui`
+fills it in.
+
+## What the game will look like
+
+A sketch, to be settled in phase 2:
+
+```rust
+fn main() -> AppExit {
+    App::new()
+        .add_plugins((DefaultPlugins, GlyphPlugin, GlyphUiPlugin))
+        .add_glyph_material::<Scales>("scales")
+        .add_systems(Startup, spawn_hero)
+        .add_systems(FixedUpdate, walk)
+        .run()
+}
+
+fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.spawn((
+        Hero,
+        Health(10),
+        GlyphModel(assets.load("hero.blend")),
+        GridRole::Actor,
+        Transform::from_xyz(0.0, 0.0, 1.0),
+    ));
+}
+```
+
+`Health` is the point of the move: game data sits on the thing it describes.
+
+## Decisions
+
+1. **Leave out Bevy's own drawing.** Turn default features off, and do not enable
+   `bevy_pbr`, `bevy_sprite_render` or `bevy_ui_render`.
+2. **Keep our pipelines and shader assembly.** They use `wgpu` directly, through the
+   device Bevy made. Both sides are on `wgpu` 30. Bevy's `PipelineCache` and shader
+   imports would mean rewriting `shader_modules.rs` for no gain.
+3. **One system draws the frame**, in Bevy's `RenderGraph` schedule. Our passes have a
+   fixed order, so splitting them into many systems buys nothing.
+4. **Flatten during extraction.** `FrameScene` is already the flat form of a frame. Build
+   it straight from queries on the main world, with no copy of each entity in the render
+   world. This keeps the cost per frame low.
+5. **Keep z up, in metres.** Bevy's `Transform` does not care. Gravity is set to -z.
+   Blender exports with `export_yup=False`, so models arrive z-up and nothing converts
+   them. A `.glb` from elsewhere needs a turned root. Avoid `looking_at` and `forward`,
+   which take -z as forward.
+6. **Use Bevy's glTF loader and animation.** They bring hot reload, loading in the
+   background, blending between clips and custom properties (`GltfExtras`). Two things
+   of ours stay: the step that has Blender export a `.blend`, and the copying of meshes
+   and textures into the renderer's shared buffers and texture array.
+7. **Glide in the renderer.** Game logic runs in `FixedUpdate` at 60 Hz. A
+   `PreviousTransform` component and `Time<Fixed>::overstep_fraction` give the place in
+   between. `Transform` itself is never changed for drawing.
+8. **Keep the panel API.** Panels are still described anew in each update. Only where
+   they get input and the world from changes.
+
+## Traps found in Bevy's source
+
+- A window only gets a picture to draw into if a `Camera` targets it, and it is only
+  presented if that camera's output was written. So our camera must be a real Bevy camera
+  with its own `CameraRenderGraph`, and we must take the output through
+  `ViewTarget::out_texture_color_attachment`, which is what marks it as written.
+- Bevy uses `glam` 0.33 and the engine 0.34. Their vectors are different types. Use the
+  one from `bevy::math` everywhere.
+- `bevy_rapier3d` turns on `bevy_pbr` through its default debug drawing. Use
+  `default-features = false, features = ["dim3"]`.
+- The renderer needs `DEPTH32FLOAT_STENCIL8`, `RG11B10UFLOAT_RENDERABLE`, the adapter's
+  full limits and, for the benchmark, timestamps. Ask for them in `RenderPlugin`'s
+  settings and report a typed error if they are missing.
+- With pipelined rendering, Bevy draws a frame while the next one updates. That helps the
+  frame rate and adds a frame of delay. It gained under 0.1 ms in most runs, so it
+  stays off.
+- `FixedUpdate` runs before `Update`. Read input in `PreUpdate`, or it waits a frame.
+- In a z-up export, y runs along a bone. In our loader z does. Turn a joint by -90
+  degrees about x before hanging a torch or a sword on it.
+- A hand-picked list of Bevy features needs `reflect_auto_register` and
+  `gltf_animation`, or spawning a glTF scene panics and its clips are missing.
+
+## Phases
+
+Each phase ends with something that runs. Work happens on a `bevy` branch. The old engine
+stays in the workspace until phase 5, to compare against.
+
+### 0. Baseline
+
+- [ ] Run the tests on `ui` and merge it.
+- [x] Save the results of `game benchmark --size 2560x1440` and
+      `--example stress -- 2000000`.
+- [x] Save snapshots of the courtyard, pond, dungeon, sheet and a panel with a portrait.
+
+### 1. Prototype: does it hold up?
+
+Throwaway code. Put the old `World` and `Renderer` into a Bevy app nearly unchanged: Bevy
+owns the window, device and loop, and our one system draws. Then add 10,000 entities
+that move in `FixedUpdate` and are read in extraction.
+
+- [x] The demo scene shows in a Bevy window.
+- [ ] Resizing and minimising work.
+- [x] Benchmark it at 2560x1440, with and without pipelined rendering.
+- [x] Load the hero with `bevy_gltf`, exported z-up, and check its size, pose and clips.
+- [x] Write one small feature as Bevy systems, to see how it feels.
+
+**Go on only if** all of these hold:
+
+- The picture matches the baseline snapshots.
+- Panning does not shimmer.
+- GPU time is within 5% of the baseline.
+- The whole frame stays under 4.2 ms, if the baseline does.
+
+**Otherwise** stay on the engine, and put `bevy_ecs` and `kira` into it instead.
+
+Results at 2560x1440, with 38,860 glyphs:
+
+| | Frame | GPU |
+| --- | --- | --- |
+| Engine alone | 2.20 ms | 1.77 ms |
+| Bevy | 2.5 ms | 1.78 ms |
+| Bevy with 10,000 moving entities | 2.5 to 2.7 ms | 1.78 ms |
+
+The 10,000 entities are read and flattened, but not drawn. All five pictures match the
+baseline, and panning does not shimmer. The hero from `bevy_gltf` has the same size, clips
+and skinning as from our loader. Resizing and minimising passed without a window, and
+still need a try by hand.
+
+### 2. Renderer plugin
+
+- [ ] Create `glyphs`. Move `render`, `glyph` and `material` into it.
+- [ ] Settle the components: `GlyphModel`, `GridRole`, `GlyphCamera`,
+      lights and mirrors.
+- [ ] Register materials on the `App`, with the same derive and WGSL hooks.
+- [ ] Load models with `bevy_gltf`. Materials are matched by their Blender name.
+- [ ] Wrap the Blender export in a small `AssetLoader` for `.blend` files.
+- [ ] Read joints from Bevy's skinned meshes, and measure 100 animated characters.
+- [ ] Build `FrameScene` from queries. Models first, then rigs, lights and mirrors.
+- [ ] Port swarms, bursts, fields and wind. Each pass takes its data, not a `World`.
+- [ ] Port `Offscreen`, then `engine/tests/rendering.rs` along with each feature.
+
+**Done when** every rendering test that needs no panel passes, and the numbers still meet
+phase 1's limits.
+
+### 3. Panels
+
+- [ ] Create `glyphs_ui` with layout, widgets, painting and themes as they are.
+- [ ] Feed it Bevy's mouse and keyboard input. Input meant for a panel must still not
+      reach the game.
+- [ ] Port portraits. They name an `Entity` instead of an `ObjectId`.
+
+**Done when** the UI tests and the panel rendering tests pass.
+
+### 4. Physics
+
+- [ ] Add `bevy_rapier3d`, stepping in `FixedUpdate` before game logic.
+- [ ] Move characters to its `KinematicCharacterController`. Keep our rules for gravity,
+      steps and jumps.
+- [ ] Port water, zones and joints as plugins of their own.
+
+**Done when** the tests in `scene/physics/tests` pass with the same numbers. If the
+controller cannot match them, keep `scene/physics` and run it as a plugin. It already
+uses the same Rapier version, 0.36.1.
+
+### 5. The demo, then the switch
+
+- [ ] Split `Demo` into plugins: hero, animals, pond, weather, journey.
+- [ ] Make a level a root entity whose children go with it. `LevelMemory` becomes
+      components that are saved and put back.
+- [ ] Port `snapshot`, `benchmark` and their options.
+- [ ] Compare every snapshot with the baseline.
+- [ ] Delete `engine`. Update `DESIGN.md`, `GUIDE.md`, `LEVELS.md` and `CLAUDE.md`.
+
+### 6. The game
+
+New work, no longer part of the move:
+
+- **Audio**: start with Bevy's own. Change to `bevy_kira_audio` if music needs fades or
+  layers.
+- **Game flow**: Bevy `States` for menu, playing, dialogue and paused.
+- **NPCs**: components for needs, goals and schedules, with small systems over them. Add
+  a behaviour plugin only when plain systems get messy.
+- **Story**: `bevy_yarnspinner` for dialogue, shown in our panels. Story flags are one
+  resource, which is also what gets saved.
+
+## Risks
+
+| Risk | Answer |
+| --- | --- |
+| Frame time grows | Phase 1 measures it before anything is ported |
+| Glyphs shimmer again | The rendering tests move along with each feature |
+| Bevy releases break the renderer | Pin the version. Upgrade on purpose, between milestones, once the plugins we use support it |
+| Builds get slow | Few Bevy features, and `dynamic_linking` while developing if it works on Windows here |
+| The move never ends | No new engine features until phase 5 is done |
