@@ -1,4 +1,4 @@
-"""Builds knight.blend: an armoured torch bearer with Idle, Walk and Run."""
+"""Builds knight.blend: an armoured torch bearer with Idle, Walk, Run and Jump."""
 
 import math
 import sys
@@ -617,6 +617,24 @@ def run_pose(armature: bpy.types.Object, phase: float) -> Pose:
     return pose
 
 
+def jump_pose(armature: bpy.types.Object, phase: float) -> Pose:
+    """Hangs in the air for as long as it takes, one knee up."""
+    pose = Pose(armature)
+    pose.rotate("hips", x=10)
+    pose.rotate("spine", x=5)
+    pose.rotate("chest", x=2 + wave(phase))
+    pose.rotate("head", x=-8)
+    pose.rotate("upper_arm.R", x=-22, y=14)
+    pose.rotate("forearm.R", x=-12)
+    pose.rotate("upper_arm.L", x=-8)
+    plant_foot(pose, RIGHT, Step(-0.14, 0.34, 20))
+    plant_foot(pose, LEFT, Step(0.22, 0.12, 48))
+    sway_cape(pose, phase, CapeMotion((26, 12, 8, 5), 8.0, 4.0, 2))
+    steady_sword(pose, -14)
+    steady_flame(pose, phase, 20, 2)
+    return pose
+
+
 def main() -> None:
     reset_scene()
     bones = [*body_bones(), *limb_bones(LEFT), *limb_bones(RIGHT)]
@@ -627,6 +645,7 @@ def main() -> None:
         Clip("Idle", 60, lambda phase: idle_pose(armature, phase)),
         Clip("Walk", 30, lambda phase: walk_pose(armature, phase)),
         Clip("Run", 20, lambda phase: run_pose(armature, phase)),
+        Clip("Jump", 20, lambda phase: jump_pose(armature, phase)),
     ]
     for clip in clips:
         bake_clip(armature, clip, ["hips"])

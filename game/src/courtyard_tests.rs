@@ -93,3 +93,19 @@ fn falling_off_the_world_leads_back_to_the_start() -> TestResult {
     assert!(end(&places).z > -1.0, "{}", end(&places));
     Ok(())
 }
+
+#[test]
+fn the_hero_jumps_on_the_spot_and_on_a_run() -> TestResult {
+    let top = |keys: &[KeyCode]| {
+        let places = walk(vec2(-10.0, -8.0), keys, 2.0)?;
+        let from = places.first().map_or(0.0, |place| place.z);
+        let top = places.iter().map(|place| place.z).fold(from, f32::max);
+        Ok::<f32, Box<dyn Error>>(top - from)
+    };
+    let standing = top(&[KeyCode::Space])?;
+    assert!((0.8..1.1).contains(&standing), "{standing}");
+    let [first, second] = EAST;
+    let running = top(&[first, second, KeyCode::ShiftLeft, KeyCode::Space])?;
+    assert!((0.8..1.6).contains(&running), "{running}");
+    Ok(())
+}

@@ -100,6 +100,12 @@ impl World {
         Some(footing)
     }
 
+    /// Makes a character jump so that its feet get `height` metres up. It leaves the
+    /// ground in this update's `walk`. Does nothing and gives `false` in the air.
+    pub fn jump(&mut self, id: ObjectId, height: f32) -> bool {
+        self.physics.jump(id, height)
+    }
+
     /// Knocks a moving body. The impulse is in kilogram metres a second.
     pub fn push(&mut self, id: ObjectId, impulse: Vec3) {
         self.physics.push(id, impulse);

@@ -6,7 +6,7 @@ use engine::offscreen::{Offscreen, OffscreenError};
 use engine::prelude::*;
 
 use crate::courtyard::Courtyard;
-use crate::options::Shot;
+use crate::options::{Action, Shot};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StudioError {
@@ -55,12 +55,15 @@ fn play(shot: &Shot) -> Result<Offscreen<Courtyard>, OffscreenError> {
 }
 
 fn held_keys(shot: &Shot) -> Input {
-    use KeyCode::{KeyA, KeyD, KeyS, KeyW};
+    use KeyCode::{KeyA, KeyD, KeyS, KeyW, Space};
     let key = |amount: f32, negative, positive| match amount {
         0.0 => None,
         _ if amount < 0.0 => Some(negative),
         _ => Some(positive),
     };
     let pressed = [key(shot.walk.x, KeyA, KeyD), key(shot.walk.y, KeyS, KeyW)];
-    Input::holding(pressed.into_iter().flatten())
+    let action = shot.action.map(|action| match action {
+        Action::Jump => Space,
+    });
+    Input::holding(pressed.into_iter().flatten().chain(action))
 }

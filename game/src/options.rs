@@ -8,7 +8,8 @@ usage: game                        play
        game snapshot FILE [SHOT]   save a picture
        game benchmark [SHOT]       measure the frame time
 
-SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS";
+SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS
+      --action jump";
 
 pub enum Mode {
     Play,
@@ -26,6 +27,13 @@ pub struct Shot {
     pub walk: Vec2,
     pub seconds: f32,
     pub pixels_per_metre: f32,
+    /// What the hero keeps doing besides walking.
+    pub action: Option<Action>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Jump,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -46,6 +54,7 @@ impl Default for Shot {
             walk: Vec2::ZERO,
             seconds: 1.0,
             pixels_per_metre: 64.0,
+            action: None,
         }
     }
 }
@@ -91,9 +100,17 @@ fn set(shot: &mut Shot, option: &str, value: &str) -> Result<(), OptionError> {
         "--walk" => shot.walk = point()?,
         "--seconds" => shot.seconds = number()?,
         "--zoom" => shot.pixels_per_metre = number()?,
+        "--action" => shot.action = Some(action(value).ok_or_else(bad_value)?),
         _ => return Err(OptionError::Unknown(option.to_owned())),
     }
     Ok(())
+}
+
+fn action(name: &str) -> Option<Action> {
+    match name {
+        "jump" => Some(Action::Jump),
+        _ => None,
+    }
 }
 
 fn pair<T: FromStr>(value: &str, separator: char) -> Option<[T; 2]> {

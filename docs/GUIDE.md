@@ -120,7 +120,9 @@ world.add_body(knight, &Body::Character(Capsule { radius: 0.3, height: 1.8 }))?;
 | `Character` | goes where `world.walk` takes it, climbs steps up to 0.4 m, shoves things |
 
 Call `world.walk(knight, velocity)` in every update, also to stand still, because it
-lets the character fall.
+lets the character fall. `world.jump(knight, 1.0)` before that call launches its feet one
+metre up. It only works from the ground, and `walk` tells whether that is where the
+character stands.
 
 - `world.cast_ray` finds the first body in a direction.
 - `world.touches` lists what began to touch since the last update.

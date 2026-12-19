@@ -7,6 +7,7 @@ const RUN_SPEED: f32 = 4.2;
 // How fast the feet move in the clips as made in Blender, in metres a second.
 const WALK_CLIP_SPEED: f32 = 0.94;
 const RUN_CLIP_SPEED: f32 = 2.84;
+const JUMP_HEIGHT: f32 = 1.0;
 const STATURE: Capsule = Capsule {
     radius: 0.3,
     height: 1.8,
@@ -27,12 +28,14 @@ pub struct Walk {
     /// Along the ground, at most 1 long.
     pub direction: Vec2,
     pub runs: bool,
+    pub jumps: bool,
 }
 
 struct Clips {
     idle: ClipId,
     walk: ClipId,
     run: ClipId,
+    jump: ClipId,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -95,21 +98,25 @@ impl Hero {
         if let Some(torch) = world.light_mut(self.torch) {
             torch.strength = 12.0 + 2.0 * flicker(tick.time);
         }
-        world.walk(self.object, self.velocity);
+        if wanted.jumps {
+            world.jump(self.object, JUMP_HEIGHT);
+        }
+        let footing = world.walk(self.object, self.velocity);
         let Some(object) = world.object_mut(self.object) else {
             return;
         };
         if wanted.direction != Vec2::ZERO {
             object.face(self.velocity.extend(0.0));
         }
-        self.animate(object);
+        self.animate(object, footing.unwrap_or(Footing::Ground));
     }
 
-    fn animate(&self, object: &mut Object) {
+    fn animate(&self, object: &mut Object, footing: Footing) {
         let speed = self.velocity.length();
-        let (clip, rate) = match speed {
-            0.0..0.2 => (self.clips.idle, 1.0),
-            0.2..2.6 => (self.clips.walk, speed / WALK_CLIP_SPEED),
+        let (clip, rate) = match (footing, speed) {
+            (Footing::Air, _) => (self.clips.jump, 1.0),
+            (_, 0.0..0.2) => (self.clips.idle, 1.0),
+            (_, 0.2..2.6) => (self.clips.walk, speed / WALK_CLIP_SPEED),
             _ => (self.clips.run, speed / RUN_CLIP_SPEED),
         };
         object.play(clip);
@@ -127,6 +134,7 @@ impl Clips {
             idle: find("Idle")?,
             walk: find("Walk")?,
             run: find("Run")?,
+            jump: find("Jump")?,
         })
     }
 }

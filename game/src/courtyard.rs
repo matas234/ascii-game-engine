@@ -179,7 +179,8 @@ impl Game for Courtyard {
         if world.seconds() > HINT_SECONDS {
             return;
         }
-        let hint = "WASD walk   Shift run   Q E turn   wheel zoom   Esc quit";
+        let hint =
+            "WASD walk   Shift run   Space jump   Q E turn   wheel zoom   Esc quit";
         let middle = vec2(overlay.size().x / 2.0, overlay.size().y - 40.0);
         let style = TextStyle {
             colour: Vec3::splat(0.6),
@@ -240,13 +241,14 @@ fn spawn_hero(world: &mut World, position: Vec3) -> Result<Hero, CourtyardError>
 }
 
 fn wanted_walk(camera: &Camera, input: &Input) -> Walk {
-    use KeyCode::{KeyA, KeyD, KeyS, KeyW, ShiftLeft};
+    use KeyCode::{KeyA, KeyD, KeyS, KeyW, ShiftLeft, Space};
     let keys = input.direction(KeyA, KeyD, KeyS, KeyW);
     let axes = camera.axes();
     let up = axes.forward.truncate().normalize_or_zero();
     Walk {
         direction: axes.right.truncate() * keys.x + up * keys.y,
         runs: input.key_held(ShiftLeft),
+        jumps: input.key_pressed(Space),
     }
 }
 
