@@ -2,6 +2,10 @@
 
 #[path = "rendering/far_out.rs"]
 mod far_out;
+#[path = "rendering/fields.rs"]
+mod fields;
+#[path = "rendering/mirrors.rs"]
+mod mirrors;
 #[path = "rendering/models.rs"]
 mod models;
 
