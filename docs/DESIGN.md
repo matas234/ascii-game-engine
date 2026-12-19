@@ -36,7 +36,7 @@ are what make it more than that.
 6. **Halo**: a copy of the depth, brought forward around things that stand in front
    of others.
 7. **Text**: all glyphs in two indirect draws, tested against that depth, each cut to
-   the box of its ink. Then bloom.
+   the box of its ink. Then the panels over them, from the lowest up, and bloom.
 
 No step reads back to the CPU, and CPU cost does not depend on the glyph count.
 
@@ -81,6 +81,29 @@ functions: `displace` (per vertex), `paint` (per pixel) and `glyph` (per glyph).
 The settings derive generates the matching WGSL struct.
 In WGSL, `'#'` is a character and `" .:-=+*#"` a ramp of them.
 
+## Panels
+
+A panel is a small terminal: a canvas of cells in one letter size, with one character to a
+cell. Overlapping text cannot be expressed, and lines that meet become one character, such
+as `├`. Panels are dragged by whole cells and stand on one grid, so their frames line up.
+
+`Game::ui` describes every panel anew in each update. The widgets are then laid out, widths
+before heights because text wraps, so sizes may depend on what comes later. Answers to
+"was this clicked" come from the places of the last update, which is also what the player
+saw. The glyphs go to the graphics card only when they change. Frames between updates cost
+nothing, even while the camera moves.
+
+Backdrops only take light away from what is below, so nothing but glyphs reaches the
+screen. Panels are drawn from the lowest up, each with its backdrop, its portraits and its
+characters.
+
+A portrait is not a second renderer. Its panel hides that part of the world anyway, so the
+hidden render is emptied there and the object drawn in its place, moved so that the world's
+camera sees it as the portrait wants. Every pass then treats it like the world. Its glyphs go
+to the end of the glyph buffer, because they are drawn later, with their panel. Shaders
+see its positions and normals in the portrait's own axes, so it looks the same wherever the
+world's camera is.
+
 ## Wind and water
 
 `World::wind` drives one gusting field that `wind_at` reads anywhere, so grass and
@@ -123,6 +146,6 @@ rendering tests, `game snapshot` and `game benchmark` all use it.
 
 ## Layers of the code
 
-`app` (window, input, clock) -> `scene` (what exists) -> `render` (how it is
-drawn). `asset`, `glyph` and `material` are used by both `scene` and `render`.
-`scene` never touches the GPU.
+`app` (window, input, clock) -> `scene` (what exists) -> `ui` (panels over it) ->
+`render` (how both are drawn). `asset`, `glyph` and `material` are used by both `scene` and `render`.
+`scene` and `ui` never touch the GPU.

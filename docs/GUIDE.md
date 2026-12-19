@@ -10,7 +10,7 @@ to copy from.
 - [Fields](#fields)
 - [Physics](#physics)
 - [Models and levels](#models-and-levels)
-- [Text over the picture](#text-over-the-picture)
+- [Panels](#panels)
 - [Without a window](#without-a-window)
 
 ## The world
@@ -224,10 +224,64 @@ In Blender:
 - In a level, empties become markers: `level.marker("Player start")`. Their custom
   properties come along: `marker.properties.number("radius")`.
 
-## Text over the picture
+## Panels
 
-`Game::overlay` draws text in screen pixels, for hints, scores and menus. See
-`game/src/courtyard.rs`.
+*Copy from `game/src/hud.rs` and `game/src/sheet.rs`.*
+
+`Game::ui` puts text over the world: health, menus, names over heads. It runs after every
+update and describes all panels anew, so a panel goes away when the game stops adding it.
+
+```rust
+fn ui(&mut self, world: &mut World, ui: &mut Ui) {
+    let panel = Panel::hud("health").fixed(Anchor::BottomLeft).shifted(2, -1);
+    ui.panel(panel, |ui| {
+        ui.stack(Stack::row().gap(1), |ui| {
+            ui.text("HP");
+            ui.meter(Meter::new(self.health).wide(20));
+        });
+    });
+}
+```
+
+| Panel | Mouse and keyboard |
+| --- | --- |
+| `hud` | belong to the game, except on buttons |
+| `window` | the mouse belongs to the window while it is over it. Can be dragged |
+| `menu` | both belong to the menu. Arrow keys and Enter work its buttons |
+
+The `Input` that `update` gets leaves out what belongs to a panel, so a click on a window
+never swings a sword. `ui.input()` has everything, for keys that open and close panels.
+
+| Choose | With |
+| --- | --- |
+| Place | `fixed` or `draggable` at an `Anchor`, `above` a point in the world |
+| Background | `backdrop`: `Opaque`, `Dimmed(0.2)` or `Clear` |
+| Line around it | `framed`: `Single`, `Double`, `Heavy`, `Ascii` or `None` |
+| Size | `wide` and `high`, in cells. Without them a panel fits its contents |
+| Size of the characters | `letters` |
+| `[x]` and Escape | `closable`. `ui.panel(..).is_closed()` tells when it was used |
+
+### Widgets
+
+Everything in a panel takes up whole cells, one character to a cell.
+
+- **Layout**: `row`, `column`, and `stack` for gaps, alignment and sizes. `space` pushes
+  what follows to the far side and `leader('.')` fills the way there. `rule` draws a line
+  that joins the frame. `scroll` holds more rows than fit.
+- **Sizes**: `Length::Fit`, a number of cells, or `Length::Share(2)` of the room left.
+- **Show**: `text`, `meter`, `portrait`, and `sketch` for characters set one by one.
+- **Press**: `button`, `toggle`, and `pressable`, which makes anything a button. They
+  return a `Touch` that knows `is_hovered`, `is_clicked` and how far it was `dragged`.
+- **Explain**: `tip` adds a small panel beside the cursor.
+
+Write your own widgets as functions that take `&mut Contents`. `Text::new("..")` sets an
+ink and wraps. `ui.set_theme` changes the inks of everything else.
+
+### Portraits
+
+`ui.portrait(Portrait::of(knight).turned(0.5))` shows an object in 3D, as it is now and in
+light of its own. For something that is not in the world, such as an item in a shop, spawn
+it with `Object::actor(model).hidden()`.
 
 ## Without a window
 
