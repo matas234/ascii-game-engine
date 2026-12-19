@@ -65,14 +65,13 @@ pub(super) fn find_parts(
         let (Some(mesh), Some(thing)) = (mesh, places.thing_of(entity)) else {
             continue;
         };
-        let name = own.map(|material| material.0.as_str());
-        let name = name.or(from_file.map(|material| without_copy_suffix(&material.0)));
-        let found = sources
-            .material(name.unwrap_or("default"))
-            .and_then(|material| {
-                sources.add_to(&mut library, handle.id(), mesh)?;
-                Ok(GlyphPart { thing, material })
-            });
+        let found =
+            sources
+                .material(material_name(own, from_file))
+                .and_then(|material| {
+                    sources.add_to(&mut library, handle.id(), mesh)?;
+                    Ok(GlyphPart { thing, material })
+                });
         let mut entity = commands.entity(entity);
         if let Err(error) = &found {
             error!("{error}");
@@ -82,6 +81,16 @@ pub(super) fn find_parts(
             entity.insert(part);
         }
     }
+}
+
+/// The name of a part's glyph material: its own, or the one in its glTF file.
+pub fn material_name<'a>(
+    own: Option<&'a GlyphMaterial>,
+    from_file: Option<&'a GltfMaterialName>,
+) -> &'a str {
+    let name = own.map(|material| material.0.as_str());
+    name.or(from_file.map(|material| without_copy_suffix(&material.0)))
+        .unwrap_or("default")
 }
 
 /// Frees meshes once nothing is drawn with them.

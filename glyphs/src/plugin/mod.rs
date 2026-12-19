@@ -34,7 +34,7 @@ pub(crate) use draw::{GlyphRenderer, RenderFailure};
 pub use gpu::GlyphGpu;
 pub use models::GlyphModel;
 use models::{MaterialsOfMeshes, spawn_models};
-pub use parts::{GlyphMaterial, PartError, Undrawable};
+pub use parts::{GlyphMaterial, PartError, Undrawable, material_name};
 use parts::{find_parts, forget_meshes};
 pub use shown_view::ShownView;
 use shown_view::find_view;

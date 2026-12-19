@@ -20,6 +20,6 @@ pub use glyphs_derive::Settings;
 pub use image;
 pub use plugin::{
     GlyphApp, GlyphGpu, GlyphMaterial, GlyphModel, GlyphPlugin, GlyphSystems,
-    PartError, PreviousCamera, ShownView, Undrawable,
+    PartError, PreviousCamera, ShownView, Undrawable, material_name,
 };
 pub use render::{GlyphCounts, GpuError, RenderError, ShaderError};
