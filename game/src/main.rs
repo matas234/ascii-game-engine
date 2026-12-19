@@ -1,28 +1,36 @@
 mod bursts;
 mod chapel;
 mod courtyard;
+mod demo;
 #[cfg(test)]
-mod courtyard_tests;
+mod demo_tests;
 mod dragon;
+mod dungeon;
+mod error;
 mod fields;
 mod fox;
+mod grounds;
 mod hero;
 mod hud;
+mod journey;
+mod level_parts;
 mod materials;
 mod options;
+mod place;
 mod pond;
 mod props;
 mod sheet;
 mod strike;
 mod studio;
 mod swarms;
+mod weather;
 
 use std::error::Error;
 use std::process::ExitCode;
 
 use engine::app::AppSettings;
 
-use courtyard::Courtyard;
+use demo::{Demo, describe};
 use options::Mode;
 
 fn main() -> ExitCode {
@@ -42,16 +50,10 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Box<dyn Error>> {
     match options::parse(std::env::args().skip(1))? {
         Mode::Play => {
-            engine::run(AppSettings::titled("Courtyard"), Courtyard::start)?;
+            engine::run(AppSettings::titled("Courtyard"), Demo::start)?;
         }
         Mode::Snapshot { file, shot } => studio::snapshot(&shot, &file)?,
         Mode::Benchmark(shot) => studio::benchmark(&shot)?,
     }
     Ok(())
-}
-
-/// An error and everything that caused it.
-fn describe(error: &dyn Error) -> String {
-    let causes = std::iter::successors(error.source(), |&cause| cause.source());
-    causes.fold(error.to_string(), |text, cause| format!("{text}: {cause}"))
 }

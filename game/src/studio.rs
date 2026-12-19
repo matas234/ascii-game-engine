@@ -1,17 +1,21 @@
-//! Runs the courtyard without a window, for pictures and measurements.
+//! Runs the demo without a window, for pictures and measurements.
 
 use std::path::Path;
 
 use engine::offscreen::{Offscreen, OffscreenError};
 use engine::prelude::*;
 
-use crate::courtyard::Courtyard;
-use crate::options::{Action, Shot};
+use crate::demo::Demo;
+use crate::error::DemoError;
+use crate::options::{Action, Shot, Window};
+use crate::place::Place;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StudioError {
     #[error(transparent)]
     Offscreen(#[from] OffscreenError),
+    #[error(transparent)]
+    Demo(#[from] DemoError),
     #[error("cannot save the picture")]
     Save(#[from] engine::image::ImageError),
 }
@@ -40,18 +44,24 @@ pub fn benchmark(shot: &Shot) -> Result<(), StudioError> {
     Ok(())
 }
 
-fn play(shot: &Shot) -> Result<Offscreen<Courtyard>, OffscreenError> {
-    let mut stage = Offscreen::new(shot.size, Courtyard::start)?;
+fn play(shot: &Shot) -> Result<Offscreen<Demo>, StudioError> {
+    let mut stage = Offscreen::new(shot.size, Demo::start)?;
+    if shot.place != Place::Courtyard {
+        stage.game.visit(&mut stage.world, shot.place)?;
+    }
     stage.world.camera.projection = Projection::Orthographic {
         pixels_per_metre: shot.pixels_per_metre,
     };
     if let Some(at) = shot.at {
-        // The ground can be found only once physics has run.
-        stage.update(&Input::default());
         stage.game.place_hero(&mut stage.world, at);
     }
-    if shot.shows_sheet {
-        stage.game.open_sheet();
+    match shot.window {
+        Some(Window::Sheet) => stage.game.open_sheet(),
+        Some(Window::Wind) => stage.game.open_weather(),
+        None => {}
+    }
+    if let Some(strength) = shot.wind {
+        stage.world.wind.strength = strength;
     }
     stage.play(shot.seconds, &held_keys(shot))?;
     Ok(stage)

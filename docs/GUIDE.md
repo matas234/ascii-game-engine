@@ -25,6 +25,9 @@ where an update puts it. `world.teleport_camera(camera)` moves it at once.
 Use `Object::scenery` for what stays put and `Object::actor` for what moves. Scenery
 shares one character grid, so pieces line up. An actor carries its own grid along.
 
+`world.wind` is a `Wind` with a `direction`, `strength`, `gusts`, `volatility` and
+`gust_size`. Change it at any time. Press G in the demo to try them.
+
 ## Materials
 
 *Copy from `game/src/materials.rs` and `game/shaders/materials/`.*
@@ -95,6 +98,10 @@ A swarm is many free glyphs: grass, rain, sparks. Scatter `Root`s over a model w
 `Root::on_model` or through a box with `Root::in_box`, then write a `SwarmRule` whose
 shader has `place(root, settings)` and `glyph(mote, settings)`. The position comes from
 the root, its seed and the time, so a swarm costs the CPU nothing per frame.
+
+Glyphs that overlap shine through each other. Set a glyph's `solid` to make it hide what
+is behind it. `is_covered(root)` tells whether something thin lies over a root, such as a
+path over grass.
 
 ## Bursts
 
@@ -220,10 +227,79 @@ In Blender:
 - Set colour with the material's base colour, vertex colours, an image texture, or all of
   them multiplied. A glyph shows the average colour of what it covers, so paint large
   shapes. Textures repeat, and are kept at 512x512. Transparency and Mapping nodes are
-  ignored: scale the UVs to tile a texture. A world can have 255 of them.
+  ignored: scale the UVs to tile a texture. Equal pictures count once. One that the
+  graphics card has no room for is drawn in its average colour.
 - Actions become animation clips. A model has one skeleton at most.
 - In a level, empties become markers: `level.marker("Player start")`. Their custom
   properties come along: `marker.properties.number("radius")`.
+
+### Fill, add and remove a level
+
+*Copy from `game/src/grounds.rs` and `game/src/place.rs`.*
+
+You fill a `Level` with the same verbs as a `World`, on any thread. Then you add it whole
+and remove it whole.
+
+```rust
+let mut level = Level::load("levels/yard.blend")?;
+level.make_solid_except(&["water"])?;
+level.add_swarm(level.roots_on("turf", 160.0, 1), grass);
+let barrel = level.spawn("barrel", Object::actor(barrel_model.clone()).at(place));
+level.add_body(barrel, &Body::Moving { shape: Shape::Hull, kilograms: 50.0 })?;
+
+let yard = world.add_level(&level, Vec3::ZERO)?;
+world.remove_level(yard);
+```
+
+- Put the slow work into filling: files, shapes and grass. Adding the demo's courtyard
+  takes about half a millisecond.
+- Objects take a `Model` here, where a world takes a `ModelId`. Clones of a `Model` or a
+  `Level` share their meshes.
+- A name that is taken gets a number: `barrel`, `barrel.001`.
+- `level.ground_at("turf", spot)` gives the highest point there, to stand things on hills.
+- `world.level(yard)` finds what is in a level by name, such as `object("barrel")`,
+  `objects_named("barrel")`, `zone("Chapel")` and `marker("Exit")`.
+- `world.add_to_level(yard, |world| ..)` is for what needs a world, such as a monster with
+  joints. What the function adds goes away with the level.
+- Add each material once, at the start. Levels share them by name, and an unknown one is an
+  error before any of the level is added.
+- Use `world.remove_model` for models that you added yourself.
+
+### Go through a door
+
+*Copy from `game/src/journey.rs` and `Demo::enter` in `game/src/demo.rs`.*
+
+`Loading` fills the next level on another thread while the game goes on. It works for
+anything slow.
+
+```rust
+self.next = Loading::start(|| dungeon());
+
+// In each update:
+if let Some(level) = self.next.take() {
+    self.enter(world, &level?)?;
+}
+```
+
+- `take` gives the result once, as soon as it is there. `wait` waits for it, and `is_busy`
+  is for a loading screen.
+- A panic in the function comes out of `take` or `wait`.
+- Add the new level before you remove the old one, so the hero can stay if that fails.
+
+A level that comes back is as it was made. To find it as the hero left it, keep its memory:
+
+```rust
+let memory = world.level(yard).map(|level| level.memory());
+world.remove_level(yard);
+// Later:
+let yard = world.add_level(&level, Vec3::ZERO)?;
+world.recall(yard, &memory.unwrap_or_default());
+```
+
+- A `LevelMemory` holds where the level's own objects are and which are gone. It leaves out
+  speeds, animations and what `add_to_level` added.
+- It can be saved with serde. It knows objects by name, so renaming one makes old saves
+  forget it.
 
 ## Panels
 
@@ -288,8 +364,9 @@ it with `Object::actor(model).hidden()`.
 
 ```sh
 cargo run --release -p game -- snapshot pond.png --at -6,-1.5 --walk 1,0.6
+cargo run --release -p game -- snapshot dungeon.png --place dungeon
 cargo run --release -p game -- benchmark --size 2560x1440
 ```
 
-Both use `Offscreen`, which plays a game and returns pictures, timings and glyph counts.
-Use it in tests too, as `game/src/courtyard_tests.rs` does.
+They use `Offscreen`, which plays a game and returns pictures, timings and glyph counts.
+Use it in tests too, as `game/src/demo_tests.rs` does.

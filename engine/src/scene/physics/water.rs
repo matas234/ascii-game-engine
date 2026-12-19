@@ -1,10 +1,10 @@
 use glam::{Vec2, Vec3};
 use rapier3d::prelude::{Collider, RigidBody, Vector};
-use slotmap::SlotMap;
 
 use super::convert::{from_rapier, to_rapier};
 use super::{GRAVITY, SPIN_DAMPING};
 use crate::scene::Area;
+use crate::scene::registry::Registry;
 
 slotmap::new_key_type! {
     /// Names a stretch of water in a world.
@@ -30,6 +30,14 @@ const SPIN_DRAG: f32 = 2.5;
 const CELLS: u8 = 4;
 
 impl Water {
+    pub(crate) fn moved(self, by: Vec3) -> Self {
+        Self {
+            area: self.area.moved(by.truncate()),
+            level: self.level + by.z,
+            ..self
+        }
+    }
+
     /// How far a point is below the surface, if it is over the water's ground.
     fn depth(&self, point: Vec3, seconds: f32) -> Option<f32> {
         let ground = point.truncate();
@@ -48,7 +56,7 @@ fn wave(ground: Vec2, seconds: f32) -> f32 {
 
 #[derive(Default)]
 pub(super) struct Waters {
-    waters: SlotMap<WaterId, Water>,
+    waters: Registry<WaterId, Water>,
     seconds: f32,
 }
 
@@ -59,6 +67,18 @@ impl Waters {
 
     pub fn remove(&mut self, id: WaterId) {
         self.waters.remove(id);
+    }
+
+    pub fn contains(&self, id: WaterId) -> bool {
+        self.waters.contains_key(id)
+    }
+
+    pub fn start_list(&mut self) {
+        self.waters.start_list();
+    }
+
+    pub fn end_list(&mut self) -> Vec<WaterId> {
+        self.waters.end_list()
     }
 
     pub fn advance(&mut self, seconds: f32) {
@@ -76,6 +96,7 @@ impl Waters {
 
 /// A body's inside as a few small cells. Water lifts each one by itself, which also
 /// turns the body until it lies well.
+#[derive(Clone)]
 pub(super) struct Hollow {
     /// The middle of each cell, seen from the body.
     cells: Vec<Vec3>,

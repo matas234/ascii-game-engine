@@ -32,11 +32,29 @@ fn noise(at: vec2f) -> f32 {
     return mix(low, high, blend.y);
 }
 
-// How the wind blows over a point on the ground right now. Gusts drift along with it.
+// Noise that turns into other noise each time `changes` grows by 1.
+fn changing_noise(at: vec2f, changes: f32) -> f32 {
+    const APART = vec2f(17.3, 9.1);
+    let past = floor(changes);
+    let blend = smoothstep(0.0, 1.0, changes - past);
+    return mix(noise(at + past * APART), noise(at + (past + 1.0) * APART), blend);
+}
+
+// How the wind blows over a point on the ground right now, in metres a second. Gusts
+// are wide fronts that travel along with it.
 fn wind_at(ground: vec2f) -> vec2f {
-    let drifting = ground * 0.3 - frame.wind * frame.seconds * 0.3;
-    let gust = noise(drifting) * 0.7 + noise(drifting * 2.7) * 0.3;
-    return frame.wind * smoothstep(0.2, 0.9, gust) * 2.0;
+    const WIDENING = 0.45;
+    const MOST_VEER = 1.3;
+    let wind = frame.wind;
+    let aside = vec2f(-wind.towards.y, wind.towards.x);
+    let place = vec2f(dot(ground, wind.towards), dot(ground, aside) * WIDENING)
+        * wind.gusts_per_metre - vec2f(wind.travelled, 0.0);
+    let gust = changing_noise(place, wind.changed) * 0.7
+        + changing_noise(place * 2.7, wind.changed * 1.6) * 0.3;
+    let speed = wind.strength * mix(1.0, smoothstep(0.2, 0.8, gust) * 2.0, wind.gusts);
+    let swing = changing_noise(place * 0.8 + 31.7, wind.changed) * 2.0 - 1.0;
+    let veer = swing * wind.volatility * MOST_VEER;
+    return (wind.towards * cos(veer) + aside * sin(veer)) * speed;
 }
 
 // Noise with finer noise added on top.

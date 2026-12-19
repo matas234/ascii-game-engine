@@ -12,23 +12,24 @@ mod zones;
 
 use glam::Vec3;
 use rapier3d::prelude::{
-    ActiveEvents, PhysicsWorld, Ray, RigidBodyBuilder, RigidBodyHandle,
+    ActiveEvents, ColliderHandle, PhysicsWorld, Ray, RigidBodyBuilder, RigidBodyHandle,
 };
 use slotmap::{SecondaryMap, SlotMap};
 
+pub(crate) use body::BuiltBody;
 pub use body::{Body, BodyError, Capsule, Shape};
 pub use character::Footing;
 pub use touches::Touch;
 pub use water::{Water, WaterId};
 pub use zones::{Crossing, Region, Way, Zone, ZoneId};
 
+use self::body::Mover;
 use self::character::Character;
 use self::convert::{from_pose, from_rapier, to_pose, to_rapier};
 use self::touches::{TouchCollector, object_of, tag_of};
 use self::water::{Hollow, Waters};
 use self::zones::Zones;
 use super::{Models, Object, ObjectId, Skeletons, Transform};
-use crate::asset::Model;
 
 const GRAVITY: f32 = 9.81;
 /// Rolling things come to rest in the end.
@@ -82,43 +83,63 @@ impl Default for Physics {
 }
 
 impl Physics {
-    pub fn add(
-        &mut self,
-        id: ObjectId,
-        transform: &Transform,
-        model: &Model,
-        body: &Body,
-    ) -> Result<(), BodyError> {
-        let collider = body.collider(model, transform.scale)?;
+    /// Puts a body in place of any that the object had.
+    pub fn add(&mut self, id: ObjectId, transform: &Transform, body: &BuiltBody) {
         self.remove(id);
-        let Some(collider) = collider else {
-            return Ok(());
+        let Some(collider) = body.collider.clone() else {
+            return;
         };
-        let builder = match body {
-            Body::Solid { .. } => RigidBodyBuilder::fixed(),
-            Body::Moving { .. } => {
+        let builder = match &body.mover {
+            Mover::Nothing => RigidBodyBuilder::fixed(),
+            Mover::Forces(hollow) => {
+                self.hollows.insert(id, hollow.clone());
                 RigidBodyBuilder::dynamic().angular_damping(SPIN_DAMPING)
             }
-            Body::Character(_) => RigidBodyBuilder::kinematic_position_based(),
+            Mover::Walking(capsule) => {
+                self.characters.insert(id, Character::new(*capsule));
+                RigidBodyBuilder::kinematic_position_based()
+            }
         };
         let collider = collider
             .user_data(tag_of(id))
             .active_events(ActiveEvents::COLLISION_EVENTS);
         let placed = builder.pose(to_pose(transform));
-        let collider = collider.build();
-        match *body {
-            Body::Solid { .. } => {}
-            Body::Moving { .. } => {
-                self.hollows.insert(id, Hollow::of(&collider));
-            }
-            Body::Character(capsule) => {
-                self.characters.insert(id, Character::new(capsule));
-            }
-        }
-        let (handle, _) = self.rapier.insert(placed, collider);
+        let (handle, collider) = self.rapier.insert(placed, collider);
+        self.show_to_rays(collider);
         let seen = *transform;
         self.bodies.insert(id, Attached { handle, seen });
-        Ok(())
+    }
+
+    /// Moves a body at once, instead of at the next step.
+    pub fn put(&mut self, id: ObjectId, transform: &Transform) {
+        let Some(attached) = self.bodies.get_mut(id) else {
+            return;
+        };
+        let rapier = &mut self.rapier;
+        let Some(body) = rapier.bodies.get_mut(attached.handle) else {
+            return;
+        };
+        body.set_position(to_pose(transform), true);
+        attached.seen = *transform;
+        let colliders = body.colliders().to_vec();
+        let all = &mut rapier.colliders;
+        rapier
+            .bodies
+            .propagate_modified_body_positions_to_colliders(all);
+        colliders
+            .into_iter()
+            .for_each(|collider| self.show_to_rays(collider));
+    }
+
+    /// Rapier lets rays find a collider only after the next step, unless it is told
+    /// where the collider is.
+    fn show_to_rays(&mut self, handle: ColliderHandle) {
+        let rapier = &mut self.rapier;
+        if let Some(collider) = rapier.colliders.get(handle) {
+            let parameters = &rapier.integration_parameters;
+            let bounds = collider.compute_aabb();
+            rapier.broad_phase.set_aabb(parameters, handle, bounds);
+        }
     }
 
     pub fn remove(&mut self, id: ObjectId) {
@@ -127,6 +148,12 @@ impl Physics {
         if let Some(attached) = self.bodies.remove(id) {
             self.rapier.remove_body(attached.handle);
         }
+    }
+
+    /// Removes an object's body and the zones on its joints.
+    pub fn forget(&mut self, id: ObjectId) {
+        self.remove(id);
+        self.zones.remove_on(id);
     }
 
     /// Moves time on. Bodies follow their objects first, then moving objects follow
@@ -175,6 +202,28 @@ impl Physics {
 
     pub fn remove_water(&mut self, id: WaterId) {
         self.waters.remove(id);
+    }
+
+    pub fn has_water(&self, id: WaterId) -> bool {
+        self.waters.contains(id)
+    }
+
+    pub fn has_zone(&self, id: ZoneId) -> bool {
+        self.zones.contains(id)
+    }
+
+    #[cfg(test)]
+    pub fn zone_count(&self) -> usize {
+        self.zones.count()
+    }
+
+    pub fn start_lists(&mut self) {
+        self.waters.start_list();
+        self.zones.start_list();
+    }
+
+    pub fn end_lists(&mut self) -> (Vec<WaterId>, Vec<ZoneId>) {
+        (self.waters.end_list(), self.zones.end_list())
     }
 
     pub fn submerged(&self, id: ObjectId) -> Option<f32> {

@@ -8,6 +8,7 @@ use super::geometry_pass::set_scissor;
 use super::glyph_maker::DRAW_BYTES;
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
+use super::halo_pass::HaloPass;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT};
@@ -114,7 +115,7 @@ impl UiLayers {
         &self,
         pass: &mut wgpu::RenderPass,
         picture: &UiPicture,
-        text: MadeGlyphs,
+        made: MadeGlyphs,
         size: [u32; 2],
     ) {
         let whole = Rect::at(IVec2::ZERO, ivec2(size[0] as i32, size[1] as i32));
@@ -126,7 +127,7 @@ impl UiLayers {
                     pass.draw(0..6, range.clone());
                 }
                 Step::Glyphs(range) => {
-                    pass.set_pipeline(text.0);
+                    pass.set_pipeline(made.pipeline);
                     pass.set_bind_group(1, &self.glyph_bindings.group, &[]);
                     draw_glyphs(pass, range);
                 }
@@ -138,7 +139,8 @@ impl UiLayers {
                         continue;
                     }
                     set_scissor(pass, &area);
-                    draw_portraits(pass, text);
+                    made.halo.restore(pass);
+                    draw_portraits(pass, &made);
                     set_scissor(pass, &whole);
                 }
             }
@@ -146,16 +148,22 @@ impl UiLayers {
     }
 }
 
-/// What it takes to draw the glyphs that the graphics card made: the pipeline, the
-/// glyphs and how many there are.
-type MadeGlyphs<'a> = (&'a wgpu::RenderPipeline, &'a Bindings, &'a wgpu::Buffer);
+/// What it takes to draw the glyphs that the graphics card made.
+pub(super) struct MadeGlyphs<'a> {
+    pub pipeline: &'a wgpu::RenderPipeline,
+    pub glyphs: &'a Bindings,
+    /// How many there are.
+    pub draws: &'a wgpu::Buffer,
+    /// Keeps the world's solid glyphs from cutting into portraits.
+    pub halo: &'a HaloPass,
+}
 
 /// All portraits share one list of glyphs, so the scissor has to cut out one of them.
-fn draw_portraits(pass: &mut wgpu::RenderPass, (pipeline, made, draws): MadeGlyphs) {
-    pass.set_pipeline(pipeline);
-    pass.set_bind_group(1, &made.group, &[]);
-    pass.draw_indexed_indirect(draws, 2 * DRAW_BYTES);
-    pass.draw_indexed_indirect(draws, 3 * DRAW_BYTES);
+fn draw_portraits(pass: &mut wgpu::RenderPass, made: &MadeGlyphs) {
+    pass.set_pipeline(made.pipeline);
+    pass.set_bind_group(1, &made.glyphs.group, &[]);
+    pass.draw_indexed_indirect(made.draws, 2 * DRAW_BYTES);
+    pass.draw_indexed_indirect(made.draws, 3 * DRAW_BYTES);
 }
 
 fn draw_glyphs(pass: &mut wgpu::RenderPass, range: &Range<u32>) {

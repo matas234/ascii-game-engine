@@ -1,8 +1,8 @@
 use glam::{Mat4, Vec3};
 
 use super::test_glb::{triangle_buffer, triangle_json, write_glb};
-use super::{AssetError, Level, Model, Part};
-use crate::scene::Transform;
+use super::{AssetError, LevelFile, Model, Part};
+use crate::scene::{Level, Transform};
 
 const NODES: &str = r##"[
     {"name": "Rock", "mesh": 0, "translation": [1, 2, 3]},
@@ -55,14 +55,14 @@ fn colour_is_base_colour_and_normals_are_computed() {
 
 #[test]
 fn level_shares_models_and_bakes_uneven_scale() {
-    let level = Level::load(level_file("level")).unwrap();
-    assert_eq!(level.objects.len(), 3);
-    assert_eq!(level.models.len(), 2);
-    assert_eq!(level.objects[0].model, level.objects[1].model);
-    assert_ne!(level.objects[0].model, level.objects[2].model);
-    let position = level.objects[0].transform.position;
-    assert_eq!(position, Vec3::new(1.0, -3.0, 2.0));
-    assert!((level.objects[1].transform.scale - 2.0).abs() < 1e-5);
+    let level = LevelFile::load(&level_file("level")).unwrap();
+    let [rock, big, flat] = &level.objects[..] else {
+        panic!("expected three objects");
+    };
+    assert_eq!(rock.model.key(), big.model.key());
+    assert_ne!(rock.model.key(), flat.model.key());
+    assert_eq!(rock.transform.position, Vec3::new(1.0, -3.0, 2.0));
+    assert!((big.transform.scale - 2.0).abs() < 1e-5);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn level_markers_carry_typed_properties() {
     assert_eq!(marker.transform.position, Vec3::new(4.0, -6.0, 5.0));
     assert_eq!(marker.properties.number("power"), Ok(2.0));
     assert_eq!(marker.properties.colour("tint"), Ok(Vec3::X));
-    assert_eq!(level.markers_named("spawn").count(), 1);
+    assert_eq!(level.markers_named("spawn").len(), 1);
     assert!(level.marker("nothing").is_none());
 }
 
@@ -152,9 +152,9 @@ fn transform_default_is_identity() {
 
 #[test]
 fn uneven_scale_is_baked_on_blender_axes() {
-    let level = Level::load(level_file("uneven")).unwrap();
+    let level = LevelFile::load(&level_file("uneven")).unwrap();
     let object = &level.objects[2];
-    let placed = level.models[object.model].parts()[0].vertices[0].position;
+    let placed = object.model.parts()[0].vertices[0].position;
     let full = placed * object.transform.scale;
     assert!((full - Vec3::new(1.0, -3.0, 6.0)).length() < 1e-3, "{full}");
 }

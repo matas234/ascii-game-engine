@@ -29,6 +29,9 @@ struct Swarm {
     settings: u32,
     size: u32,
     seed: u32,
+    // Where the roots count from.
+    place: vec3f,
+    padding: u32,
 }
 
 @group(3) @binding(0) var<storage, read> stored_roots: array<StoredRoot>;
@@ -36,6 +39,12 @@ struct Swarm {
 
 // A mote this little behind a surface still shows, such as a blade at its root.
 const ROOTED_METRES = 0.12;
+
+// Whether something thin lies over the root, such as a path over the ground.
+fn is_covered(root: Root) -> bool {
+    const LEAST_METRES = 0.04;
+    return metres_hidden(root.position) > LEAST_METRES;
+}
 
 @compute @workgroup_size(64)
 fn shade_swarm(
@@ -49,7 +58,7 @@ fn shade_swarm(
     let stored = stored_roots[index];
     let seed = index + swarm.seed;
     let root = Root(
-        stored.position,
+        stored.position + swarm.place,
         stored.normal,
         unpack4x8unorm(stored.colour).rgb,
         random(seed),

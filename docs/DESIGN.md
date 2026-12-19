@@ -15,6 +15,8 @@ are what make it more than that.
   default. `Projection::Orthographic` holds the zoom.
 - The camera glides between two updates, as objects do. Drawn only where updates put
   it, the world would stand still for several frames and then jump, which looks blurred.
+- Places count from a whole metre near the camera before a matrix touches them, because
+  `f32` is too coarse far out. Materials still get places in the world.
 - The camera and every moving object snap to whole pixels on screen. A still
   world then rasterises to the same pixels wherever the camera goes, so glyphs
   do not shimmer. This is the reason for the orthographic default.
@@ -74,7 +76,8 @@ usual size sit on whole pixels, so scaling is for things that move.
 
 A glyph is cut where something nearer covers it, with a thin dark gap around it.
 Glyphs blend by taking the brighter one, so their order does not matter and cannot
-flicker.
+flicker. Solid glyphs, such as blades of grass, also hide what is behind their ink. They
+are drawn twice: first into that depth alone, then with all others as usual.
 
 ## Materials
 
@@ -111,9 +114,14 @@ world's camera is.
 
 ## Wind and water
 
-`World::wind` drives one gusting field that `wind_at` reads anywhere, so grass and
-cloth sway together. Grass is drawn as on-grid characters that lean with the wind,
-plus a few free blades.
+`World::wind` drives one field of gusts that `wind_at` reads anywhere, so grass and
+cloth sway together. Gusts travel with the wind. How far they have come is added up over
+time, so they do not jump when the wind changes.
+
+Grass is a swarm with one stroke for each blade, over islands of letters that keep to the
+grid. A field treats the blades as springs: they bend in a gust and swing on after it.
+Strokes keep their size when the camera comes closer, so more of them grow in.
+A blade whose root lies under something thin, such as the path, is left out.
 
 Fields are 256 x 256 cells over an area of ground, stepped on the GPU. The ripples
 follow the wave equation with a weak pull to level: a footstep only pushes water

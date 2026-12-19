@@ -6,13 +6,16 @@ mod burst;
 mod camera;
 mod field;
 mod joint;
+mod level;
 mod light;
 mod mirror;
 mod model_store;
 mod object;
 mod physics;
+mod registry;
 mod swarm;
 mod transform;
+mod wind;
 mod world;
 
 pub use burst::{Burst, BurstId, BurstRule, Bursts, MOST_LIVE_BURSTS};
@@ -24,6 +27,7 @@ pub use field::{
 pub(crate) use field::{FieldKey, StoredField};
 pub(crate) use joint::Skeletons;
 pub use joint::{JointError, JointId};
+pub use level::{Level, LevelId, LevelMemory, LevelView, PieceId};
 pub use light::{Light, LightId, LightPlace, Sky};
 pub(crate) use mirror::MirrorPlane;
 pub use model_store::{ModelId, UnknownMaterial};
@@ -35,8 +39,10 @@ pub use physics::{
     Body, BodyError, Capsule, Crossing, Footing, RayHit, Region, Shape, Touch, Water,
     WaterId, Way, Zone, ZoneId,
 };
-pub(crate) use swarm::StoredSwarm;
+pub(crate) use swarm::{PackedRoot, StoredSwarm};
 pub use swarm::{Root, SwarmId, SwarmRule, Swarms};
 pub use transform::Transform;
 pub(crate) use transform::uniform_scale;
+pub(crate) use wind::GustDrift;
+pub use wind::Wind;
 pub use world::World;

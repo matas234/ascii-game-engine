@@ -2,11 +2,14 @@
 //! the level has been loaded before.
 
 use std::error::Error;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use engine::offscreen::Offscreen;
 use engine::prelude::*;
 
-use crate::courtyard::Courtyard;
+use crate::demo::Demo;
+use crate::place::Place;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -23,8 +26,7 @@ fn walk(
     keys: &[KeyCode],
     seconds: f32,
 ) -> Result<Vec<Vec3>, Box<dyn Error>> {
-    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
-    stage.update(&Input::default());
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
     stage.game.place_hero(&mut stage.world, from);
     let input = Input::holding(keys.iter().copied());
     let updates = (seconds * UPDATES_PER_SECOND) as u32;
@@ -48,8 +50,7 @@ fn the_hero_climbs_into_the_chapel() -> TestResult {
 
 #[test]
 fn the_chapel_notices_the_hero() -> TestResult {
-    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
-    stage.update(&Input::default());
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
     stage.game.place_hero(&mut stage.world, vec2(9.5, 2.5));
     let input = Input::holding(NORTH);
     let mut visits = (0..180).map(|_| {
@@ -113,7 +114,7 @@ fn the_hero_jumps_on_the_spot_and_on_a_run() -> TestResult {
 
 #[test]
 fn crates_and_a_barrel_float_in_the_pond() -> TestResult {
-    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
     let mut floating = (0..600).map(|_| {
         stage.update(&Input::default());
         stage.game.floating_props(&stage.world)
@@ -125,7 +126,7 @@ fn crates_and_a_barrel_float_in_the_pond() -> TestResult {
 
 #[test]
 fn a_swing_sends_a_crate_flying() -> TestResult {
-    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
     let idle = Input::default();
     (0..120).for_each(|_| stage.update(&idle));
     // A crate lies a step to the south, where the hero looks at first.
@@ -142,9 +143,8 @@ fn a_swing_sends_a_crate_flying() -> TestResult {
 
 #[test]
 fn the_dragon_bites_who_comes_too_close() -> TestResult {
-    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
     let idle = Input::default();
-    stage.update(&idle);
     let from = vec2(-14.0, 9.4);
     stage.game.place_hero(&mut stage.world, from);
     (0..180).for_each(|_| stage.update(&idle));
@@ -155,7 +155,7 @@ fn the_dragon_bites_who_comes_too_close() -> TestResult {
 
 #[test]
 fn a_jump_ends_in_one_landing() -> TestResult {
-    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
     let idle = Input::default();
     (0..60).for_each(|_| stage.update(&idle));
     stage.update(&Input::holding([KeyCode::Space]));
@@ -164,5 +164,59 @@ fn a_jump_ends_in_one_landing() -> TestResult {
         stage.game.hero_has_landed()
     });
     assert_eq!(landings.count(), 1);
+    Ok(())
+}
+
+/// Holds keys until the hero has gone through a door.
+fn go_to(place: Place, stage: &mut Offscreen<Demo>, keys: [KeyCode; 2]) -> TestResult {
+    // A level that is not in the cache yet has to wait for Blender.
+    const LONGEST: Duration = Duration::from_secs(120);
+    let (input, start) = (Input::holding(keys), Instant::now());
+    while stage.game.place() != place {
+        stage.update(&input);
+        if start.elapsed() > LONGEST {
+            return Err(format!("{place:?} is out of reach").into());
+        }
+        sleep(Duration::from_millis(1));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_dungeon_remembers_how_the_hero_left_it() -> TestResult {
+    let mut stage = Offscreen::new([64, 64], Demo::start)?;
+    let idle = Input::default();
+    stage.game.place_hero(&mut stage.world, vec2(0.5, -8.5));
+    go_to(Place::Dungeon, &mut stage, NORTH)?;
+    let arrived = stage.game.hero_position(&stage.world);
+    assert!(arrived.distance(vec3(-4.0, 4.0, 0.0)) < 0.1, "{arrived}");
+    // The same keys would lead straight back.
+    (0..60).for_each(|_| stage.update(&Input::holding(NORTH)));
+    let waiting = stage.game.hero_position(&stage.world);
+    assert!(waiting.distance(arrived) < 0.01, "{waiting}");
+    stage.update(&idle);
+
+    let made = stage.game.props().positions(&stage.world);
+    assert_eq!(made.len(), 8);
+    // Two barrels stand in the way to the west.
+    stage.game.place_hero(&mut stage.world, vec2(-4.5, 0.0));
+    (0..90).for_each(|_| stage.update(&Input::holding(WEST)));
+    stage.game.place_hero(&mut stage.world, vec2(-4.0, 3.0));
+    (0..180).for_each(|_| stage.update(&idle));
+    let left = stage.game.props().positions(&stage.world);
+    let furthest = |from: &[Vec3], to: &[Vec3]| {
+        let moved = from.iter().zip(to).map(|(a, b)| a.distance(*b));
+        moved.fold(0.0, f32::max)
+    };
+    assert!(furthest(&made, &left) > 0.2, "{left:?}");
+
+    go_to(Place::Courtyard, &mut stage, NORTH)?;
+    let outside = stage.game.hero_position(&stage.world);
+    assert!(outside.distance(vec3(0.5, -7.8, 0.0)) < 0.1, "{outside}");
+    stage.update(&idle);
+    stage.game.place_hero(&mut stage.world, vec2(0.5, -8.5));
+    go_to(Place::Dungeon, &mut stage, NORTH)?;
+    let found = stage.game.props().positions(&stage.world);
+    assert!(furthest(&left, &found) < 0.02, "{left:?} {found:?}");
     Ok(())
 }

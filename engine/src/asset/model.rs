@@ -3,17 +3,26 @@ use glam::{Vec2, Vec3};
 use std::path::Path;
 use std::sync::Arc;
 
+use super::bounds::Bounds;
 use super::gltf_model::ModelBuilder;
 use super::rig::Rig;
 use super::{AssetError, GltfFile, Texture, load_gltf_path};
 
 /// Triangles grouped by material, and the skeleton that moves them if there is
-/// one.
+/// one. Clones share both, so they cost nothing.
 #[derive(Clone, Debug)]
-pub struct Model {
+pub struct Model(Arc<Contents>);
+
+#[derive(Debug)]
+struct Contents {
     parts: Vec<Part>,
     rig: Option<Rig>,
+    bounds: Bounds,
 }
+
+/// The same for all clones of a model, as long as one of them exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ModelKey(usize);
 
 /// The faces of a model that share a material and a texture.
 #[derive(Clone, Debug)]
@@ -49,10 +58,9 @@ pub enum ModelError {
 impl Model {
     pub fn new(parts: Vec<Part>, rig: Option<Rig>) -> Result<Self, ModelError> {
         let joint_count = rig.as_ref().map_or(0, |rig| rig.joints().len());
-        parts
-            .iter()
-            .try_for_each(|part| part.check(joint_count))
-            .map(|()| Self { parts, rig })
+        parts.iter().try_for_each(|part| part.check(joint_count))?;
+        let bounds = Bounds::around(&parts, rig.is_some());
+        Ok(Self(Arc::new(Contents { parts, rig, bounds })))
     }
 
     /// Merges every mesh of a `.blend`, `.glb` or `.gltf` file, with node
@@ -68,11 +76,23 @@ impl Model {
     }
 
     pub fn parts(&self) -> &[Part] {
-        &self.parts
+        &self.0.parts
     }
 
     pub fn rig(&self) -> Option<&Rig> {
-        self.rig.as_ref()
+        self.0.rig.as_ref()
+    }
+
+    pub(crate) fn material_names(&self) -> impl Iterator<Item = &str> {
+        self.parts().iter().map(|part| part.material.as_str())
+    }
+
+    pub(crate) fn bounds(&self) -> Bounds {
+        self.0.bounds
+    }
+
+    pub(crate) fn key(&self) -> ModelKey {
+        ModelKey(Arc::as_ptr(&self.0).addr())
     }
 }
 

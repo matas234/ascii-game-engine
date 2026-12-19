@@ -1,12 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 
 use super::frame_scene::Draw;
 use super::gpu::Gpu;
-use crate::asset::{Model, Part, Vertex};
-use crate::scene::ModelId;
+use super::pooled_buffer::PooledBuffer;
+use crate::asset::{Model, ModelKey, Vertex};
+use crate::scene::Models;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -34,84 +35,95 @@ pub(crate) const VERTEX_LAYOUT: wgpu::VertexBufferLayout = wgpu::VertexBufferLay
     attributes: &ATTRIBUTES,
 };
 
-/// Where a part's triangles are in the shared buffers.
-#[derive(Clone, Debug)]
-pub(crate) struct PartRange {
-    pub indices: Range<u32>,
-    pub first_vertex: i32,
-}
-
 /// Every model's triangles in one pair of buffers, so drawing never rebinds them.
 pub(crate) struct MeshPool {
-    vertices: Vec<PackedVertex>,
-    indices: Vec<u32>,
-    parts: HashMap<ModelId, Vec<PartRange>>,
-    buffers: Option<MeshBuffers>,
+    vertices: PooledBuffer<PackedVertex>,
+    indices: PooledBuffer<u32>,
+    meshes: HashMap<ModelKey, Mesh>,
 }
 
-pub(crate) struct MeshBuffers {
-    pub vertices: wgpu::Buffer,
-    pub indices: wgpu::Buffer,
+/// Where a model's triangles are in the shared buffers.
+struct Mesh {
+    vertices: Range<u32>,
+    indices: Range<u32>,
+    parts: Vec<PartRange>,
+    /// Keeps the key from being used for another model.
+    _model: Model,
 }
 
-impl MeshBuffers {
-    pub fn bind(&self, pass: &mut wgpu::RenderPass) {
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-    }
+struct PartRange {
+    indices: Range<u32>,
+    first_vertex: i32,
 }
 
 impl MeshPool {
-    pub fn new() -> Self {
+    pub fn new(gpu: &Gpu) -> Self {
+        use wgpu::BufferUsages as Usage;
         Self {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            parts: HashMap::new(),
-            buffers: None,
+            vertices: PooledBuffer::new(gpu, "vertices", Usage::VERTEX),
+            indices: PooledBuffer::new(gpu, "indices", Usage::INDEX),
+            meshes: HashMap::new(),
         }
     }
 
-    /// Adds a model the first time it is seen.
-    pub fn add(&mut self, id: ModelId, model: &Model) {
-        if self.parts.contains_key(&id) {
-            return;
+    /// Uploads new models and makes room where others are gone.
+    pub fn update(&mut self, gpu: &Gpu, models: &Models) {
+        let used: HashSet<ModelKey> =
+            models.values().map(|stored| stored.model.key()).collect();
+        let gone = self.meshes.extract_if(|key, _| !used.contains(key));
+        for (_, mesh) in gone {
+            self.vertices.remove(mesh.vertices);
+            self.indices.remove(mesh.indices);
         }
-        let parts = model.parts().iter().map(|part| self.append(part)).collect();
-        self.parts.insert(id, parts);
-        self.buffers = None;
+        for stored in models.values() {
+            if !self.meshes.contains_key(&stored.model.key()) {
+                self.add(gpu, &stored.model);
+            }
+        }
+    }
+
+    pub fn bind(&self, pass: &mut wgpu::RenderPass) {
+        pass.set_vertex_buffer(0, self.vertices.buffer.slice(..));
+        let indices = self.indices.buffer.slice(..);
+        pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
     }
 
     /// Draws one part. The shader finds its item through the instance index.
     pub fn draw(&self, pass: &mut wgpu::RenderPass, draw: &Draw) {
-        let parts = self.parts.get(&draw.model);
-        if let Some(part) = parts.and_then(|parts| parts.get(draw.part)) {
+        let mesh = self.meshes.get(&draw.model);
+        if let Some(part) = mesh.and_then(|mesh| mesh.parts.get(draw.part)) {
             let item = draw.item..draw.item + 1;
             pass.draw_indexed(part.indices.clone(), part.first_vertex, item);
         }
     }
 
-    /// The shared buffers, if every model added so far is in them.
-    pub fn uploaded(&self) -> Option<&MeshBuffers> {
-        self.buffers.as_ref()
-    }
-
-    /// Uploads whatever was added since the last call.
-    pub fn upload(&mut self, gpu: &Gpu) {
-        self.buffers.get_or_insert_with(|| MeshBuffers {
-            vertices: filled_buffer(gpu, &self.vertices, wgpu::BufferUsages::VERTEX),
-            indices: filled_buffer(gpu, &self.indices, wgpu::BufferUsages::INDEX),
+    fn add(&mut self, gpu: &Gpu, model: &Model) {
+        let parts = model.parts();
+        let all_vertices = parts.iter().flat_map(|part| &part.vertices);
+        let vertices: Vec<PackedVertex> = all_vertices.map(packed).collect();
+        let indices: Vec<u32> = parts
+            .iter()
+            .flat_map(|part| part.indices.iter().copied())
+            .collect();
+        let vertices = self.vertices.add(gpu, &vertices);
+        let indices = self.indices.add(gpu, &indices);
+        let mut next = (vertices.start, indices.start);
+        let parts = parts.iter().map(|part| {
+            let (first_vertex, first_index) = next;
+            let last_index = first_index + part.indices.len() as u32;
+            next = (first_vertex + part.vertices.len() as u32, last_index);
+            PartRange {
+                indices: first_index..last_index,
+                first_vertex: first_vertex as i32,
+            }
         });
-    }
-
-    fn append(&mut self, part: &Part) -> PartRange {
-        let first_vertex = self.vertices.len() as i32;
-        let first_index = self.indices.len() as u32;
-        self.vertices.extend(part.vertices.iter().map(packed));
-        self.indices.extend(&part.indices);
-        PartRange {
-            indices: first_index..self.indices.len() as u32,
-            first_vertex,
-        }
+        let mesh = Mesh {
+            parts: parts.collect(),
+            vertices,
+            indices,
+            _model: model.clone(),
+        };
+        self.meshes.insert(model.key(), mesh);
     }
 }
 
@@ -124,20 +136,4 @@ fn packed(vertex: &Vertex) -> PackedVertex {
         joints: vertex.joints,
         weights: vertex.weights,
     }
-}
-
-pub(super) fn filled_buffer<T: Pod>(
-    gpu: &Gpu,
-    contents: &[T],
-    usage: wgpu::BufferUsages,
-) -> wgpu::Buffer {
-    let bytes: &[u8] = bytemuck::cast_slice(contents);
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("meshes"),
-        size: bytes.len().max(size_of::<PackedVertex>()) as u64,
-        usage: usage | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    gpu.queue.write_buffer(&buffer, 0, bytes);
-    buffer
 }

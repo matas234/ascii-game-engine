@@ -1,18 +1,19 @@
 mod portraits;
 
 use glam::{Affine3A, Mat4, Vec3};
+use slotmap::Key;
 
 use super::frame_layout::{
     FrameUniform, ItemRecord, JointRecord, LightRecord, MOST_FIELD_AREAS, MOST_MIRRORS,
-    MaterialRecord, NO_JOINTS, rows,
+    MaterialRecord, NO_JOINTS, WindRecord, rows,
 };
 use super::glyph_grid::GridView;
 use super::shadow::ShadowView;
 use super::texture_pool::TexturePool;
-use crate::asset::{JointPose, Rig};
+use crate::asset::{JointPose, ModelKey, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
-    Camera, Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View,
+    Camera, Light, LightPlace, MirrorPlane, Object, ObjectId, Role, StoredModel, View,
     World,
 };
 use crate::ui::Rect;
@@ -55,7 +56,7 @@ pub(crate) struct PortraitDraws {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Draw {
     pub item: u32,
-    pub model: ModelId,
+    pub model: ModelKey,
     pub part: usize,
     pub kind: usize,
 }
@@ -67,11 +68,11 @@ pub(crate) struct Capacities {
     pub anchors: u32,
 }
 
-/// An object ready to be drawn, once for itself and once for each mirror.
+/// An object ready to be drawn, once for itself and once for each mirror. Its place is
+/// local to the view.
 struct Placed<'a> {
     stored: &'a StoredModel,
     textures: &'a TexturePool,
-    model: ModelId,
     matrix: Affine3A,
     origin: Vec3,
     role: Role,
@@ -148,11 +149,11 @@ impl FrameScene {
         view: &View,
         between: f32,
     ) {
-        let visible = world.objects().values().filter(|object| object.visible);
-        let placed: Vec<Placed> = (0..)
-            .zip(visible)
-            .filter_map(|(number, object)| {
+        let visible = world.objects().iter().filter(|(_, object)| object.visible);
+        let placed: Vec<Placed> = visible
+            .filter_map(|(id, object)| {
                 let stored = world.models().get(object.model)?;
+                let number = number_of(id);
                 Some(self.place((object, stored, number), textures, view, between))
             })
             .collect();
@@ -180,8 +181,9 @@ impl FrameScene {
         between: f32,
     ) -> Placed<'a> {
         let mut transform = object.between(between);
+        transform.position = view.local(transform.position);
         if object.role == Role::Actor {
-            transform.position = view.snapped(transform.position);
+            transform.position = view.local_snapped(transform.position);
         }
         let first_joint = match stored.model.rig() {
             Some(rig) => self.add_joints(rig, &object.pose(rig, between)),
@@ -190,7 +192,6 @@ impl FrameScene {
         Placed {
             stored,
             textures,
-            model: object.model,
             matrix: transform.matrix(),
             origin: transform.position,
             role: object.role,
@@ -267,7 +268,7 @@ impl FrameScene {
         });
         Draw {
             item,
-            model: object.model,
+            model: object.stored.model.key(),
             part,
             kind: self.materials[material].kind as usize,
         }
@@ -284,7 +285,7 @@ impl FrameScene {
             Role::Scenery => self.scenery_grid,
             Role::Actor => {
                 let origin = reflection.transform_point3(object.origin);
-                view.to_pixels(origin).round().as_ivec2().to_array()
+                view.local_to_pixels(origin).round().as_ivec2().to_array()
             }
         }
     }
@@ -326,10 +327,10 @@ impl FrameScene {
 
 impl Placed<'_> {
     fn is_seen(&self, reflection: &Affine3A, view: &View) -> bool {
-        let bounds = self.stored.bounds;
+        let bounds = self.stored.model.bounds();
         let matrix = *reflection * self.matrix;
         let scale = self.matrix.x_axis.length();
-        view.sees(
+        view.sees_local(
             matrix.transform_point3(bounds.centre),
             bounds.radius * scale,
         )
@@ -337,7 +338,7 @@ impl Placed<'_> {
 
     /// Whether any of the object is on the side of a mirror that it shows.
     fn is_before(&self, mirror: &MirrorPlane) -> bool {
-        let bounds = self.stored.bounds;
+        let bounds = self.stored.model.bounds();
         let centre = self.matrix.transform_point3(bounds.centre);
         let radius = bounds.radius * self.matrix.x_axis.length();
         (centre - mirror.point).dot(mirror.normal) > -radius
@@ -352,6 +353,12 @@ impl Placed<'_> {
             normal: normal.normalize_or(Vec3::Z),
         })
     }
+}
+
+/// Stays with an object as others come and go, because shaders pick characters by it.
+fn number_of(object: ObjectId) -> u32 {
+    // The low half is the object's place in the slot map.
+    object.data().as_ffi() as u32
 }
 
 fn light_position(world: &World, light: &Light, between: f32) -> Option<Vec3> {
@@ -373,7 +380,7 @@ fn uniform(
 ) -> FrameUniform {
     // How far depth moves over one metre into the screen, at the focus.
     let depth_at = |point: Vec3| view.projection.project_point3(point).z;
-    let focus = camera.focus;
+    let focus = view.local(camera.focus);
     let depth_per_metre = depth_at(focus + view.axes.forward) - depth_at(focus);
     FrameUniform {
         view_projection: view.projection,
@@ -385,7 +392,7 @@ fn uniform(
         pixels_per_metre: view.pixels_per_metre,
         forward: view.axes.forward,
         depth_per_metre,
-        eye: view.eye,
+        eye: view.local(view.eye),
         light_count: 0,
         sun_direction: world.sky.sun_direction.normalize_or(Vec3::NEG_Z),
         glyph_capacity: capacities.glyphs,
@@ -396,11 +403,14 @@ fn uniform(
         ground_ambient: world.sky.ground_ambient,
         orthographic: view.orthographic.into(),
         size: view.size,
-        wind: world.wind.to_array(),
+        padding: [0; 2],
+        origin: view.origin,
+        more_padding: 0,
+        wind: WindRecord::new(&world.wind, world.gust_drift_between(between)),
         mirror_planes: [[0.0; 4]; MOST_MIRRORS],
         field_areas: [[0.0; 4]; MOST_FIELD_AREAS],
     }
 }
 
 // The layouts promise this; a mismatch would scramble every shader's input.
-const _: () = assert!(size_of::<FrameUniform>() == 3 * size_of::<Mat4>() + 144 + 320);
+const _: () = assert!(size_of::<FrameUniform>() == 3 * size_of::<Mat4>() + 192 + 320);

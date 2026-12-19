@@ -5,7 +5,9 @@ fn displace(vertex: Vertex, settings: Settings) -> Vertex {
     let hang = vertex.uv.y;
     let wave = sin(hang * 2.6 - frame.seconds * 2.1 + vertex.position.x * 1.7
         + vertex.position.y * 1.3);
-    let gust = 0.3 + length(wind_at(vertex.position.xy));
+    let wind = length(wind_at(vertex.position.xy));
+    // Levels off, so a storm does not tear the cloth away.
+    let gust = 0.3 + wind / (1.0 + wind * 0.2);
     out.position += vertex.normal * wave * hang * gust * settings.flutter;
     return out;
 }

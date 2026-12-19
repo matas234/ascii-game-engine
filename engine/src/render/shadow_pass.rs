@@ -1,7 +1,7 @@
 use super::frame_scene::Draw;
 use super::gpu::Gpu;
 use super::kinds::KindStore;
-use super::mesh_pool::{MeshBuffers, MeshPool};
+use super::mesh_pool::MeshPool;
 use super::shadow::{SHADOW_FORMAT, SHADOW_MAP_SIDE};
 
 /// Draws the world's depth as the sun sees it.
@@ -44,7 +44,7 @@ impl ShadowPass {
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::BindGroup,
         kinds: &KindStore,
-        (pool, buffers): (&MeshPool, &MeshBuffers),
+        pool: &MeshPool,
         draws: &[Draw],
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -60,7 +60,7 @@ impl ShadowPass {
             ..Default::default()
         });
         pass.set_bind_group(0, frame, &[]);
-        buffers.bind(&mut pass);
+        pool.bind(&mut pass);
         for draw in draws {
             pass.set_pipeline(&kinds.get(draw.kind).shadow);
             pool.draw(&mut pass, draw);

@@ -18,6 +18,7 @@ mod halo_pass;
 mod kinds;
 mod mesh_pool;
 mod pipelines;
+mod pooled_buffer;
 mod readback;
 mod renderer;
 mod shader_modules;

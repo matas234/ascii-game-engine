@@ -10,12 +10,13 @@ slotmap::new_key_type! {
     pub struct ObjectId;
 }
 
-/// A model placed in the world.
+/// A model placed in a world. Objects of a `Level` have the `Model` itself, because a
+/// level knows no ids of a world.
 #[derive(Clone, Debug)]
-pub struct Object {
+pub struct Object<M = ModelId> {
     pub transform: Transform,
     pub visible: bool,
-    pub(crate) model: ModelId,
+    pub(crate) model: M,
     pub(crate) role: Role,
     pub(crate) animation: Option<Animation>,
     previous: Transform,
@@ -30,18 +31,18 @@ pub(crate) enum Role {
     Actor,
 }
 
-impl Object {
+impl<M> Object<M> {
     /// Something that stays put, such as a floor or a tree.
-    pub fn scenery(model: ModelId) -> Self {
+    pub fn scenery(model: M) -> Self {
         Self::new(model, Role::Scenery)
     }
 
     /// Something that moves.
-    pub fn actor(model: ModelId) -> Self {
+    pub fn actor(model: M) -> Self {
         Self::new(model, Role::Actor)
     }
 
-    fn new(model: ModelId, role: Role) -> Self {
+    fn new(model: M, role: Role) -> Self {
         Self {
             transform: Transform::default(),
             visible: true,
@@ -50,6 +51,22 @@ impl Object {
             animation: None,
             previous: Transform::default(),
         }
+    }
+
+    /// The same object in a place that knows the model by another name.
+    pub(crate) fn with_model<N>(&self, model: N) -> Object<N> {
+        Object {
+            transform: self.transform,
+            visible: self.visible,
+            model,
+            role: self.role,
+            animation: self.animation.clone(),
+            previous: self.previous,
+        }
+    }
+
+    pub(crate) fn become_actor(&mut self) {
+        self.role = Role::Actor;
     }
 
     pub fn placed(self, transform: Transform) -> Self {

@@ -186,11 +186,12 @@ pub(crate) fn fullscreen(
     })
 }
 
-/// Writes depth over the whole target, whatever was there.
+/// Writes depth over the whole target, whatever was there. Leaves `colours` alone.
 pub(crate) fn halo(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
+    colours: &[Option<wgpu::ColorTargetState>],
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("halo"),
@@ -214,7 +215,7 @@ pub(crate) fn halo(
             module,
             entry_point: Some("halo_main"),
             compilation_options: Default::default(),
-            targets: &[],
+            targets: colours,
         }),
         multiview_mask: None,
         cache: None,

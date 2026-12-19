@@ -69,7 +69,8 @@ rate is no measure, because the driver caps it.
 - **Panels** are made by updates, so `Offscreen::draw` before the first one shows none.
 - **Fields** only advance when a frame is drawn. `Offscreen::update` alone leaves them
   still; `Offscreen::play` draws.
-- **`cast_ray`** finds nothing before the first update.
+- **Local points**: places near the camera count from `View::origin` in the matrices, items
+  and mirrors of a frame. `f32` is too coarse for them far out. Use `View::local`.
 - **`.blend` files** are built by the `.py` beside them. Edit the script and run
   `blender --background --factory-startup --python FILE`. First check that the `.blend`
   has no changes of its own in git.
@@ -79,4 +80,4 @@ rate is no measure, because the driver caps it.
 # Git
 
 - Small commits with short, plain subjects. Push only when asked.
-- Never commit `REF1.mp4` and `REF2.mp4`. They are reference videos for the look.
+- Never commit `REF1.mp4`, `REF2.mp4` and `grass_ref.mp4`. They are reference videos for the look.

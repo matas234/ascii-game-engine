@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
-use slotmap::SlotMap;
 
+use super::registry::Registry;
 use crate::asset::{Model, Vertex};
 use crate::glyph::CellSize;
 use crate::material::{Settings, Shader};
@@ -34,34 +35,88 @@ pub struct Root {
     pub colour: Vec3,
 }
 
+#[derive(Clone)]
 pub(crate) struct StoredSwarm {
-    pub roots: Arc<[Root]>,
+    /// Shared by the copies of a level.
+    pub roots: Arc<[PackedRoot]>,
+    /// Where the roots count from.
+    pub place: Vec3,
     pub shader: Shader,
     pub settings_wgsl: String,
     pub settings: Vec<u32>,
     pub size: CellSize,
 }
 
-#[derive(Default)]
-pub struct Swarms {
-    swarms: SlotMap<SwarmId, StoredSwarm>,
+/// A root as shaders read it: `StoredRoot` in `shaders/swarm.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct PackedRoot {
+    position: Vec3,
+    colour: [u8; 4],
+    normal: Vec3,
+    padding: u32,
 }
 
-impl Swarms {
-    pub fn add<R: SwarmRule>(&mut self, roots: Vec<Root>, rule: R) -> SwarmId {
+impl PackedRoot {
+    fn new(root: &Root) -> Self {
+        let colour = (root.colour.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round();
+        Self {
+            position: root.position,
+            colour: [colour.x as u8, colour.y as u8, colour.z as u8, 255],
+            normal: root.normal,
+            padding: 0,
+        }
+    }
+}
+
+impl StoredSwarm {
+    pub fn new<R: SwarmRule>(roots: &[Root], rule: &R) -> Self {
         let mut settings = Vec::with_capacity(R::WORDS);
         rule.write(&mut settings);
-        self.swarms.insert(StoredSwarm {
-            roots: Arc::from(roots),
+        Self {
+            roots: roots.iter().map(PackedRoot::new).collect(),
+            place: Vec3::ZERO,
             shader: R::SHADER,
             settings_wgsl: R::wgsl(),
             settings,
             size: rule.size(),
-        })
+        }
+    }
+
+    pub fn moved(self, by: Vec3) -> Self {
+        let place = self.place + by;
+        Self { place, ..self }
+    }
+}
+
+#[derive(Default)]
+pub struct Swarms {
+    swarms: Registry<SwarmId, StoredSwarm>,
+}
+
+impl Swarms {
+    pub fn add<R: SwarmRule>(&mut self, roots: Vec<Root>, rule: R) -> SwarmId {
+        self.swarms.insert(StoredSwarm::new(&roots, &rule))
+    }
+
+    pub(super) fn add_stored(&mut self, swarm: StoredSwarm) {
+        self.swarms.insert(swarm);
     }
 
     pub fn remove(&mut self, id: SwarmId) {
         self.swarms.remove(id);
+    }
+
+    pub(super) fn start_list(&mut self) {
+        self.swarms.start_list();
+    }
+
+    pub(super) fn end_list(&mut self) -> Vec<SwarmId> {
+        self.swarms.end_list()
+    }
+
+    pub(crate) fn contains(&self, id: SwarmId) -> bool {
+        self.swarms.contains_key(id)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (SwarmId, &StoredSwarm)> {
@@ -70,7 +125,7 @@ impl Swarms {
 }
 
 /// Repeatable random numbers from 0 to 1 (the splitmix64 generator).
-struct Random(u64);
+pub(super) struct Random(pub u64);
 
 impl Random {
     fn next(&mut self) -> f32 {
@@ -107,22 +162,31 @@ impl Root {
         seed: u64,
     ) -> Vec<Self> {
         let mut random = Random(seed);
-        let matrix = transform.matrix();
-        let in_world = |mut vertex: Vertex| {
-            vertex.position = matrix.transform_point3(vertex.position);
-            vertex.normal = transform.rotation * vertex.normal;
-            vertex
-        };
-        model
-            .parts()
-            .iter()
-            .filter(|part| part.material == material)
-            .flat_map(|part| part.triangles())
-            .flat_map(|triangle| {
-                on_triangle(triangle.map(in_world), per_square_metre, &mut random)
-            })
-            .collect()
+        scattered(model, material, transform, per_square_metre, &mut random)
     }
+}
+
+pub(super) fn scattered(
+    model: &Model,
+    material: &str,
+    transform: &Transform,
+    per_square_metre: f32,
+    random: &mut Random,
+) -> Vec<Root> {
+    let matrix = transform.matrix();
+    let in_world = |mut vertex: Vertex| {
+        vertex.position = matrix.transform_point3(vertex.position);
+        vertex.normal = transform.rotation * vertex.normal;
+        vertex
+    };
+    let parts = model.parts().iter();
+    parts
+        .filter(|part| part.material == material)
+        .flat_map(|part| part.triangles())
+        .flat_map(|triangle| {
+            on_triangle(triangle.map(in_world), per_square_metre, random)
+        })
+        .collect()
 }
 
 fn on_triangle(

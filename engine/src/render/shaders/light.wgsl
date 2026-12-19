@@ -53,7 +53,7 @@ fn metres_hidden(point: vec3f) -> f32 {
 
 fn sun_shadow(position: vec3f, normal: vec3f) -> f32 {
     let lifted = position + normal * frame.shadow_texel * 1.5;
-    let at = frame.shadow_projection * vec4f(lifted, 1.0);
+    let at = frame.shadow_projection * vec4f(lifted - frame.origin, 1.0);
     let uv = at.xy * vec2f(0.5, -0.5) + 0.5;
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
         return 1.0;

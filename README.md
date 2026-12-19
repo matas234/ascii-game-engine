@@ -32,13 +32,14 @@ cargo run --release -p game
 | W A S D | walk, with Shift to run |
 | Space | jump |
 | F or left click | swing the sword |
+| G | change the wind |
 | Q E | turn the camera |
 | Mouse wheel | zoom |
 | F11 | fullscreen |
 | Escape | quit |
 
 Wade into the pond, push the crates or jump on them, look in the chapel's mirror, and go near the
-dragon.
+dragon. The door in the small crypt beside the path leads down to a dungeon.
 
 ## Write a game
 

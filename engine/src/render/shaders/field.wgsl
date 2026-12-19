@@ -28,6 +28,13 @@ fn neighbour(at: vec2i, offset: vec2i) -> vec4f {
     return cell_at(at + offset);
 }
 
+// The point on the ground under the middle of a cell.
+fn ground_at(at: vec2i) -> vec2f {
+    let area = frame.field_areas[field_step.layer];
+    let uv = (vec2f(at) + 0.5) / vec2f(textureDimensions(field_layers).xy);
+    return mix(area.xy, area.zw, uv);
+}
+
 @compute @workgroup_size(8, 8)
 fn step_main(@builtin(global_invocation_id) id: vec3u) {
     let at = vec2i(id.xy);
@@ -38,9 +45,7 @@ fn step_main(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(8, 8)
 fn stamp_main(@builtin(global_invocation_id) id: vec3u) {
     let at = vec2i(id.xy);
-    let area = frame.field_areas[field_step.layer];
-    let uv = (vec2f(id.xy) + 0.5) / vec2f(textureDimensions(field_layers).xy);
-    let ground = mix(area.xy, area.zw, uv);
+    let ground = ground_at(at);
     var value = cell_at(at);
     for (var i = 0u; i < field_step.stamp_count; i++) {
         let away = distance(ground, stamps[i].position) / stamps[i].radius;

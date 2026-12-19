@@ -14,6 +14,8 @@ use crate::ui::{PlacedPortrait, Portrait, Rect};
 
 /// The share of a portrait that its object fills.
 const FILLED: f32 = 0.92;
+/// Portraits are numbered after any object that a world has room for.
+const FIRST_NUMBER: u32 = 1 << 29;
 
 impl FrameScene {
     /// `corner` is the screen's top left corner in the picture.
@@ -30,8 +32,7 @@ impl FrameScene {
         }
         let first_material = self.materials.len() as u32;
         self.add_full_size_materials(world);
-        let first_number = world.objects().len() as u32;
-        for (number, placed) in (first_number..).zip(portraits) {
+        for (number, placed) in (FIRST_NUMBER..).zip(portraits) {
             let picture = Rect::at(IVec2::ZERO, size_of(&self.view));
             let moved = |area: Rect| Rect {
                 low: area.low + corner.as_ivec2(),
@@ -73,7 +74,8 @@ impl FrameScene {
         let object = world.object(portrait.object)?;
         let stored = world.models().get(object.model)?;
         let middle = (area.low + area.high).as_vec2() / 2.0;
-        let origin = self.view.point_under(middle, self.camera.focus);
+        let focus = self.view.local(self.camera.focus);
+        let origin = self.view.local_under(middle, focus);
         let first_joint = match stored.model.rig() {
             Some(rig) => self.add_joints(rig, &object.pose(rig, between)),
             None => NO_JOINTS,
@@ -81,7 +83,6 @@ impl FrameScene {
         Some(Placed {
             stored,
             textures,
-            model: object.model,
             matrix: portrait_matrix(portrait, stored, &self.view, area, origin),
             origin,
             role: Role::Actor,
@@ -131,11 +132,12 @@ fn portrait_matrix(
         ..Camera::default()
     };
     let turned = basis(&view.axes) * basis(&camera.axes()).transpose();
-    let size = fitting_zoom(portrait, stored.bounds.size, area.size().as_vec2());
+    let size =
+        fitting_zoom(portrait, stored.model.bounds().size, area.size().as_vec2());
     let scale = Vec3::splat(size / view.pixels_per_metre);
     Affine3A::from_scale_rotation_translation(scale, Quat::from_mat3(&turned), middle)
         * Affine3A::from_rotation_z(portrait.turn)
-        * Affine3A::from_translation(-stored.bounds.centre)
+        * Affine3A::from_translation(-stored.model.bounds().centre)
 }
 
 fn basis(axes: &ViewAxes) -> Mat3 {

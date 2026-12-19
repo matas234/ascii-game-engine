@@ -1,5 +1,8 @@
 //! Draws small worlds without a window and looks at the pixels. Needs a graphics card.
 
+#[path = "rendering/levels.rs"]
+mod levels;
+
 use std::error::Error;
 use std::sync::Arc;
 
@@ -49,6 +52,25 @@ struct Scaled {
 
 impl SwarmRule for Scaled {
     const SHADER: Shader = shader!("tests/shaders/scaled.wgsl");
+}
+
+#[derive(Settings)]
+struct Leaf {
+    give: f32,
+}
+
+impl SwarmRule for Leaf {
+    const SHADER: Shader = shader!("tests/shaders/leaf.wgsl");
+}
+
+/// Stands a little in front of its root.
+#[derive(Settings)]
+struct Cover {
+    solid: u32,
+}
+
+impl SwarmRule for Cover {
+    const SHADER: Shader = shader!("tests/shaders/cover.wgsl");
 }
 
 #[derive(Settings)]
@@ -378,6 +400,50 @@ fn a_glyph_can_set_its_scale() -> TestResult {
     assert!(check(half, 0.5), "{half:?} from {usual:?}");
     assert!(check(double, 2.0), "{double:?} from {usual:?}");
     assert_eq!(drawn(0.0)?, [0, 0]);
+    Ok(())
+}
+
+#[test]
+fn only_solid_glyphs_hide_what_is_behind_them() -> TestResult {
+    let red_pixels = |solid: u32| -> Result<usize, OffscreenError> {
+        let mut stage = Offscreen::new(SIZE, |world| {
+            let roots = Root::in_box(Vec3::ZERO, Vec3::ZERO, 1, 1);
+            world.swarms.add(roots.clone(), Spark { colour: Vec3::X });
+            world.swarms.add(roots, Cover { solid });
+            Ok(Still)
+        })?;
+        let shown = picture(&mut stage)?;
+        assert!(shown.pixels().any(|pixel| pixel.0[1] > 60));
+        Ok(shown.pixels().filter(|pixel| pixel.0[0] > 60).count())
+    };
+    assert!(red_pixels(0)? > 5);
+    assert_eq!(red_pixels(1)?, 0);
+    Ok(())
+}
+
+#[test]
+fn an_even_wind_blows_as_far_as_it_is_strong() -> TestResult {
+    let leftmost = |strength: f32| -> Result<u32, Box<dyn Error + Send + Sync>> {
+        let mut stage = Offscreen::new(SIZE, |world| {
+            let right = world.camera.axes().right;
+            world.wind = Wind {
+                direction: right.y.atan2(right.x),
+                strength,
+                gusts: 0.0,
+                volatility: 0.0,
+                ..Wind::default()
+            };
+            let roots = Root::in_box(Vec3::ZERO, Vec3::ZERO, 1, 1);
+            world.swarms.add(roots, Leaf { give: 0.1 });
+            Ok(Still)
+        })?;
+        let shown = picture(&mut stage)?;
+        let lit = shown.enumerate_pixels().filter(|(.., pixel)| is_lit(pixel));
+        Ok(lit.map(|(x, ..)| x).min().ok_or("nothing is lit")?)
+    };
+    let moved = leftmost(5.0)?.abs_diff(leftmost(0.0)?);
+    // 5 m/s times 0.1 is half a metre, at 64 pixels to a metre.
+    assert!(moved.abs_diff(32) <= 1, "{moved}");
     Ok(())
 }
 

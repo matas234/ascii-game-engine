@@ -43,21 +43,21 @@ fn unpack_hdr(packed: u32) -> vec3f {
     return vec3f(mantissas) * exp2(f32(packed >> 27u) - 24.0);
 }
 
-@vertex
-fn vertex_main(
-    @builtin(vertex_index) vertex: u32,
-    @builtin(instance_index) batch: u32,
-) -> TextVaryings {
-    let placed = placed_glyphs[batch * GLYPHS_IN_BATCH + vertex / 4u];
+fn glyph_at(vertex: u32, batch: u32) -> PlacedGlyph {
+    return placed_glyphs[batch * GLYPHS_IN_BATCH + vertex / 4u];
+}
+
+// One corner of a glyph's quad, which reaches `gap` pixels past its ink.
+fn corner_of(placed: PlacedGlyph, vertex: u32, gap: f32) -> TextVaryings {
     let character = placed.shape & 1023u;
     let layer = (placed.shape >> 10u) & 3u;
-    let turn = f32(placed.shape >> 16u) / 65535.0 * 6.2831853;
+    let turn = unpack_turn(placed.shape);
     let scale = unpack_scale(placed.shape);
     let size = info.sizes[layer];
     // Half a pixel more on each side leaves room for the smooth edges of a turned glyph.
     let is_exact = turn == 0.0 && scale == 1.0
         && all(fract(placed.position) == vec2f(0.0));
-    let room = select(1.0 / scale, 0.0, is_exact);
+    let room = select(1.0 / scale, 0.0, is_exact) + 2.0 * gap / scale;
     let ink = ink_boxes[layer * 1024u + character];
     let side = vec2f(vec2u(vertex & 1u, (vertex >> 1u) & 1u));
     let corner = mix(ink.xy, ink.zw, side) - size.cell / 2.0 + (side - 0.5) * room;
@@ -87,6 +87,44 @@ fn vertex_main(
     // upright and on whole pixels. Others look sharper a little above it.
     out.level = select(max(1.4 - log2(scale), 0.0), 2.0, is_exact);
     return out;
+}
+
+@vertex
+fn vertex_main(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) batch: u32,
+) -> TextVaryings {
+    return corner_of(glyph_at(vertex, batch), vertex, 0.0);
+}
+
+// Solid glyphs first go into the depth alone, a little behind themselves so that they
+// do not hide their own ink.
+@vertex
+fn solid_vertex_main(
+    @builtin(vertex_index) vertex: u32,
+    @builtin(instance_index) batch: u32,
+) -> TextVaryings {
+    const GAP_PIXELS = 1.0;
+    const BEHIND_METRES = 0.02;
+    let placed = glyph_at(vertex, batch);
+    if !is_solid(placed.shape) {
+        // All corners in one point draw nothing.
+        return TextVaryings();
+    }
+    var out = corner_of(placed, vertex, GAP_PIXELS);
+    out.clip.z = saturate(out.clip.z + BEHIND_METRES * frame.depth_per_metre);
+    return out;
+}
+
+@fragment
+fn solid_main(in: TextVaryings) {
+    // At one texel to a pixel the ink's edge is soft, which leaves a thin dark gap.
+    const SOFT_LEVEL = 2.0;
+    const LEAST_INK = 0.03;
+    let uv = in.texel / vec2f(textureDimensions(atlas));
+    if textureSampleLevel(atlas, linear_sampler, uv, in.layer, SOFT_LEVEL).r < LEAST_INK {
+        discard;
+    }
 }
 
 @fragment

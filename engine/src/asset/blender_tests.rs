@@ -1,7 +1,8 @@
 use glam::Vec3;
 
+use super::Model;
 use super::blender::find_blender;
-use super::{Level, Model};
+use crate::scene::Level;
 
 const MAKE_SCENE: &str = r#"
 import bpy
@@ -52,5 +53,5 @@ fn blend_level_has_marker_with_properties() {
     let marker = level.marker("spawn").unwrap();
     assert!((marker.transform.position - Vec3::new(4.0, 5.0, 6.0)).length() < 1e-4);
     assert_eq!(marker.properties.number("power"), Ok(3.0));
-    assert_eq!(level.objects.len(), 1);
+    assert!(level.piece("Cube").is_some());
 }

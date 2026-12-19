@@ -1,6 +1,7 @@
 use rapier3d::prelude::{ColliderBuilder, SharedShape, TriMeshFlags, Vector};
 
 use super::convert::to_rapier;
+use super::water::Hollow;
 use crate::asset::Model;
 
 /// How an object takes part in physics.
@@ -42,21 +43,43 @@ pub enum BodyError {
 /// The gap a character keeps to everything, which keeps its movement stable.
 pub(super) const CHARACTER_GAP: f32 = 0.02;
 
-impl Body {
+/// A body with its shape worked out, which is the slow part. Clones share the shape.
+#[derive(Clone)]
+pub(crate) struct BuiltBody {
     /// `None` if nothing can ever touch the body.
-    pub(super) fn collider(
+    pub(super) collider: Option<ColliderBuilder>,
+    pub(super) mover: Mover,
+}
+
+/// What moves a body.
+#[derive(Clone)]
+pub(super) enum Mover {
+    Nothing,
+    Forces(Hollow),
+    Walking(Capsule),
+}
+
+impl Body {
+    pub(crate) fn build(
         &self,
         model: &Model,
         scale: f32,
-    ) -> Result<Option<ColliderBuilder>, BodyError> {
-        match *self {
-            Self::Solid { passable } => triangles(model, scale, passable),
+    ) -> Result<BuiltBody, BodyError> {
+        let (collider, mover) = match *self {
+            Self::Solid { passable } => {
+                (triangles(model, scale, passable)?, Mover::Nothing)
+            }
             Self::Moving { shape, kilograms } => {
                 let collider = shape.collider(model, scale)?;
-                Ok(Some(collider.mass(kilograms).friction(0.6)))
+                let collider = collider.mass(kilograms).friction(0.6);
+                let hollow = Hollow::of(&collider.build());
+                (Some(collider), Mover::Forces(hollow))
             }
-            Self::Character(capsule) => Ok(Some(capsule.collider())),
-        }
+            Self::Character(capsule) => {
+                (Some(capsule.collider()), Mover::Walking(capsule))
+            }
+        };
+        Ok(BuiltBody { collider, mover })
     }
 }
 
