@@ -60,6 +60,16 @@ impl SwarmRule for Leaf {
     const SHADER: Shader = shader!("tests/shaders/leaf.wgsl");
 }
 
+/// Stands a little in front of its root.
+#[derive(Settings)]
+struct Cover {
+    solid: u32,
+}
+
+impl SwarmRule for Cover {
+    const SHADER: Shader = shader!("tests/shaders/cover.wgsl");
+}
+
 #[derive(Settings)]
 struct Puff;
 
@@ -387,6 +397,24 @@ fn a_glyph_can_set_its_scale() -> TestResult {
     assert!(check(half, 0.5), "{half:?} from {usual:?}");
     assert!(check(double, 2.0), "{double:?} from {usual:?}");
     assert_eq!(drawn(0.0)?, [0, 0]);
+    Ok(())
+}
+
+#[test]
+fn only_solid_glyphs_hide_what_is_behind_them() -> TestResult {
+    let red_pixels = |solid: u32| -> Result<usize, OffscreenError> {
+        let mut stage = Offscreen::new(SIZE, |world| {
+            let roots = Root::in_box(Vec3::ZERO, Vec3::ZERO, 1, 1);
+            world.swarms.add(roots.clone(), Spark { colour: Vec3::X });
+            world.swarms.add(roots, Cover { solid });
+            Ok(Still)
+        })?;
+        let shown = picture(&mut stage)?;
+        assert!(shown.pixels().any(|pixel| pixel.0[1] > 60));
+        Ok(shown.pixels().filter(|pixel| pixel.0[0] > 60).count())
+    };
+    assert!(red_pixels(0)? > 5);
+    assert_eq!(red_pixels(1)?, 0);
     Ok(())
 }
 

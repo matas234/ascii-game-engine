@@ -34,7 +34,7 @@ fn place(root: Root, settings: Settings) -> vec3f {
 fn glyph(mote: Mote, settings: Settings) -> Glyph {
     let root = mote.root;
     let grown = growth(root, settings);
-    if grown <= 0.0 {
+    if grown <= 0.0 || is_covered(root) {
         return no_glyph();
     }
     let ground = root.position.xy;
@@ -46,5 +46,6 @@ fn glyph(mote: Mote, settings: Settings) -> Glyph {
     var blade = glyph_of('|', colour * light * shade);
     blade.turn = turn_along(lean(root, settings));
     blade.scale = grown * mix(0.8, 1.45, root.seed);
+    blade.solid = true;
     return blade;
 }

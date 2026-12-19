@@ -5,11 +5,12 @@ use super::bindings::{Bindings, Slot};
 use super::glyph_maker::{DRAW_BYTES, GlyphMaker};
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
+use super::halo_pass::HaloPass;
 use super::mesh_pool::filled_buffer;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT, Targets};
-use super::ui_layers::UiLayers;
+use super::ui_layers::{MadeGlyphs, UiLayers};
 use crate::glyph::{CellSize, CharacterSet, GlyphAtlas, SizeImage};
 use crate::ui::UiState;
 
@@ -39,6 +40,8 @@ pub(super) struct Shared {
 /// Draws the world's glyphs, then the panels over them.
 pub(crate) struct TextPass {
     pipeline: wgpu::RenderPipeline,
+    /// Puts solid glyphs into the depth, so they hide what is behind them.
+    solid: wgpu::RenderPipeline,
     /// The corners of one batch, two triangles to a glyph.
     indices: wgpu::Buffer,
     shared: Shared,
@@ -60,8 +63,10 @@ impl TextPass {
         origin.write(gpu, &[Vec2::ZERO]);
         let world = bind(gpu, &glyphs.placed, &origin.buffer, &shared);
         let pipeline_layout = layout(&gpu.device, &[frame, &world.layout]);
+        let module = modules.text()?;
         Ok(Self {
-            pipeline: pipeline(gpu, &pipeline_layout, &modules.text()?),
+            pipeline: pipeline(gpu, &pipeline_layout, &module, Step::Ink),
+            solid: pipeline(gpu, &pipeline_layout, &module, Step::Depth),
             indices: batch_indices(gpu),
             world,
             ui: UiLayers::new(gpu, modules, frame, &shared)?,
@@ -86,6 +91,7 @@ impl TextPass {
         frame: &wgpu::BindGroup,
         targets: &Targets,
         glyphs: &GlyphMaker,
+        halo: &HaloPass,
         ui: &UiState,
     ) {
         let colour = wgpu::RenderPassColorAttachment {
@@ -102,19 +108,29 @@ impl TextPass {
             color_attachments: &[Some(colour)],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &targets.glyph_depth,
-                depth_ops: None,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                }),
                 stencil_ops: None,
             }),
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, &self.world.group, &[]);
-        pass.draw_indexed_indirect(&glyphs.text_draws, 0);
-        pass.draw_indexed_indirect(&glyphs.text_draws, DRAW_BYTES);
-        let text = (&self.pipeline, &self.world, &glyphs.text_draws);
-        self.ui.draw(&mut pass, ui.picture(), text, targets.size);
+        for pipeline in [&self.solid, &self.pipeline] {
+            pass.set_pipeline(pipeline);
+            pass.draw_indexed_indirect(&glyphs.text_draws, 0);
+            pass.draw_indexed_indirect(&glyphs.text_draws, DRAW_BYTES);
+        }
+        let made = MadeGlyphs {
+            pipeline: &self.pipeline,
+            glyphs: &self.world,
+            draws: &glyphs.text_draws,
+            halo,
+        };
+        self.ui.draw(&mut pass, ui.picture(), made, targets.size);
     }
 }
 
@@ -168,11 +184,28 @@ pub(super) fn bind(
     )
 }
 
+/// The two times that glyphs are drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Solid ones alone, without colour.
+    Depth,
+    Ink,
+}
+
 fn pipeline(
     gpu: &Gpu,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
+    step: Step,
 ) -> wgpu::RenderPipeline {
+    let (vertex, fragment, write_mask) = match step {
+        Step::Depth => (
+            "solid_vertex_main",
+            "solid_main",
+            wgpu::ColorWrites::empty(),
+        ),
+        Step::Ink => ("vertex_main", "fragment_main", wgpu::ColorWrites::ALL),
+    };
     let brighter = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
         dst_factor: wgpu::BlendFactor::One,
@@ -183,6 +216,7 @@ fn pipeline(
             color: brighter,
             alpha: brighter,
         }),
+        write_mask,
         ..PICTURE_FORMAT.into()
     };
     gpu.device
@@ -191,14 +225,14 @@ fn pipeline(
             layout: Some(layout),
             vertex: wgpu::VertexState {
                 module,
-                entry_point: Some("vertex_main"),
+                entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: GLYPH_DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
+                depth_write_enabled: Some(step == Step::Depth),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
@@ -206,7 +240,7 @@ fn pipeline(
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fragment_main"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &[Some(target)],
             }),

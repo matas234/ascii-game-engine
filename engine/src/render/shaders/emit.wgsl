@@ -27,7 +27,7 @@ fn emit(glyph: Glyph, position: vec2f, depth: f32, normal: vec3f, size: u32) {
         position + glyph.offset,
         depth,
         pack_hdr(glyph.colour * (1.0 + glyph.glow * GLOW_GAIN)),
-        pack_shape(glyph.character, size, glyph.turn, glyph.scale),
+        pack_shape(glyph, size),
         pack2x16float(plane_slope(normal) * 1024.0),
     );
 }

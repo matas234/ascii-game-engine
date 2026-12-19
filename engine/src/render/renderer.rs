@@ -244,8 +244,9 @@ impl Renderer {
         timer.mark(encoder, "swarms");
         self.halo.encode(encoder, frame, &self.targets);
         timer.mark(encoder, "halo");
+        let halo = &self.halo;
         self.text
-            .encode(encoder, frame, &self.targets, &self.glyphs, ui);
+            .encode(encoder, frame, &self.targets, &self.glyphs, halo, ui);
         timer.mark(encoder, "text");
         self.bloom.encode(encoder, output);
         timer.mark(encoder, "bloom");

@@ -12,6 +12,8 @@ struct Glyph {
     turn: f32,
     // Times its usual size, 0.25 to 3.4 in steps of a fifth. Gone at 0.
     scale: f32,
+    // Hides glyphs behind its ink. Others shine through each other.
+    solid: bool,
 }
 
 struct Ramp {
@@ -25,19 +27,19 @@ struct PlacedGlyph {
     position: vec2f,
     depth: f32,
     colour: u32,
-    // Character in bits 0 to 9, size in 10 and 11, scale in 12 to 15, turn
-    // in the high half.
+    // Character in bits 0 to 9, size in 10 and 11, scale in 12 to 15, solid in 16 and
+    // turn in the rest.
     shape: u32,
     // How depth changes for each pixel right and down.
     slope: u32,
 }
 
 fn no_glyph() -> Glyph {
-    return Glyph(0u, vec3f(0.0), 0.0, vec2f(0.0), 0.0, 1.0);
+    return Glyph(0u, vec3f(0.0), 0.0, vec2f(0.0), 0.0, 1.0, false);
 }
 
 fn glyph_of(character: u32, colour: vec3f) -> Glyph {
-    return Glyph(character, colour, 0.0, vec2f(0.0), 0.0, 1.0);
+    return Glyph(character, colour, 0.0, vec2f(0.0), 0.0, 1.0, false);
 }
 
 // The character a share of the way along a ramp, 0 to 1.
@@ -70,10 +72,18 @@ fn pack_hdr(colour: vec3f) -> u32 {
         | (u32(exponent) << 27u);
 }
 
-fn pack_shape(character: u32, size: u32, turn: f32, scale: f32) -> u32 {
-    let turns = fract(turn / 6.2831853);
-    return (character & 1023u) | (size << 10u) | (pack_scale(scale) << 12u)
-        | (u32(turns * 65535.0) << 16u);
+fn pack_shape(glyph: Glyph, size: u32) -> u32 {
+    let turns = fract(glyph.turn / 6.2831853);
+    return (glyph.character & 1023u) | (size << 10u) | (pack_scale(glyph.scale) << 12u)
+        | (u32(glyph.solid) << 16u) | (u32(turns * 32767.0) << 17u);
+}
+
+fn unpack_turn(shape: u32) -> f32 {
+    return f32(shape >> 17u) / 32767.0 * 6.2831853;
+}
+
+fn is_solid(shape: u32) -> bool {
+    return (shape & 0x10000u) != 0u;
 }
 
 // Quarters of a doubling as a signed number of 4 bits, so 0 is the usual size.

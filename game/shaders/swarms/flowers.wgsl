@@ -25,10 +25,12 @@ fn glyph(mote: Mote, settings: Settings) -> Glyph {
     let root = mote.root;
     let is_middle = root.index % BLOSSOMS == 1u;
     let wide = is_wide(root, settings);
-    if !is_middle && !wide {
+    if (!is_middle && !wide) || is_covered(root) {
         return no_glyph();
     }
     let is_star = is_middle && (wide || flower_seed(root) < 0.65);
     let light = light_at(mote.position, vec3f(0.0, 0.0, 1.0));
-    return glyph_of(select('o', '*', is_star), settings.colour * light);
+    var blossom = glyph_of(select('o', '*', is_star), settings.colour * light);
+    blossom.solid = true;
+    return blossom;
 }

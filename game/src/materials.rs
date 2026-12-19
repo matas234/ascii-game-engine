@@ -221,7 +221,7 @@ pub fn add_level_materials(world: &mut World, ripples: FieldId) {
     };
     let turf = Turf {
         dry: vec3(0.22, 0.2, 0.05),
-        moss: vec3(0.26, 0.38, 0.3),
+        moss: vec3(0.17, 0.25, 0.2),
         spread: 0.45,
         crumbs: 0.15,
     };

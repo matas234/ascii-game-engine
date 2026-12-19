@@ -99,6 +99,10 @@ A swarm is many free glyphs: grass, rain, sparks. Scatter `Root`s over a model w
 shader has `place(root, settings)` and `glyph(mote, settings)`. The position comes from
 the root, its seed and the time, so a swarm costs the CPU nothing per frame.
 
+Glyphs that overlap shine through each other. Set a glyph's `solid` to make it hide what
+is behind it. `is_covered(root)` tells whether something thin lies over a root, such as a
+path over grass.
+
 ## Bursts
 
 *Copy from `game/src/bursts.rs`.*

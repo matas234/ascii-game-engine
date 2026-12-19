@@ -323,7 +323,7 @@ fn grow_flowers(world: &mut World, level: &Level, trampling: FieldId, sway: Fiel
         trampling,
         sway,
         colour: vec3(0.75, 0.8, 0.66),
-        height: 0.2,
+        height: 0.32,
         wide: 0.15,
         sparse_zoom: 64.0,
     };

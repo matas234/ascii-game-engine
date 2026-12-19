@@ -74,7 +74,8 @@ usual size sit on whole pixels, so scaling is for things that move.
 
 A glyph is cut where something nearer covers it, with a thin dark gap around it.
 Glyphs blend by taking the brighter one, so their order does not matter and cannot
-flicker.
+flicker. Solid glyphs, such as blades of grass, also hide what is behind their ink. They
+are drawn twice: first into that depth alone, then with all others as usual.
 
 ## Materials
 
@@ -118,6 +119,7 @@ time, so they do not jump when the wind changes.
 Grass is a swarm with one stroke for each blade, over islands of letters that keep to the
 grid. A field treats the blades as springs: they bend in a gust and swing on after it.
 Strokes keep their size when the camera comes closer, so more of them grow in.
+A blade whose root lies under something thin, such as the path, is left out.
 
 Fields are 256 x 256 cells over an area of ground, stepped on the GPU. The ripples
 follow the wave equation with a weak pull to level: a footstep only pushes water
