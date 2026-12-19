@@ -57,11 +57,13 @@ fn dungeon() -> Result<Level, DungeonError> {
 | `add_light(name, light)` | `add_light` | |
 | `add_swarm(roots, rule)` | `swarms.add` | |
 | `roots_on(material, per_square_metre, seed)` | | roots over every face with a material |
+| `ground_at(material, at) -> Option<Vec3>` | | the highest point at a spot on faces with a material. `None` if there are none |
 | `add_water(name, water)` | `add_water` | |
 | `add_zone(name, zone)` | `add_zone` | |
 | `add_marker(marker)` | | what an empty does in Blender |
 | `marker(name)`, `markers_named(prefix)` | | the latter gives a `Vec`, so the level can change meanwhile |
 
+- Places count from the level's own centre. `add_level` moves them to where they end up.
 - A name that is taken gets a number, as in Blender: `barrel`, `barrel.001`. Objects,
   lights, water, zones and markers each have their own names, so a zone can have the name of
   its marker.
@@ -71,6 +73,15 @@ fn dungeon() -> Result<Level, DungeonError> {
   Load `tree.blend` once, and a hundred levels can use it.
 - The slow work happens right here: reading files, building collision shapes, scattering
   grass, shrinking textures. Adding the level afterwards is quick.
+
+To stand things on hills, ask for the ground. It takes a material, like `roots_on`, so a tree
+never lands on top of another tree:
+
+```rust
+if let Some(ground) = level.ground_at("turf", vec2(4.0, -2.0)) {
+    level.spawn("tree", Object::scenery(tree.clone()).at(ground));
+}
+```
 
 ## Load it in the background
 
@@ -326,6 +337,7 @@ What was found while designing, with the places in the code.
   size and texels. `levels` there does the slow shrinking, and belongs on the loading thread.
 - **Roots.** `swarm_pass.rs` packs them on the main thread. A 32 metre tile with the
   courtyard's grass has about 164,000. The level's place goes into `SwarmRecord`.
+- **`ground_at`** gets called for each tree, so it must not search all triangles each time.
 - **Zones and lights on a joint** have to go with their object. `game/src/strike.rs` adds its
   zone in the middle of a bite, which would otherwise stay after its level is removed.
 - **Materials** are stored anew by each `materials.add`. `Dragon::spawn` adds its own, so move
