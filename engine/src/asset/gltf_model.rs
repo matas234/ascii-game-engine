@@ -1,15 +1,13 @@
-use std::collections::BTreeMap;
-
 use glam::{Mat3, Mat4};
 
 use super::gltf_mesh::mesh_parts;
 use super::gltf_rig::{SkinRig, skin_rig};
 use super::{AssetError, GltfFile, Model, Part};
 
-/// Merges meshes into one model, one part per material.
+/// Merges meshes into one model, one part per material and texture.
 #[derive(Default)]
 pub struct ModelBuilder {
-    parts: BTreeMap<String, Part>,
+    parts: Vec<Part>,
     skin: Option<(usize, SkinRig)>,
 }
 
@@ -39,7 +37,9 @@ impl ModelBuilder {
 
     pub fn finish(self) -> Result<Model, AssetError> {
         let rig = self.skin.map(|(_, skin)| skin.rig);
-        Ok(Model::new(self.parts.into_values().collect(), rig)?)
+        let mut parts = self.parts;
+        parts.sort_by(|a, b| a.material.cmp(&b.material));
+        Ok(Model::new(parts, rig)?)
     }
 
     fn skin_joints(
@@ -61,8 +61,9 @@ impl ModelBuilder {
     }
 
     fn merge(&mut self, part: Part) {
-        let Some(existing) = self.parts.get_mut(&part.material) else {
-            self.parts.insert(part.material.clone(), part);
+        let mut parts = self.parts.iter_mut();
+        let Some(existing) = parts.find(|other| other.looks_like(&part)) else {
+            self.parts.push(part);
             return;
         };
         let offset = existing.vertices.len() as u32;

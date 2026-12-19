@@ -16,6 +16,7 @@ use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
 use super::targets::{ALIGNMENT, EDGE, Targets};
 use super::text_pass::TextPass;
+use super::texture_pool::{TexturePool, TooManyTextures};
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
 use crate::scene::{Overlay, World};
 
@@ -29,6 +30,8 @@ pub enum RenderError {
     Font(#[from] FontError),
     #[error("a world can have at most {MOST_KINDS} types of material")]
     TooManyKinds,
+    #[error(transparent)]
+    TooManyTextures(#[from] TooManyTextures),
 }
 
 /// Draws worlds as text.
@@ -40,6 +43,7 @@ pub(crate) struct Renderer {
     targets: Targets,
     frame: FrameBuffers,
     meshes: MeshPool,
+    textures: TexturePool,
     kinds: KindStore,
     shadows: ShadowPass,
     fields: FieldPass,
@@ -64,7 +68,8 @@ impl Renderer {
         let targets = Targets::new(&gpu, size);
         let shadows = ShadowPass::new(&gpu);
         let fields = FieldPass::new(&gpu);
-        let frame = FrameBuffers::new(&gpu, fields.layers());
+        let textures = TexturePool::new(&gpu);
+        let frame = FrameBuffers::new(&gpu, fields.layers(), textures.view());
         let frame_layout = &frame.bindings.layout;
         let glyphs = GlyphMaker::new(&gpu, &modules, frame_layout, &targets, &shadows)?;
         let halo = HaloPass::new(&gpu, &modules, frame_layout, &targets)?;
@@ -81,6 +86,7 @@ impl Renderer {
         Ok(Self {
             timer: GpuTimer::new(&gpu),
             meshes: MeshPool::new(),
+            textures,
             swarms: SwarmPass::new(),
             bursts: BurstPass::new(),
             gpu,
@@ -140,8 +146,11 @@ impl Renderer {
         self.kinds.update(&modules, world.materials.kinds())?;
         for (id, stored) in world.models() {
             self.meshes.add(id, &stored.model);
+            self.textures.add(&stored.model)?;
         }
         self.meshes.upload(&self.gpu);
+        let has_new = self.textures.upload_new(&self.gpu);
+        let new_textures = has_new.then(|| self.textures.view());
         let capacities = Capacities {
             glyphs: GLYPH_CAPACITY,
             anchors: ANCHOR_CAPACITY,
@@ -150,7 +159,8 @@ impl Renderer {
         let shift = view.shift_to_align(ALIGNMENT);
         let view = view.shifted(shift);
         let corner = shift + EDGE as f32;
-        let mut scene = FrameScene::new(world, &view, between, capacities);
+        let mut scene =
+            FrameScene::new(world, &self.textures, &view, between, capacities);
         let frame = &self.frame.bindings.layout;
         let settings = &mut scene.settings;
         self.fields
@@ -171,7 +181,7 @@ impl Renderer {
             world,
             &mut scene,
         )?;
-        self.frame.write(&self.gpu, &scene);
+        self.frame.write(&self.gpu, &scene, new_textures);
         self.text
             .write_overlay(&self.gpu, overlay, &self.atlas, corner);
         self.bloom.place_screen(&self.gpu, corner);

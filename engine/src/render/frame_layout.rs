@@ -46,7 +46,7 @@ pub(crate) struct ItemRecord {
     pub object: u32,
     pub mirror: u32,
     pub seed: f32,
-    pub padding: u32,
+    pub texture: u32,
 }
 
 #[repr(C)]

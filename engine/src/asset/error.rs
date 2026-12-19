@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{ModelError, RigError};
+use super::{ModelError, RigError, TextureError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AssetError {
@@ -23,6 +23,8 @@ pub enum AssetError {
     Model(#[from] ModelError),
     #[error("{0}")]
     Rig(#[from] RigError),
+    #[error("{0}")]
+    Texture(#[from] TextureError),
     #[error(
         "Blender was not found. Install it, put it on PATH, or set the BLENDER \
          environment variable to the full path of blender.exe"

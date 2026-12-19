@@ -1,15 +1,18 @@
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::Mat4;
 
-use super::{AssetError, axes};
+use super::gltf_texture::{image_of, read_textures};
+use super::{AssetError, Texture, axes};
 
 /// A parsed glTF file with its buffers and every node's transform in Blender
 /// axes.
 pub struct GltfFile {
     pub document: gltf::Document,
     buffers: Vec<gltf::buffer::Data>,
+    textures: Vec<Option<Arc<Texture>>>,
     parents: Vec<Option<usize>>,
     locals: Vec<Mat4>,
     worlds: Vec<Mat4>,
@@ -20,12 +23,14 @@ impl GltfFile {
         let gltf::Gltf { document, blob } = gltf::Gltf::open(path)?;
         let base = path.parent().unwrap_or(Path::new("."));
         let buffers = gltf::import_buffers(&document, Some(base), blob)?;
+        let textures = read_textures(&document, base, &buffers)?;
         let parents = parent_table(&document);
         let locals = local_table(&document);
         let worlds = world_table(&document, &parents, &locals);
         Ok(Self {
             document,
             buffers,
+            textures,
             parents,
             locals,
             worlds,
@@ -34,6 +39,11 @@ impl GltfFile {
 
     pub fn buffer(&self, buffer: gltf::Buffer) -> Option<&[u8]> {
         self.buffers.get(buffer.index()).map(|data| &data.0[..])
+    }
+
+    /// The picture that colours a material.
+    pub fn texture(&self, material: &gltf::Material) -> Option<Arc<Texture>> {
+        self.textures.get(image_of(material)?)?.clone()
     }
 
     pub fn parent(&self, node: usize) -> Option<usize> {

@@ -9,6 +9,7 @@ use crate::bursts::Effects;
 use crate::chapel::Chapel;
 use crate::dragon::Dragon;
 use crate::fields::Trampling;
+use crate::fox::Fox;
 use crate::hero::{Hero, HeroError, Walk};
 use crate::materials;
 use crate::pond::{self, Pond, Wake};
@@ -21,6 +22,7 @@ const BLADES_PER_SQUARE_METRE: f32 = 9.0;
 pub struct Courtyard {
     hero: Hero,
     dragon: Dragon,
+    fox: Fox,
     props: Props,
     start: Vec3,
     pond: Pond,
@@ -47,6 +49,8 @@ pub enum CourtyardError {
     Joint(#[from] JointError),
     #[error("the dragon has no animation called {0}")]
     DragonClip(&'static str),
+    #[error("the fox has no animation called {0}")]
+    FoxClip(&'static str),
     #[error("the level has no marker called {0}")]
     MissingMarker(&'static str),
     #[error("marker {marker} is wrong")]
@@ -80,6 +84,7 @@ impl Courtyard {
         Ok(Self {
             hero: spawn_hero(world, start)?,
             dragon: Dragon::spawn(world, &level)?,
+            fox: Fox::spawn(world)?,
             props: Props::place(world)?,
             start,
             pond: Pond::fill(world, ripples),
@@ -188,6 +193,7 @@ impl Game for Courtyard {
             let from = self.dragon.position(world);
             self.hero.be_thrown(world, from);
         }
+        self.fox.update(world);
         self.chapel.update(world, self.hero.object());
         self.follow(world);
         turn_and_zoom(&mut world.camera, input, tick);

@@ -1,10 +1,11 @@
 use glam::{Vec2, Vec3};
 
 use std::path::Path;
+use std::sync::Arc;
 
 use super::gltf_model::ModelBuilder;
 use super::rig::Rig;
-use super::{AssetError, GltfFile, load_gltf_path};
+use super::{AssetError, GltfFile, Texture, load_gltf_path};
 
 /// Triangles grouped by material, and the skeleton that moves them if there is
 /// one.
@@ -14,11 +15,13 @@ pub struct Model {
     rig: Option<Rig>,
 }
 
-/// The faces of a model that share a material.
+/// The faces of a model that share a material and a texture.
 #[derive(Clone, Debug)]
 pub struct Part {
     /// The material's name in Blender, without the `.001` of copies.
     pub material: String,
+    /// Multiplies the colour of the vertices.
+    pub texture: Option<Arc<Texture>>,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
 }
@@ -81,6 +84,12 @@ impl Part {
             .0
             .iter()
             .map(move |corners| corners.each_ref().map(vertex))
+    }
+
+    /// Whether both can be drawn as one part.
+    pub(super) fn looks_like(&self, other: &Self) -> bool {
+        let address = |part: &Self| part.texture.as_ref().map(Arc::as_ptr);
+        self.material == other.material && address(self) == address(other)
     }
 
     fn check(&self, joint_count: usize) -> Result<(), ModelError> {

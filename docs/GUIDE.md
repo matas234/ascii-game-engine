@@ -216,8 +216,10 @@ In Blender:
 
 - Name each material after one the game adds. Endings like `.001` are ignored.
 - Make models face -Y.
-- Set colour with the material's base colour or with vertex colours. Textures are
-  ignored.
+- Set colour with the material's base colour, vertex colours, an image texture, or all of
+  them multiplied. A glyph shows the average colour of what it covers, so paint large
+  shapes. Textures repeat, and are kept at 512x512. Transparency and Mapping nodes are
+  ignored: scale the UVs to tile a texture. A world can have 255 of them.
 - Actions become animation clips. A model has one skeleton at most.
 - In a level, empties become markers: `level.marker("Player start")`. Their custom
   properties come along: `marker.properties.number("radius")`.

@@ -48,14 +48,14 @@ fn primitive_part(
     let count = positions.len();
     let columns = Columns {
         skin: read_skin(&reader, joints, count)?,
-        uvs: read_uvs(&reader, count),
+        uvs: read_uvs(&reader, uv_set(&material), count),
         colours: read_colours(&reader, &material, count),
         positions,
         normals,
     };
-    let material = material_name(&material);
     Ok(Some(Part {
-        material,
+        material: material_name(&material),
+        texture: file.texture(&material),
         vertices: columns.into_vertices(),
         indices,
     }))
@@ -90,13 +90,19 @@ type JointsAndWeights = ([u8; 4], [u8; 4]);
 
 type Reader<'a, 's, F> = gltf::mesh::Reader<'a, 's, F>;
 
+/// The set of UVs that a material's texture lies on.
+fn uv_set(material: &gltf::Material) -> u32 {
+    let texture = material.pbr_metallic_roughness().base_color_texture();
+    texture.map_or(0, |texture| texture.tex_coord())
+}
+
 /// UV v counts up from the bottom in Blender and down from the top in glTF.
-fn read_uvs<'a, 's, F>(reader: &Reader<'a, 's, F>, count: usize) -> Vec<Vec2>
+fn read_uvs<'a, 's, F>(reader: &Reader<'a, 's, F>, set: u32, count: usize) -> Vec<Vec2>
 where
     F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
 {
     let uvs = reader
-        .read_tex_coords(0)
+        .read_tex_coords(set)
         .map(|uvs| uvs.into_f32().map(|[u, v]| Vec2::new(u, 1.0 - v)).collect());
     padded(uvs, count, Vec2::ZERO)
 }

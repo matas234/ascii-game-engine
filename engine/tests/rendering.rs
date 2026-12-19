@@ -1,8 +1,9 @@
 //! Draws small worlds without a window and looks at the pixels. Needs a graphics card.
 
 use std::error::Error;
+use std::sync::Arc;
 
-use engine::asset::{Model, ModelError, Part, Vertex};
+use engine::asset::{Model, ModelError, Part, Texture, Vertex};
 use engine::image::{Rgba, RgbaImage};
 use engine::offscreen::{Offscreen, OffscreenError};
 use engine::prelude::*;
@@ -96,6 +97,7 @@ fn block(size: Vec3) -> Result<Model, ModelError> {
         .collect();
     let part = Part {
         material: "checks".to_owned(),
+        texture: None,
         vertices,
         indices,
     };
@@ -255,6 +257,70 @@ fn a_swarm_hides_behind_things() -> TestResult {
     };
     assert!(count(1.8)? > 500);
     assert_eq!(count(-2.0)?, 0);
+    Ok(())
+}
+
+/// The mean red, green and blue around a point 80 pixels from the middle both ways.
+fn quarter(picture: &RgbaImage, right: bool, low: bool) -> [f32; 3] {
+    let corner = |end: bool, side: u32| side / 2 - 104 + if end { 160 } else { 0 };
+    let (left, top) = (corner(right, SIZE[0]), corner(low, SIZE[1]));
+    let pixels =
+        (0..48 * 48).map(|at| picture.get_pixel(left + at % 48, top + at / 48));
+    let totals = pixels.fold([0.0; 3], |sum: [f32; 3], pixel| {
+        [0, 1, 2].map(|channel| sum[channel] + f32::from(pixel.0[channel]))
+    });
+    totals.map(|total| total / (48.0 * 48.0))
+}
+
+#[test]
+fn a_texture_colours_glyphs_the_right_way_up() -> TestResult {
+    const RED: [u8; 3] = [255, 0, 0];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const BLUE: [u8; 3] = [0, 0, 255];
+    const WHITE: [u8; 3] = [255; 3];
+    let texture = Arc::new(Texture::new([2, 2], vec![RED, GREEN, BLUE, WHITE])?);
+    let mut stage = Offscreen::new(SIZE, |world| {
+        world.materials.add("checks", Checks { side: 100.0 });
+        world.sky.ambient = Vec3::splat(2.0);
+        let axes = world.camera.axes();
+        let side = 5.0;
+        let corner = -(axes.right + axes.up) * side / 2.0;
+        let (corners, indices) = face(corner, axes.right * side, axes.up * side);
+        let vertices = corners.map(|vertex| Vertex {
+            uv: vertex.uv / side,
+            ..vertex
+        });
+        let part = Part {
+            material: "checks".to_owned(),
+            texture: Some(texture),
+            vertices: vertices.to_vec(),
+            indices: indices.to_vec(),
+        };
+        let sign = world.add_model(Model::new(vec![part], None)?)?;
+        world.spawn(Object::scenery(sign));
+        Ok(Still)
+    })?;
+    let picture = picture(&mut stage)?;
+    let [red, green, blue] = quarter(&picture, false, false);
+    assert!(
+        red > 2.0 * green.max(blue),
+        "top left: {red} {green} {blue}"
+    );
+    let [red, green, blue] = quarter(&picture, true, false);
+    assert!(
+        green > 2.0 * red.max(blue),
+        "top right: {red} {green} {blue}"
+    );
+    let [red, green, blue] = quarter(&picture, false, true);
+    assert!(
+        blue > 2.0 * red.max(green),
+        "bottom left: {red} {green} {blue}"
+    );
+    let [red, green, blue] = quarter(&picture, true, true);
+    assert!(
+        red.min(green).min(blue) > 5.0,
+        "bottom right: {red} {green} {blue}"
+    );
     Ok(())
 }
 

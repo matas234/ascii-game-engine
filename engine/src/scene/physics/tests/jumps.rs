@@ -81,6 +81,7 @@ fn sheet() -> Model {
     });
     let part = Part {
         material: "stone".to_owned(),
+        texture: None,
         vertices: vertices.to_vec(),
         indices: vec![0, 1, 2, 0, 2, 3],
     };

@@ -17,7 +17,7 @@ You get:
 - **Physics**: solid ground, things to push, characters that walk and
   jump, water to float in, zones that notice who comes in,
   blades and jaws that hit where you see them
-- **Blender files** as models and levels, animations included
+- **Blender files** as models and levels, animations and textures included
 
 ## Run the demo
 
@@ -136,7 +136,6 @@ In a window, the driver may hold frames back to suit the monitor.
 ## What is missing
 
 - Sound.
-- Textures: a model's colour comes from its materials and vertex colours.
 - Grass, sparks and other swarms in mirrors.
 - A steady picture while the camera turns or zooms. It holds still while panning.
 

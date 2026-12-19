@@ -5,6 +5,7 @@ mod courtyard;
 mod courtyard_tests;
 mod dragon;
 mod fields;
+mod fox;
 mod hero;
 mod materials;
 mod options;

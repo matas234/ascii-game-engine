@@ -40,7 +40,8 @@ struct Item {
     // One more than the mirror this is an image in, or 0.
     mirror: u32,
     seed: f32,
-    padding: u32,
+    // Its layer in `textures`.
+    texture: u32,
 }
 
 struct MaterialRecord {
@@ -72,6 +73,8 @@ struct JointMatrix {
 @group(0) @binding(5) var<storage, read> joints: array<JointMatrix>;
 @group(0) @binding(6) var field_layers: texture_2d_array<f32>;
 @group(0) @binding(7) var linear_sampler: sampler;
+@group(0) @binding(8) var textures: texture_2d_array<f32>;
+@group(0) @binding(9) var repeat_sampler: sampler;
 
 const NO_JOINTS = 0xffffffffu;
 const LAYOUT_GRID = 0u;

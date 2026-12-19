@@ -27,6 +27,8 @@ are what make it more than that.
 3. **Geometry**: the 3D scene into a G-buffer: instance id, base colour, normal,
    surface coordinates and depth. Mirrors draw the reflected scene into the same
    buffer behind a stencil, so reflections become glyphs like anything else.
+   Textures are layers of one array, so drawing never rebinds them. They are read at the
+   level where a texel is about half a glyph wide.
 4. **Anchors**: a compute pass finds the pixels where a glyph belongs.
 5. **Glyphs**: one compute pass per material kind turns anchors into glyphs. Light
    is worked out here, per glyph and not per pixel, which is what makes it cheap.

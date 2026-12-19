@@ -66,6 +66,14 @@ fn shadow_vertex_main(input: VertexInput) -> @builtin(position) vec4f {
     return frame.shadow_projection * vec4f(placed_vertex(input).position, 1.0);
 }
 
+// A texture's colour, averaged over about half a glyph. Finer detail would only make
+// glyphs flicker. Images count v from the top.
+fn texture_colour(uv: vec2f, item: Item) -> vec3f {
+    let blur = log2(f32(materials[item.material].cell.x) * 0.5);
+    let at = vec2f(uv.x, 1.0 - uv.y);
+    return textureSampleBias(textures, repeat_sampler, at, item.texture, blur).rgb;
+}
+
 fn surface_targets(in: Varyings) -> Targets {
     let item = items[in.item];
     // Thin sheets show their back, so the normal turns to face the camera.
@@ -77,7 +85,7 @@ fn surface_targets(in: Varyings) -> Targets {
     var normal = normalize(in.normal);
     normal = select(normal, -normal, dot(normal, towards) < 0.0);
     let pixel = painted(
-        Pixel(in.position, normal, in.uv, in.colour),
+        Pixel(in.position, normal, in.uv, in.colour * texture_colour(in.uv, item)),
         materials[item.material].settings,
     );
     return Targets(

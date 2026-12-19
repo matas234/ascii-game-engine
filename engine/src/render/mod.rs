@@ -26,6 +26,7 @@ mod shadow_pass;
 mod swarm_pass;
 mod targets;
 mod text_pass;
+mod texture_pool;
 
 pub use glyph_maker::GlyphCounts;
 pub use gpu::GpuError;

@@ -5,6 +5,7 @@ use super::frame_layout::{
     MaterialRecord, NO_JOINTS, rows,
 };
 use super::shadow::ShadowView;
+use super::texture_pool::TexturePool;
 use crate::asset::{JointPose, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
@@ -52,6 +53,7 @@ pub(crate) struct Capacities {
 /// An object ready to be drawn, once for itself and once for each mirror.
 struct Placed<'a> {
     stored: &'a StoredModel,
+    textures: &'a TexturePool,
     model: ModelId,
     matrix: Affine3A,
     origin: Vec3,
@@ -63,6 +65,7 @@ struct Placed<'a> {
 impl FrameScene {
     pub fn new(
         world: &World,
+        textures: &TexturePool,
         view: &View,
         between: f32,
         capacities: Capacities,
@@ -80,7 +83,7 @@ impl FrameScene {
         };
         scene.add_materials(world, view);
         scene.add_field_areas(world);
-        scene.add_objects(world, view, between);
+        scene.add_objects(world, textures, view, between);
         scene.add_lights(world, between);
         scene
     }
@@ -118,13 +121,19 @@ impl FrameScene {
         });
     }
 
-    fn add_objects(&mut self, world: &World, view: &View, between: f32) {
+    fn add_objects(
+        &mut self,
+        world: &World,
+        textures: &TexturePool,
+        view: &View,
+        between: f32,
+    ) {
         let visible = world.objects().values().filter(|object| object.visible);
         let placed: Vec<Placed> = (0..)
             .zip(visible)
             .filter_map(|(number, object)| {
                 let stored = world.models().get(object.model)?;
-                Some(self.place(object, stored, number, view, between))
+                Some(self.place((object, stored, number), textures, view, between))
             })
             .collect();
         placed
@@ -145,9 +154,8 @@ impl FrameScene {
 
     fn place<'a>(
         &mut self,
-        object: &Object,
-        stored: &'a StoredModel,
-        number: u32,
+        (object, stored, number): (&Object, &'a StoredModel, u32),
+        textures: &'a TexturePool,
         view: &View,
         between: f32,
     ) -> Placed<'a> {
@@ -161,6 +169,7 @@ impl FrameScene {
         };
         Placed {
             stored,
+            textures,
             model: object.model,
             matrix: transform.matrix(),
             origin: transform.position,
@@ -225,6 +234,7 @@ impl FrameScene {
     ) -> Draw {
         let MaterialIndex(material) = object.stored.materials[part];
         let item = self.items.len() as u32;
+        let texture = object.stored.model.parts()[part].texture.as_ref();
         self.items.push(ItemRecord {
             rows: rows(matrix),
             grid_origin,
@@ -233,7 +243,7 @@ impl FrameScene {
             object: object.number * (MOST_MIRRORS as u32 + 1) + mirror,
             mirror,
             seed: 0.0,
-            padding: 0,
+            texture: object.textures.layer_of(texture),
         });
         Draw {
             item,

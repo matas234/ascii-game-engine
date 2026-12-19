@@ -167,7 +167,7 @@ impl Physics {
 }
 
 /// Rapier's controller misses the ground where a character stands on the open rim of a
-/// mesh, such as grass that ends above a path, though it does hold the character up.
+/// mesh, such as a path that ends above the grass, though it does hold the character up.
 fn has_ground_below(
     rapier: &PhysicsWorld,
     pose: &Pose,
