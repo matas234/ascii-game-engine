@@ -205,6 +205,15 @@ impl View {
         (clip * Vec2::new(0.5, -0.5) + 0.5) * size
     }
 
+    /// The point under a pixel that is as deep in the picture as another point.
+    pub(crate) fn point_under(&self, pixel: Vec2, beside: Vec3) -> Vec3 {
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
+        let clip = (pixel / size * 2.0 - 1.0) * Vec2::new(1.0, -1.0);
+        let depth = self.projection.project_point3(beside).z;
+        let unproject = self.projection.inverse();
+        unproject.project_point3(clip.extend(depth))
+    }
+
     /// The same view with everything moved right and down by some pixels.
     pub(crate) fn shifted(self, pixels: Vec2) -> Self {
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);

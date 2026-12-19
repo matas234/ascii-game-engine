@@ -9,7 +9,7 @@ usage: game                        play
        game benchmark [SHOT]       measure the frame time
 
 SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS
-      --action jump|strike";
+      --action jump|strike  --show sheet";
 
 pub enum Mode {
     Play,
@@ -29,6 +29,7 @@ pub struct Shot {
     pub pixels_per_metre: f32,
     /// What the hero keeps doing besides walking.
     pub action: Option<Action>,
+    pub shows_sheet: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +57,7 @@ impl Default for Shot {
             seconds: 1.0,
             pixels_per_metre: 64.0,
             action: None,
+            shows_sheet: false,
         }
     }
 }
@@ -101,6 +103,8 @@ fn set(shot: &mut Shot, option: &str, value: &str) -> Result<(), OptionError> {
         "--walk" => shot.walk = point()?,
         "--seconds" => shot.seconds = number()?,
         "--zoom" => shot.pixels_per_metre = number()?,
+        "--show" if value == "sheet" => shot.shows_sheet = true,
+        "--show" => return Err(bad_value()),
         "--action" => shot.action = Some(action(value).ok_or_else(bad_value)?),
         _ => return Err(OptionError::Unknown(option.to_owned())),
     }

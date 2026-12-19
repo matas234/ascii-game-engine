@@ -8,6 +8,25 @@
 @group(1) @binding(5) var shadow_map: texture_depth_2d;
 @group(1) @binding(6) var shadow_sampler: sampler_comparison;
 
+// Set while working on a portrait, which has light and axes of its own. Its x axis
+// points right, y into the screen and z up, so it looks the same from everywhere.
+var<private> is_portrait = false;
+// How many metres of the world one metre of the thing being drawn takes up.
+var<private> metre = 1.0;
+
+fn begin_item(item: Item) {
+    is_portrait = item.portrait_metre > 0.0;
+    metre = select(1.0, item.portrait_metre, is_portrait);
+}
+
+fn portrait_direction(direction: vec3f) -> vec3f {
+    return vec3f(
+        dot(direction, frame.right),
+        dot(direction, frame.forward),
+        dot(direction, frame.up),
+    );
+}
+
 const SHADOW_STEPS = 20;
 const SHADOW_REACH = 6.0;
 // A point this far behind the nearest surface is taken to be free air, because
@@ -86,7 +105,20 @@ fn one_light(light: Light, position: vec3f, normal: vec3f) -> vec3f {
     return light_in * light_shadow(position, normal, light.position);
 }
 
+// The same wherever the object and the camera are: one lamp over the viewer's left
+// shoulder and a faint one behind the object, which draws its edge.
+fn portrait_light(normal: vec3f) -> vec3f {
+    let lamp = normalize(vec3f(-0.5, -0.8, 0.6));
+    let rim = normalize(vec3f(0.8, 0.4, 0.3));
+    return vec3f(0.22, 0.23, 0.27)
+        + vec3f(1.25, 1.15, 1.0) * saturate(dot(normal, lamp))
+        + vec3f(0.25, 0.35, 0.6) * saturate(dot(normal, rim));
+}
+
 fn light_at(position: vec3f, normal: vec3f) -> vec3f {
+    if is_portrait {
+        return portrait_light(normal);
+    }
     let up = normal.z * 0.5 + 0.5;
     var total = mix(frame.ground_ambient, frame.ambient, up);
     let sun = saturate(dot(normal, -frame.sun_direction));
@@ -101,13 +133,16 @@ fn light_at(position: vec3f, normal: vec3f) -> vec3f {
 
 // How open the surroundings are, from 0 in a corner to 1 in the open.
 fn openness(position: vec3f, normal: vec3f, seed: u32) -> f32 {
+    const ASIDE = vec3f(0.31, 0.53, 0.79);
+    let in_portrait = mat3x3f(frame.right, frame.forward, frame.up) * ASIDE;
+    let tangent = normalize(cross(normal, select(ASIDE, in_portrait, is_portrait)));
     var blocked = 0.0;
     for (var i = 0u; i < 8u; i++) {
         let angle = (f32(i) + 0.5) * 0.7853982;
-        let tangent = normalize(cross(normal, vec3f(0.31, 0.53, 0.79)));
         let side = tangent * cos(angle) + cross(normal, tangent) * sin(angle);
         let reach = select(0.35, 0.8, (i & 1u) == 1u);
-        let hidden = metres_hidden(position + (normal * 0.55 + side) * reach);
+        let away = (normal * 0.55 + side) * reach * metre;
+        let hidden = metres_hidden(position + away) / metre;
         blocked += select(0.0, 1.0, hidden > 0.04 && hidden < 1.5);
     }
     return 1.0 - blocked / 8.0;

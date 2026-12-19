@@ -4,19 +4,37 @@ use winit::window::Window;
 
 use crate::app::{AppError, AppSettings, Input, Stage, StageError, Tick, run_window};
 use crate::render::{Gpu, Renderer, WindowSurface};
-use crate::scene::{Overlay, World};
+use crate::scene::World;
+use crate::ui::{Ui, UiState};
 
 /// A game changes its world a fixed number of times a second. The engine draws it as
 /// often as it can and glides between those changes.
 pub trait Game: 'static {
     fn update(&mut self, world: &mut World, input: &Input, tick: &Tick);
 
-    /// Text over the picture, written anew for every frame.
-    fn overlay(&self, _world: &World, _overlay: &mut Overlay) {}
+    /// Adds the panels on the screen: health, menus, names over heads. Runs after
+    /// every update, and shows what it adds until the next one.
+    fn ui(&mut self, _world: &mut World, _ui: &mut Ui) {}
 
     fn wants_to_quit(&self) -> bool {
         false
     }
+}
+
+/// One update of a game and the panels that go with it. The game does not see input
+/// that is meant for a panel.
+pub(crate) fn update<G: Game>(
+    (game, world, ui): (&mut G, &mut World, &mut UiState),
+    input: &Input,
+    tick: &Tick,
+    screen: [u32; 2],
+) {
+    let left = input.without(&ui.take_input(input));
+    world.begin_tick(tick.seconds);
+    game.update(world, &left, tick);
+    ui.begin();
+    game.ui(world, &mut Ui::new(ui, input));
+    ui.finish(screen, &world.camera);
 }
 
 /// Opens a window and plays. `start` fills the world and makes the game.
@@ -34,7 +52,7 @@ pub fn run<G: Game>(
 struct Playing<G> {
     game: G,
     world: World,
-    overlay: Overlay,
+    ui: UiState,
     renderer: Renderer,
     surface: WindowSurface,
 }
@@ -51,7 +69,7 @@ impl<G: Game> Playing<G> {
         Ok(Self {
             game: start(&mut world)?,
             world,
-            overlay: Overlay::default(),
+            ui: UiState::default(),
             renderer,
             surface,
         })
@@ -65,19 +83,17 @@ impl<G: Game> Stage for Playing<G> {
     }
 
     fn update(&mut self, tick: &Tick, input: &Input) {
-        self.world.begin_tick(tick.seconds);
-        self.game.update(&mut self.world, input, tick);
+        let playing = (&mut self.game, &mut self.world, &mut self.ui);
+        update(playing, input, tick, self.renderer.size());
     }
 
     fn render(&mut self, between: f32) -> Result<(), StageError> {
         let Some(frame) = self.surface.acquire(&self.renderer.gpu) else {
             return Ok(());
         };
-        self.overlay.begin_frame(self.renderer.size());
-        self.game.overlay(&self.world, &mut self.overlay);
         let view = frame.texture.create_view(&Default::default());
         self.renderer
-            .render(&mut self.world, &self.overlay, between, &view)?;
+            .render(&mut self.world, &self.ui, between, &view)?;
         self.renderer.gpu.queue.present(frame);
         Ok(())
     }

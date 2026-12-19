@@ -50,6 +50,9 @@ fn play(shot: &Shot) -> Result<Offscreen<Courtyard>, OffscreenError> {
         stage.update(&Input::default());
         stage.game.place_hero(&mut stage.world, at);
     }
+    if shot.shows_sheet {
+        stage.game.open_sheet();
+    }
     stage.play(shot.seconds, &held_keys(shot))?;
     Ok(stage)
 }

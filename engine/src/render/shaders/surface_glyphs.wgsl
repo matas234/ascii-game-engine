@@ -103,6 +103,16 @@ fn unmirrored(place: Place, mirror: u32) -> Place {
     );
 }
 
+// Counted from the portrait's top left corner, in its own metres and axes.
+fn in_portrait(place: Place, item: Item) -> Place {
+    const MIDDLE_DEPTH = 0.5;
+    let corner = pixel_to_world(vec2f(item.grid_origin), MIDDLE_DEPTH);
+    return Place(
+        portrait_direction(place.position - corner) / metre,
+        portrait_direction(place.normal),
+    );
+}
+
 @compute @workgroup_size(64)
 fn shade_anchors(@builtin(global_invocation_id) at: vec3u) {
     if at.x >= atomicLoad(&tally.kinds[KIND]) {
@@ -112,11 +122,15 @@ fn shade_anchors(@builtin(global_invocation_id) at: vec3u) {
     let pixel = vec2i(vec2u(anchor.pixel & 0xffffu, anchor.pixel >> 16u));
     let id = textureLoad(item_texture, pixel, 0).r;
     let item = items[id - 1u];
+    begin_item(item);
     let material = materials[item.material];
     let depth = textureLoad(depth_texture, pixel, 0);
     let normal = normalize(textureLoad(normal_texture, pixel, 0).xyz);
     let seen = Place(pixel_to_world(vec2f(pixel) + 0.5, depth), normal);
-    let real = unmirrored(seen, item.mirror);
+    var real = unmirrored(seen, item.mirror);
+    if is_portrait {
+        real = in_portrait(seen, item);
+    }
     let fade_and_turn = unpack2x16float(anchor.fade_and_turn);
 
     var surface: Surface;

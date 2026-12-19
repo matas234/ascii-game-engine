@@ -11,7 +11,7 @@ use super::gpu_timer::GpuTimer;
 use super::halo_pass::HaloPass;
 use super::kinds::{KindLayouts, KindStore};
 use super::mesh_pool::MeshPool;
-use super::pipelines::layout;
+use super::pipelines::{self, layout};
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
@@ -19,7 +19,8 @@ use super::targets::{ALIGNMENT, EDGE, Targets};
 use super::text_pass::TextPass;
 use super::texture_pool::{TexturePool, TooManyTextures};
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
-use crate::scene::{Overlay, World};
+use crate::scene::World;
+use crate::ui::UiState;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -47,6 +48,8 @@ pub(crate) struct Renderer {
     meshes: MeshPool,
     textures: TexturePool,
     kinds: KindStore,
+    /// Empties the part of the hidden render that a portrait goes into.
+    blank: wgpu::RenderPipeline,
     shadows: ShadowPass,
     fields: FieldPass,
     swarms: SwarmPass,
@@ -77,9 +80,11 @@ impl Renderer {
         let halo = HaloPass::new(&gpu, &modules, frame_layout, &targets)?;
         let text = TextPass::new(&gpu, &modules, frame_layout, &glyphs, &atlas)?;
         let bloom = BloomPass::new(&gpu, &modules, &targets, output)?;
+        let geometry = layout(&gpu.device, &[frame_layout]);
+        let blank = pipelines::blank(&gpu.device, &geometry, &modules.blank()?);
         let surfaces = &glyphs.surfaces.layout;
         let kinds = KindStore::new(KindLayouts {
-            geometry: layout(&gpu.device, &[frame_layout]),
+            geometry,
             glyphs: layout(
                 &gpu.device,
                 &[frame_layout, surfaces, &glyphs.making.layout],
@@ -98,6 +103,7 @@ impl Renderer {
             grid: GlyphGrid::default(),
             frame,
             kinds,
+            blank,
             shadows,
             fields,
             halo,
@@ -121,13 +127,13 @@ impl Renderer {
     pub fn render(
         &mut self,
         world: &mut World,
-        overlay: &Overlay,
+        ui: &UiState,
         between: f32,
         output: &wgpu::TextureView,
     ) -> Result<(), RenderError> {
-        let scene = self.prepare(world, overlay, between)?;
+        let scene = self.prepare(world, ui, between)?;
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        self.encode(&mut encoder, &scene, output);
+        self.encode(&mut encoder, &scene, ui, output);
         self.gpu.queue.submit([encoder.finish()]);
         world.fields.finish_frame();
         Ok(())
@@ -136,7 +142,7 @@ impl Renderer {
     fn prepare(
         &mut self,
         world: &World,
-        overlay: &Overlay,
+        ui: &UiState,
         between: f32,
     ) -> Result<FrameScene, RenderError> {
         let modules = ShaderModules {
@@ -163,6 +169,8 @@ impl Renderer {
         let corner = seen.shift + EDGE as f32;
         let mut scene =
             FrameScene::new(world, &self.textures, &seen, between, capacities);
+        let portraits = &ui.picture().portraits;
+        scene.add_portraits(world, &self.textures, portraits, corner, between);
         let frame = &self.frame.bindings.layout;
         let settings = &mut scene.settings;
         self.fields
@@ -184,8 +192,7 @@ impl Renderer {
             &mut scene,
         )?;
         self.frame.write(&self.gpu, &scene, new_textures);
-        self.text
-            .write_overlay(&self.gpu, overlay, &self.atlas, corner);
+        self.text.write_panels(&self.gpu, ui, &self.atlas, corner);
         self.bloom.place_screen(&self.gpu, corner);
         Ok(scene)
     }
@@ -194,6 +201,7 @@ impl Renderer {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &FrameScene,
+        ui: &UiState,
         output: &wgpu::TextureView,
     ) {
         let frame = &self.frame.bindings.group;
@@ -210,7 +218,9 @@ impl Renderer {
             timer.mark(encoder, "shadows");
             let draws = &scene.draws;
             let targets = &self.targets;
-            geometry_pass::encode(encoder, frame, targets, &self.kinds, meshes, draws);
+            let kinds = &self.kinds;
+            let blank = &self.blank;
+            geometry_pass::encode(encoder, frame, targets, kinds, meshes, draws, blank);
             timer.mark(encoder, "geometry");
         }
         self.glyphs.find_anchors(encoder, frame, size);
@@ -226,7 +236,7 @@ impl Renderer {
         self.halo.encode(encoder, frame, &self.targets);
         timer.mark(encoder, "halo");
         self.text
-            .encode(encoder, frame, &self.targets, &self.glyphs);
+            .encode(encoder, frame, &self.targets, &self.glyphs, ui);
         timer.mark(encoder, "text");
         self.bloom.encode(encoder, output);
         timer.mark(encoder, "bloom");

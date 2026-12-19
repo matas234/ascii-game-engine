@@ -68,6 +68,14 @@ impl Object {
         self.placed(transform)
     }
 
+    /// Does not show the object in the world. Use it for what only a portrait shows.
+    pub fn hidden(self) -> Self {
+        Self {
+            visible: false,
+            ..self
+        }
+    }
+
     pub fn playing(mut self, clip: ClipId) -> Self {
         self.play(clip);
         self

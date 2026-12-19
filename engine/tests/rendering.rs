@@ -125,7 +125,7 @@ fn stage() -> Result<Offscreen<Still>, OffscreenError> {
     })
 }
 
-fn picture(stage: &mut Offscreen<Still>) -> Result<RgbaImage, OffscreenError> {
+fn picture<G: Game>(stage: &mut Offscreen<G>) -> Result<RgbaImage, OffscreenError> {
     stage.draw(1.0)?;
     stage.picture()
 }
@@ -170,7 +170,7 @@ fn glyphs_do_not_shimmer_when_the_camera_moves() -> TestResult {
     Ok(())
 }
 
-fn zoom_out(stage: &mut Offscreen<Still>) {
+fn zoom_out<G>(stage: &mut Offscreen<G>) {
     stage.world.camera.projection = Projection::Orthographic {
         pixels_per_metre: 30.0,
     };
@@ -446,5 +446,122 @@ fn glyphs_stay_in_place_while_the_camera_zooms() -> TestResult {
     };
     let changed = restlessness(&mut far_stage()?, zoom)?;
     assert!(changed < 0.25, "{changed}");
+    Ok(())
+}
+
+/// The test world with a panel over it.
+struct Paneled {
+    panel: Panel,
+    portrait: Option<Portrait>,
+}
+
+impl Game for Paneled {
+    fn update(&mut self, _: &mut World, _: &Input, _: &Tick) {}
+
+    fn ui(&mut self, _: &mut World, ui: &mut Ui) {
+        ui.panel(self.panel.clone(), |ui| {
+            if let Some(portrait) = self.portrait {
+                ui.portrait(portrait);
+            }
+        });
+    }
+}
+
+/// In the corner, 200 by 160 pixels.
+fn corner_panel(backdrop: Backdrop) -> Panel {
+    Panel::hud("corner").wide(20).high(10).backdrop(backdrop)
+}
+
+fn paneled(panel: Panel) -> Result<Offscreen<Paneled>, OffscreenError> {
+    let portrait = None;
+    let mut stage = Offscreen::new(SIZE, |world| {
+        fill(world)?;
+        Ok(Paneled { panel, portrait })
+    })?;
+    stage.update(&Input::default());
+    stage.draw(1.0)?;
+    Ok(stage)
+}
+
+/// How many pixels have ink in them, left and right of the panel's edge.
+fn lit_beside(picture: &RgbaImage) -> [usize; 2] {
+    let lit = picture
+        .enumerate_pixels()
+        .filter(|(.., pixel)| is_lit(pixel));
+    let is_behind = |x: u32, y: u32| x < 200 && y < 160;
+    let (behind, beside): (Vec<_>, Vec<_>) =
+        lit.partition(|(x, y, _)| is_behind(*x, *y));
+    [behind.len(), beside.len()]
+}
+
+#[test]
+fn a_panel_hides_or_dims_only_what_is_behind_it() -> TestResult {
+    let lit = |backdrop| -> Result<[usize; 2], OffscreenError> {
+        Ok(lit_beside(&paneled(corner_panel(backdrop))?.picture()?))
+    };
+    let [clear, beside] = lit(Backdrop::Clear)?;
+    assert!(clear > 1000, "{clear}");
+    assert_eq!(lit(Backdrop::Opaque)?, [0, beside]);
+    let [dimmed, still_beside] = lit(Backdrop::Dimmed(0.1))?;
+    assert!(dimmed > 0 && dimmed < clear, "{dimmed} of {clear}");
+    assert_eq!(still_beside, beside);
+    Ok(())
+}
+
+fn with_portrait() -> Result<(Offscreen<Paneled>, ObjectId), OffscreenError> {
+    let mut stage = paneled(corner_panel(Backdrop::Opaque))?;
+    let model = block(vec3(1.0, 1.3, 1.6))
+        .map_err(|error| OffscreenError::Start(Box::new(error)))?;
+    let model = stage.world.add_model(model);
+    let model = model.map_err(|error| OffscreenError::Start(Box::new(error)))?;
+    let object = stage.world.spawn(Object::actor(model).hidden());
+    let portrait = Portrait::of(object).turned(-0.7).from_above(0.6);
+    stage.game.portrait = Some(portrait);
+    stage.update(&Input::default());
+    stage.draw(1.0)?;
+    Ok((stage, object))
+}
+
+#[test]
+fn a_portrait_shows_an_object_that_the_world_does_not() -> TestResult {
+    let (mut stage, object) = with_portrait()?;
+    assert!(lit_beside(&stage.picture()?)[0] > 1000);
+    assert!(stage.counts()?.portrait_glyphs > 50);
+    stage.world.despawn(object);
+    stage.draw(1.0)?;
+    assert_eq!(lit_beside(&stage.picture()?)[0], 0);
+    Ok(())
+}
+
+/// Pixels where ink came or went. Shades of the same ink do not count.
+fn redrawn(before: &RgbaImage, after: &RgbaImage) -> usize {
+    let pairs = before.pixels().zip(after.pixels());
+    let differ = |(a, b): &(&Rgba<u8>, &Rgba<u8>)| {
+        a.0.iter().zip(&b.0).any(|(a, b)| a.abs_diff(*b) > 24)
+    };
+    pairs.filter(differ).count()
+}
+
+#[test]
+fn a_portrait_looks_the_same_wherever_the_camera_is() -> TestResult {
+    let (mut stage, _) = with_portrait()?;
+    // Leaves only the portrait, which has light of its own.
+    let black = Vec3::ZERO;
+    stage.world.sky = Sky {
+        sun_colour: black,
+        ambient: black,
+        ground_ambient: black,
+        ..Sky::default()
+    };
+    let before = picture(&mut stage)?;
+    stage.world.camera.focus += vec3(3.3, -2.7, 0.4);
+    stage.world.camera.yaw += 0.8;
+    assert_eq!(
+        redrawn(&before, &picture(&mut stage)?),
+        0,
+        "moved and turned"
+    );
+    zoom_out(&mut stage);
+    assert_eq!(redrawn(&before, &picture(&mut stage)?), 0, "zoomed out");
     Ok(())
 }

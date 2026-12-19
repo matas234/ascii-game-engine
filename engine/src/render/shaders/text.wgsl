@@ -22,6 +22,8 @@ struct TextInfo {
 // Left, top, right and bottom of each character's ink, in pixels from the cell's top
 // left corner. 1024 for each size.
 @group(1) @binding(3) var<storage, read> ink_boxes: array<vec4f>;
+// Where the glyphs' positions are counted from, in the picture.
+@group(1) @binding(4) var<uniform> origin: vec2f;
 
 // As in `text_pass.rs`.
 const GLYPHS_IN_BATCH = 4096u;
@@ -65,7 +67,7 @@ fn vertex_main(
         corner.x * cosine + corner.y * sine,
         corner.y * cosine - corner.x * sine,
     ) * scale;
-    let pixel = placed.position + turned;
+    let pixel = origin + placed.position + turned;
     let slope = unpack2x16float(placed.slope) / 1024.0;
     let depth = placed.depth + dot(turned, slope)
         - BIAS_METRES * frame.depth_per_metre;

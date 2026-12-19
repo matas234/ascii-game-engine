@@ -1,3 +1,5 @@
+mod portraits;
+
 use glam::{Affine3A, Mat4, Vec3};
 
 use super::frame_layout::{
@@ -12,6 +14,7 @@ use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
     Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View, World,
 };
+use crate::ui::Rect;
 
 /// One frame of a world, flattened for the graphics card.
 pub(crate) struct FrameScene {
@@ -36,6 +39,15 @@ pub(crate) struct Draws {
     pub mirrors: Vec<Draw>,
     /// The world's images in those mirrors.
     pub mirrored: Vec<Draw>,
+    /// Each has a part of the picture to itself.
+    pub portraits: Vec<PortraitDraws>,
+}
+
+/// One portrait in a panel.
+pub(crate) struct PortraitDraws {
+    /// In pixels of the picture.
+    pub area: Rect,
+    pub parts: Vec<Draw>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -247,7 +259,7 @@ impl FrameScene {
             first_joint: object.first_joint,
             object: object.number * (MOST_MIRRORS as u32 + 1) + mirror,
             mirror,
-            seed: 0.0,
+            portrait_metre: 0.0,
             texture: object.textures.layer_of(texture),
         });
         Draw {

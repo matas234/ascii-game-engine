@@ -24,6 +24,8 @@ pub(crate) struct StoredModel {
 pub(crate) struct Bounds {
     pub centre: Vec3,
     pub radius: f32,
+    /// Of the box around the model, without any reach of its animations.
+    pub size: Vec3,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -72,6 +74,7 @@ impl Bounds {
         Self {
             centre: (lowest + highest) / 2.0,
             radius: lowest.distance(highest) / 2.0 * reach,
+            size: highest - lowest,
         }
     }
 }
