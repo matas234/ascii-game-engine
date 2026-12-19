@@ -11,13 +11,15 @@ use super::gpu_timer::GpuTimer;
 use super::halo_pass::HaloPass;
 use super::kinds::{KindLayouts, KindStore};
 use super::mesh_pool::MeshPool;
+use super::page::{Page, PageLayout};
 use super::pipelines::{self, layout};
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
-use super::targets::{ALIGNMENT, EDGE, Targets};
+use super::targets::{EDGE, Targets};
 use super::text_pass::TextPass;
 use super::texture_pool::TexturePool;
+use super::ui_layers::PlacedPanels;
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
 use crate::scene::{Models, View, World};
 use crate::ui::UiState;
@@ -40,6 +42,7 @@ pub(crate) struct Renderer {
     pub glyphs: GlyphMaker,
     pub timer: GpuTimer,
     atlas: GlyphAtlas,
+    page: Page,
     targets: Targets,
     grid: GlyphGrid,
     frame: FrameBuffers,
@@ -70,14 +73,15 @@ impl Renderer {
             device: &gpu.device,
             characters: atlas.characters(),
         };
+        let page = Page::new(&gpu, PageLayout::new(size, 1.0));
         let targets = Targets::new(&gpu, size);
         let shadows = ShadowPass::new(&gpu);
         let fields = FieldPass::new(&gpu);
         let textures = TexturePool::new(&gpu);
         let frame = FrameBuffers::new(&gpu, fields.layers(), textures.view());
         let frame_layout = &frame.bindings.layout;
-        let glyphs = GlyphMaker::new(&gpu, &modules, frame_layout, &targets, &shadows)?;
-        let halo = HaloPass::new(&gpu, &modules, frame_layout, &targets)?;
+        let glyphs = GlyphMaker::new(&gpu, &modules, frame_layout, &page, &shadows)?;
+        let halo = HaloPass::new(&gpu, &modules, frame_layout, &page)?;
         let text = TextPass::new(&gpu, &modules, frame_layout, &glyphs, &atlas)?;
         let bloom = BloomPass::new(&gpu, &modules, &targets, output)?;
         let geometry = layout(&gpu.device, &[frame_layout]);
@@ -100,6 +104,7 @@ impl Renderer {
             gpu,
             glyphs,
             atlas,
+            page,
             targets,
             grid: GlyphGrid::default(),
             frame,
@@ -119,9 +124,17 @@ impl Renderer {
 
     pub fn resize(&mut self, size: [u32; 2]) {
         self.targets = Targets::new(&self.gpu, size);
-        self.glyphs.resize(&self.gpu, &self.targets, &self.shadows);
-        self.halo.resize(&self.gpu, &self.targets);
         self.bloom.resize(&self.gpu, &self.targets);
+    }
+
+    /// Makes another page if this one does not fit.
+    fn lay_out(&mut self, layout: PageLayout) {
+        if self.page.layout == layout {
+            return;
+        }
+        self.page = Page::new(&self.gpu, layout);
+        self.glyphs.resize(&self.gpu, &self.page, &self.shadows);
+        self.halo.resize(&self.gpu, &self.page);
     }
 
     /// What the screen shows `between` the last two updates, for panels that stand
@@ -154,6 +167,11 @@ impl Renderer {
         between: f32,
     ) -> Result<FrameScene, RenderError> {
         let new_textures = self.update_models(world.models());
+        let camera = world.camera_between(between);
+        let portraits = &ui.picture().portraits;
+        let (layout, places) = PageLayout::new(self.size(), camera.magnification())
+            .with_shelf(portraits.iter().map(|portrait| portrait.area.size()));
+        self.lay_out(layout);
         let modules = ShaderModules {
             device: &self.gpu.device,
             characters: self.atlas.characters(),
@@ -166,15 +184,10 @@ impl Renderer {
             glyphs: GLYPH_CAPACITY,
             anchors: ANCHOR_CAPACITY,
         };
-        let size = self.size();
-        let seen =
-            self.grid
-                .view(&world.camera_between(between), size, EDGE, ALIGNMENT);
-        let corner = seen.shift + EDGE as f32;
+        let seen = self.grid.view(&camera, &layout);
         let mut scene =
             FrameScene::new(world, &self.textures, &seen, between, capacities);
-        let portraits = &ui.picture().portraits;
-        scene.add_portraits(world, &self.textures, portraits, corner, between);
+        scene.add_portraits(world, &self.textures, portraits, &places, between);
         let frame = &self.frame.bindings.layout;
         let settings = &mut scene.settings;
         self.fields
@@ -196,8 +209,17 @@ impl Renderer {
             &mut scene,
         )?;
         self.frame.write(&self.gpu, &scene, new_textures);
-        self.text.write_panels(&self.gpu, ui, &self.atlas, corner);
-        self.bloom.place_screen(&self.gpu, corner);
+        self.halo.place(&self.gpu, seen.placement);
+        self.text.place(&self.gpu, seen.placement);
+        let panels = PlacedPanels {
+            corner: seen.corner,
+            picture_size: self.targets.size,
+            page: &self.page,
+            places: &places,
+            made: &self.glyphs.placed,
+        };
+        self.text.write_panels(&self.gpu, ui, &self.atlas, panels);
+        self.bloom.place_screen(&self.gpu, seen.corner.as_vec2());
         Ok(scene)
     }
 
@@ -222,7 +244,7 @@ impl Renderer {
         output: &wgpu::TextureView,
     ) {
         let frame = &self.frame.bindings.group;
-        let size = self.targets.size;
+        let size = self.page.layout.size();
         let timer = &mut self.timer;
         timer.begin(encoder);
         self.fields.encode(encoder, frame);
@@ -231,8 +253,8 @@ impl Renderer {
         self.shadows
             .encode(encoder, frame, kinds, meshes, &draws.shadows);
         timer.mark(encoder, "shadows");
-        let (targets, blank) = (&self.targets, &self.blank);
-        geometry_pass::encode(encoder, frame, targets, kinds, meshes, draws, blank);
+        let (page, blank) = (&self.page, &self.blank);
+        geometry_pass::encode(encoder, frame, page, kinds, meshes, draws, blank);
         timer.mark(encoder, "geometry");
         self.glyphs.find_anchors(encoder, frame, size);
         timer.mark(encoder, "anchors");

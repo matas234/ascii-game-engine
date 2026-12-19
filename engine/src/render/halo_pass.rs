@@ -1,5 +1,7 @@
 use super::bindings::{Bindings, Slot};
 use super::gpu::Gpu;
+use super::growing_buffer::GrowingBuffer;
+use super::page::{Page, Placement};
 use super::pipelines::{self, layout};
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{PICTURE_FORMAT, Targets};
@@ -10,6 +12,8 @@ pub(crate) struct HaloPass {
     pipeline: wgpu::RenderPipeline,
     /// The same for passes that draw into the picture.
     in_picture: wgpu::RenderPipeline,
+    /// Where the world is in the picture.
+    placement: GrowingBuffer,
     bindings: Bindings,
 }
 
@@ -18,9 +22,11 @@ impl HaloPass {
         gpu: &Gpu,
         modules: &ShaderModules,
         frame: &wgpu::BindGroupLayout,
-        targets: &Targets,
+        page: &Page,
     ) -> Result<Self, ShaderError> {
-        let bindings = bind(gpu, targets);
+        let placement =
+            GrowingBuffer::new(gpu, "halo placement", wgpu::BufferUsages::UNIFORM);
+        let bindings = bind(gpu, page, &placement);
         let layout = layout(&gpu.device, &[frame, &bindings.layout]);
         let module = modules.halo()?;
         let untouched = wgpu::ColorTargetState {
@@ -33,12 +39,17 @@ impl HaloPass {
         Ok(Self {
             pipeline: halo(&[]),
             in_picture: halo(&[Some(untouched)]),
+            placement,
             bindings,
         })
     }
 
-    pub fn resize(&mut self, gpu: &Gpu, targets: &Targets) {
-        self.bindings = bind(gpu, targets);
+    pub fn resize(&mut self, gpu: &Gpu, page: &Page) {
+        self.bindings = bind(gpu, page, &self.placement);
+    }
+
+    pub fn place(&mut self, gpu: &Gpu, placement: Placement) {
+        self.placement.write(gpu, &[placement]);
     }
 
     pub fn encode(
@@ -66,19 +77,22 @@ impl HaloPass {
         pass.draw(0..3, 0..1);
     }
 
-    /// Makes the depth what it was before solid glyphs went into it.
-    pub fn restore(&self, pass: &mut wgpu::RenderPass) {
+    /// Puts the depth of another part of the page where a portrait is drawn.
+    pub fn replace(&self, pass: &mut wgpu::RenderPass, portrait: &Bindings) {
         pass.set_pipeline(&self.in_picture);
-        pass.set_bind_group(1, &self.bindings.group, &[]);
+        pass.set_bind_group(1, &portrait.group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
 
-fn bind(gpu: &Gpu, targets: &Targets) -> Bindings {
+pub(super) fn bind(gpu: &Gpu, page: &Page, placement: &GrowingBuffer) -> Bindings {
     Bindings::new(
         &gpu.device,
         "halo",
         wgpu::ShaderStages::FRAGMENT,
-        &[Slot::Depth(&targets.depth_only)],
+        &[
+            Slot::Depth(&page.depth_only),
+            Slot::Uniform(&placement.buffer),
+        ],
     )
 }

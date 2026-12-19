@@ -286,8 +286,7 @@ fn wanted_walk(camera: &Camera, input: &Input) -> Walk {
     }
 }
 
-/// Pixels to a metre. Glyphs keep their size, so zoomed out any further the hero would
-/// have too few of them to read as a figure.
+/// Pixels to a metre. Zoomed out any further, the smallest glyphs could not be read.
 const FARTHEST_ZOOM: f32 = 48.0;
 const CLOSEST_ZOOM: f32 = 160.0;
 

@@ -17,6 +17,7 @@ mod growing_buffer;
 mod halo_pass;
 mod kinds;
 mod mesh_pool;
+mod page;
 mod pipelines;
 mod pooled_buffer;
 mod readback;

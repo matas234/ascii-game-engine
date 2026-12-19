@@ -1,6 +1,6 @@
 //! Objects shown on their own in panels. A portrait is drawn by the same passes as the
 //! world: its object is moved, turned and scaled so that the world's camera sees it
-//! where the panel is, the way the panel wants to show it.
+//! on a shelf of the page, the way its panel wants to show it.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -18,33 +18,27 @@ const FILLED: f32 = 0.92;
 const FIRST_NUMBER: u32 = 1 << 29;
 
 impl FrameScene {
-    /// `corner` is the screen's top left corner in the picture.
+    /// `places` are where the page has room for them.
     pub fn add_portraits(
         &mut self,
         world: &World,
         textures: &TexturePool,
         portraits: &[PlacedPortrait],
-        corner: Vec2,
+        places: &[Rect],
         between: f32,
     ) {
-        if portraits.is_empty() {
-            return;
-        }
-        for (number, placed) in (FIRST_NUMBER..).zip(portraits) {
-            let picture = Rect::at(IVec2::ZERO, size_of(&self.view));
-            let moved = |area: Rect| Rect {
-                low: area.low + corner.as_ivec2(),
-                high: area.high + corner.as_ivec2(),
-            };
-            let area = moved(placed.area);
-            let visible = moved(placed.visible).overlap(&picture);
-            if visible.is_empty() {
+        let page = Rect::at(IVec2::ZERO, size_of(&self.view));
+        for (number, (placed, &area)) in
+            (FIRST_NUMBER..).zip(portraits.iter().zip(places))
+        {
+            let drawn = area.overlap(&page);
+            if placed.visible.is_empty() || drawn.is_empty() {
                 continue;
             }
             let portrait = (&placed.portrait, area, number);
             let placed = self.place_portrait(world, textures, portrait, between);
             let Some(object) = placed else { continue };
-            self.add_portrait(&object, area.low, visible);
+            self.add_portrait(&object, area.low, drawn);
         }
     }
 
@@ -69,13 +63,14 @@ impl FrameScene {
             textures,
             matrix: portrait_matrix(portrait, stored, &self.view, area, origin),
             origin,
+            snapped_off: Vec3::ZERO,
             role: Role::Actor,
             number,
             first_joint,
         })
     }
 
-    fn add_portrait(&mut self, object: &Placed, grid: IVec2, visible: Rect) {
+    fn add_portrait(&mut self, object: &Placed, grid: IVec2, area: Rect) {
         let first_item = self.items.len();
         let parts = (0..object.stored.materials.len())
             .map(|part| self.add_item(object, part, &object.matrix, grid.into(), 0))
@@ -83,10 +78,7 @@ impl FrameScene {
         for item in &mut self.items[first_item..] {
             item.portrait_metre = object.matrix.x_axis.length();
         }
-        self.draws.portraits.push(PortraitDraws {
-            area: visible,
-            parts,
-        });
+        self.draws.portraits.push(PortraitDraws { area, parts });
     }
 }
 

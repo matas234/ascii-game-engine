@@ -210,19 +210,36 @@ fn the_camera_glides_between_two_updates_unless_it_teleports() -> TestResult {
     Ok(())
 }
 
-fn zoom_out<G>(stage: &mut Offscreen<G>) {
-    stage.world.camera.projection = Projection::Orthographic {
-        pixels_per_metre: 30.0,
-    };
+fn zoom<G>(stage: &mut Offscreen<G>, pixels_per_metre: f32) {
+    stage.world.camera.projection = Projection::Orthographic { pixels_per_metre };
 }
 
 #[test]
-fn glyphs_do_not_shimmer_when_zoomed_out_either() -> TestResult {
+fn magnified_glyphs_do_not_shimmer_either() -> TestResult {
     let mut stage = stage()?;
-    zoom_out(&mut stage);
-    let before = picture(&mut stage)?;
-    pan(&mut stage, 23.0, 11.0);
-    assert_eq!(differing(&before, &picture(&mut stage)?, [-23, 11]), 0);
+    for pixels_per_metre in [30.0, 53.0, 110.0] {
+        zoom(&mut stage, pixels_per_metre);
+        let before = picture(&mut stage)?;
+        pan(&mut stage, 23.0, 11.0);
+        let changed = differing(&before, &picture(&mut stage)?, [-23, 11]);
+        assert_eq!(changed, 0, "{pixels_per_metre} pixels to a metre");
+    }
+    Ok(())
+}
+
+#[test]
+fn zooming_keeps_the_same_glyphs() -> TestResult {
+    let mut stage = stage()?;
+    let mut counts_at = |pixels_per_metre| {
+        zoom(&mut stage, pixels_per_metre);
+        stage.draw(1.0)?;
+        let counts = stage.counts()?;
+        Ok::<_, OffscreenError>((counts.anchors, counts.glyphs))
+    };
+    let usual = counts_at(PIXELS_PER_METRE)?;
+    for pixels_per_metre in [48.0, 75.0, 160.0] {
+        assert_eq!(counts_at(pixels_per_metre)?, usual);
+    }
     Ok(())
 }
 
@@ -508,18 +525,6 @@ fn glyphs_stay_in_place_while_the_camera_turns() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn glyphs_stay_in_place_while_the_camera_zooms() -> TestResult {
-    let zoom = |camera: &mut Camera| {
-        if let Projection::Orthographic { pixels_per_metre } = &mut camera.projection {
-            *pixels_per_metre *= 1.002;
-        }
-    };
-    let changed = restlessness(&mut far_stage()?, zoom)?;
-    assert!(changed < 0.25, "{changed}");
-    Ok(())
-}
-
 /// The test world with a panel over it.
 struct Paneled {
     panel: Panel,
@@ -632,7 +637,11 @@ fn a_portrait_looks_the_same_wherever_the_camera_is() -> TestResult {
         0,
         "moved and turned"
     );
-    zoom_out(&mut stage);
-    assert_eq!(redrawn(&before, &picture(&mut stage)?), 0, "zoomed out");
+    // Far out, glyphs are made on a larger page, where an edge may be rounded elsewhere.
+    for (pixels_per_metre, most) in [(48.0, 0), (150.0, 0), (30.0, 10)] {
+        zoom(&mut stage, pixels_per_metre);
+        let changed = redrawn(&before, &picture(&mut stage)?);
+        assert!(changed <= most, "{changed} at {pixels_per_metre}");
+    }
     Ok(())
 }

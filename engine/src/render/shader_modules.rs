@@ -17,6 +17,7 @@ const OUTLINES: &str = include_str!("shaders/outlines.wgsl");
 const SWARM: &str = include_str!("shaders/swarm.wgsl");
 const BURST: &str = include_str!("shaders/burst.wgsl");
 const FIELD: &str = include_str!("shaders/field.wgsl");
+const PLACEMENT: &str = include_str!("shaders/placement.wgsl");
 const TEXT: &str = include_str!("shaders/text.wgsl");
 const HALO: &str = include_str!("shaders/halo.wgsl");
 const BLANK: &str = include_str!("shaders/blank.wgsl");
@@ -125,11 +126,11 @@ impl ShaderModules<'_> {
     }
 
     pub fn text(&self) -> Result<wgpu::ShaderModule, ShaderError> {
-        self.module("text.wgsl", &[FRAME, GLYPHS, TEXT])
+        self.module("text.wgsl", &[FRAME, GLYPHS, PLACEMENT, TEXT])
     }
 
     pub fn halo(&self) -> Result<wgpu::ShaderModule, ShaderError> {
-        self.module("halo.wgsl", &[FRAME, HALO])
+        self.module("halo.wgsl", &[FRAME, PLACEMENT, HALO])
     }
 
     pub fn blank(&self) -> Result<wgpu::ShaderModule, ShaderError> {
@@ -137,7 +138,7 @@ impl ShaderModules<'_> {
     }
 
     pub fn shade(&self) -> Result<wgpu::ShaderModule, ShaderError> {
-        self.module("shade.wgsl", &[FRAME, SHADE])
+        self.module("shade.wgsl", &[PLACEMENT, SHADE])
     }
 
     pub fn bloom(&self) -> Result<wgpu::ShaderModule, ShaderError> {

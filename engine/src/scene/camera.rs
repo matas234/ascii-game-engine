@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 use glam::camera::rh::{proj, view};
-use glam::{DVec3, Mat4, Vec2, Vec3};
+use glam::{DVec3, IVec2, Mat4, Vec2, Vec3, dvec2};
 
 /// Looks at `focus` from above. Angles are in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,9 +13,15 @@ pub struct Camera {
     /// How far the camera looks down. A quarter turn looks straight down.
     pub pitch: f32,
     pub projection: Projection,
+    /// Pixels to a metre at which glyphs have the size that their material gives them.
+    /// An orthographic camera magnifies them from there, and they stay the same ones.
+    pub full_size_zoom: f32,
 }
 
 const DEFAULT_ZOOM: f32 = 64.0;
+/// Glyphs cannot be read when they are smaller than this. Zoomed out further there are
+/// fewer of them, because a picture of the whole world would not fit in memory.
+const LEAST_MAGNIFICATION: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Projection {
@@ -66,6 +72,7 @@ impl Default for Camera {
             projection: Projection::Orthographic {
                 pixels_per_metre: DEFAULT_ZOOM,
             },
+            full_size_zoom: DEFAULT_ZOOM,
         }
     }
 }
@@ -134,6 +141,33 @@ impl Camera {
             yaw: self.yaw + turn * amount,
             pitch: mix(self.pitch, goal.pitch, amount),
             projection: self.projection.gliding_to(goal.projection, amount),
+            full_size_zoom: goal.full_size_zoom,
+        }
+    }
+
+    /// How many times larger than usual the screen shows glyphs.
+    pub(crate) fn magnification(&self) -> f32 {
+        match self.projection {
+            Projection::Orthographic { pixels_per_metre } => {
+                let usual = self.full_size_zoom.max(1.0);
+                (pixels_per_metre / usual).max(LEAST_MAGNIFICATION)
+            }
+            Projection::Perspective { .. } => 1.0,
+        }
+    }
+
+    /// The camera that glyphs are made for. It is the same at every zoom.
+    pub(crate) fn unmagnified(&self) -> Self {
+        let projection = match self.projection {
+            Projection::Orthographic { pixels_per_metre } => Projection::Orthographic {
+                pixels_per_metre: (pixels_per_metre / LEAST_MAGNIFICATION)
+                    .min(self.full_size_zoom.max(1.0)),
+            },
+            perspective @ Projection::Perspective { .. } => perspective,
+        };
+        Self {
+            projection,
+            ..*self
         }
     }
 
@@ -153,10 +187,15 @@ impl Camera {
         }
     }
 
-    /// The same view with `edge` more pixels on every side and `pin` on a pixel's
-    /// corner.
-    pub(crate) fn view_with_edge(&self, size: [u32; 2], edge: u32, pin: Vec3) -> View {
-        let larger = size.map(|side| side + 2 * edge);
+    /// The same view with more pixels on every side and `pin` on a pixel's corner. `edge`
+    /// is for the left and right, then for the top and bottom.
+    pub(crate) fn view_with_edge(
+        &self,
+        size: [u32; 2],
+        edge: [u32; 2],
+        pin: Vec3,
+    ) -> View {
+        let larger = [size[0] + 2 * edge[0], size[1] + 2 * edge[1]];
         let widened = match self.projection {
             Projection::Orthographic { .. } => self.projection,
             Projection::Perspective {
@@ -258,6 +297,15 @@ impl Pixels {
         };
         local + correction(self.axes.right) + correction(self.axes.up)
     }
+
+    /// Whole pixels right and down from the pin to a local point once it is snapped.
+    fn count_from_pin(&self, local: Vec3) -> IVec2 {
+        let from_pin = self.from_pin + local.as_dvec3();
+        let along = |axis: Vec3| {
+            (from_pin.dot(axis.as_dvec3()) * f64::from(self.per_metre)).round()
+        };
+        dvec2(along(self.axes.right), -along(self.axes.up)).as_ivec2()
+    }
 }
 
 impl View {
@@ -286,12 +334,16 @@ impl View {
         unproject.project_point3(clip.extend(depth))
     }
 
-    /// The same view with everything moved right and down by some pixels.
-    pub(crate) fn shifted(self, pixels: Vec2) -> Self {
-        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
-        let clip = pixels / size * Vec2::new(2.0, -2.0);
+    /// The same view with more rows of pixels below it.
+    pub(crate) fn extended_below(self, rows: u32) -> Self {
+        let [width, height] = self.size;
+        let size = [width, height + rows];
+        let share = height as f32 / size[1] as f32;
+        let squeezed = Mat4::from_translation(Vec3::Y * (1.0 - share))
+            * Mat4::from_scale(Vec3::new(1.0, share, 1.0));
         Self {
-            projection: Mat4::from_translation(clip.extend(0.0)) * self.projection,
+            projection: squeezed * self.projection,
+            size,
             ..self
         }
     }
@@ -303,15 +355,24 @@ impl View {
     }
 
     pub(crate) fn local_snapped(&self, local: Vec3) -> Vec3 {
-        let pixels = Pixels {
+        match self.orthographic {
+            true => self.pixels().snapped(local),
+            false => local,
+        }
+    }
+
+    fn pixels(&self) -> Pixels {
+        Pixels {
             axes: self.axes,
             per_metre: self.pixels_per_metre,
             from_pin: self.origin.as_dvec3() - self.pin.as_dvec3(),
-        };
-        match self.orthographic {
-            true => pixels.snapped(local),
-            false => local,
         }
+    }
+
+    /// Whole pixels right and down from the pin to a point, when orthographic. Exact
+    /// however far the pin is off the screen.
+    pub(crate) fn pixels_from_pin(&self, point: Vec3) -> IVec2 {
+        self.pixels().count_from_pin(self.local(point))
     }
 
     /// Whether a ball may be visible.
@@ -365,7 +426,9 @@ mod tests {
         let point = Vec3::new(1.0, 2.0, 0.5);
         for camera in [Camera::default(), perspective] {
             let inner = camera.view(SIZE).to_pixels(point);
-            let outer = camera.view_with_edge(SIZE, 12, Vec3::ZERO).to_pixels(point);
+            let outer = camera
+                .view_with_edge(SIZE, [12; 2], Vec3::ZERO)
+                .to_pixels(point);
             assert!((outer - inner - 12.0).length() < 0.01, "{inner} {outer}");
         }
     }

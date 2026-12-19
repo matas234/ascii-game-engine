@@ -98,7 +98,7 @@ fn outline_glyph(side: EdgeSide, id: u32, edge: vec2f, is_steep_test: bool) {
     glyph.colour = colour * light_at(position, normal) * 1.3;
     // Half a stroke inside, so the line belongs to the object.
     let inside = normalize(into) * 1.0;
-    emit(glyph, edge + inside, side.depth, side.normal, material.size);
+    emit(glyph, edge + inside + item.nudge, side.depth, side.normal, material.size);
 }
 
 fn try_edge(here: vec2i, beside: vec2i, is_steep_test: bool) {
