@@ -66,9 +66,9 @@ Every material has a `Look`: a cell size, a layout and an outline.
   burst, and the graphics card works out every particle from its number and its age.
 
 Materials pick from four glyph sizes, so a hero can be drawn finer than the floor.
-Zooming in keeps that size. Zooming out past `Camera::full_size_zoom` steps down through
-the same sizes, so things keep their shape as they get smaller. The steps are visible,
-but each size sits on whole pixels, so the picture stays crisp and still.
+The zoom never changes a glyph's size. Zoomed out, things are made of fewer glyphs, so a
+game has to stop the zoom while its smallest important shape still reads. The demo stops
+at 48 pixels to a metre, where the hero is still a figure.
 
 A glyph's `scale` takes 4 spare bits, in steps of a quarter of a doubling. The atlas holds
 letters at four times their size, so they stay sharp when they grow. Only glyphs at their

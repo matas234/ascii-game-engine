@@ -217,25 +217,12 @@ fn zoom_out<G>(stage: &mut Offscreen<G>) {
 }
 
 #[test]
-fn shrunken_glyphs_do_not_shimmer_either() -> TestResult {
+fn glyphs_do_not_shimmer_when_zoomed_out_either() -> TestResult {
     let mut stage = stage()?;
     zoom_out(&mut stage);
     let before = picture(&mut stage)?;
     pan(&mut stage, 23.0, 11.0);
     assert_eq!(differing(&before, &picture(&mut stage)?, [-23, 11]), 0);
-    Ok(())
-}
-
-#[test]
-fn zooming_out_packs_glyphs_closer() -> TestResult {
-    let mut stage = stage()?;
-    zoom_out(&mut stage);
-    stage.draw(1.0)?;
-    let shrunken = stage.counts()?.glyphs;
-    stage.world.camera.full_size_zoom = 0.0;
-    stage.draw(1.0)?;
-    let full = stage.counts()?.glyphs;
-    assert!(shrunken > 4 * full, "{shrunken} {full}");
     Ok(())
 }
 

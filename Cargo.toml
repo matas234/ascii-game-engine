@@ -1,11 +1,46 @@
 [workspace]
 resolver = "3"
-members = ["engine", "engine_derive", "game"]
+members = [
+    "demo",
+    "engine",
+    "engine_derive",
+    "game",
+    "glyphs",
+    "glyphs_derive",
+    "glyphs_physics",
+    "glyphs_ui",
+]
 exclude = ["attic"]
 
 [workspace.package]
 edition = "2024"
 version = "0.2.0"
+
+[workspace.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "reflect_auto_register",
+    "bevy_asset",
+    "bevy_animation",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_gltf",
+    "gltf_animation",
+    "bevy_image",
+    "bevy_log",
+    "bevy_mesh",
+    "bevy_render",
+    "bevy_shader",
+    "bevy_state",
+    "bevy_window",
+    "bevy_winit",
+    "keyboard",
+    "mouse",
+    "png",
+    "sysinfo_plugin",
+] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

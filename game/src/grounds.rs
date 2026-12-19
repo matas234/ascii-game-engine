@@ -45,7 +45,6 @@ fn grow_grass(level: &mut Level, Bending { trampling, sway }: Bending) {
         height: 0.24,
         fresh: vec3(0.16, 0.42, 0.17),
         faded: vec3(0.26, 0.34, 0.24),
-        sparse_zoom: 64.0,
         full_zoom: 120.0,
     };
     level.add_swarm(level.roots_on("turf", BLADES_PER_SQUARE_METRE, 1), grass);
@@ -58,7 +57,6 @@ fn grow_flowers(level: &mut Level, Bending { trampling, sway }: Bending) {
         colour: vec3(0.75, 0.8, 0.66),
         height: 0.32,
         wide: 0.15,
-        sparse_zoom: 64.0,
     };
     let places = level.roots_on("turf", FLOWERS_PER_SQUARE_METRE, 2);
     level.add_swarm(Flowers::roots(places), flowers);

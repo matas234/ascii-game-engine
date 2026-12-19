@@ -74,8 +74,8 @@ The shader has up to three functions:
 `seed` that stays with the glyph. The full list is in
 `engine/src/render/shaders/surface_glyphs.wgsl`.
 
-Glyphs have that size at 64 pixels to a metre and closer. Zoomed out further they shrink;
-`world.camera.full_size_zoom` sets where that starts.
+Glyphs have that size at every zoom. Zoomed out, things are made of fewer glyphs, so limit
+how far a player can zoom out.
 
 In WGSL, `'#'` is a character and `" .:-=+*#"` is a ramp from dark to bright, at most 24
 characters long. These helpers cover most needs:

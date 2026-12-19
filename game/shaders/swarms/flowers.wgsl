@@ -18,7 +18,7 @@ fn place(root: Root, settings: Settings) -> vec3f {
     let head = root.position + normalize(vec3f(sway, 1.0)) * settings.height;
     let aside = f32(root.index % BLOSSOMS) - 1.0;
     let pixels = frame.right * aside * STEP_PIXELS - frame.up * abs(aside) * 3.0;
-    return head + pixels / max(frame.pixels_per_metre, settings.sparse_zoom);
+    return head + pixels / frame.pixels_per_metre;
 }
 
 fn glyph(mote: Mote, settings: Settings) -> Glyph {

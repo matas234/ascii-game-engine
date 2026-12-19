@@ -1,0 +1,16 @@
+[package]
+name = "glyphs_physics"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy.workspace = true
+# The defaults would bring in Bevy's own drawing.
+bevy_rapier3d = { version = "0.37.0", default-features = false, features = ["dim3"] }
+glyphs = { path = "../glyphs" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"

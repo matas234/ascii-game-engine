@@ -10,8 +10,6 @@ pub struct Grass {
     pub height: f32,
     pub fresh: Vec3,
     pub faded: Vec3,
-    /// Pixels to a metre below which blades stop thinning out.
-    pub sparse_zoom: f32,
     /// Pixels to a metre at which every blade shows.
     pub full_zoom: f32,
 }
@@ -31,8 +29,6 @@ pub struct Flowers {
     pub height: f32,
     /// The share of flowers that are three glyphs wide.
     pub wide: f32,
-    /// Pixels to a metre below which flowers shrink.
-    pub sparse_zoom: f32,
 }
 
 impl Flowers {

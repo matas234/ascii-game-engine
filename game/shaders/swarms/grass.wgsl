@@ -16,10 +16,10 @@ fn lean(root: Root, settings: Settings) -> vec3f {
     return normalize(vec3f(sideways, 1.0));
 }
 
-// Glyphs keep their size when the camera comes closer, so more blades have to fill the
-// room between them. New ones grow in. 0 for a blade that is not needed yet.
+// Glyphs keep their size however close the camera is, so closer up more blades have to
+// fill the room between them. New ones grow in. 0 for a blade that is not needed yet.
 fn growth(root: Root, settings: Settings) -> f32 {
-    let closeness = max(frame.pixels_per_metre, settings.sparse_zoom) / settings.full_zoom;
+    let closeness = frame.pixels_per_metre / settings.full_zoom;
     let needed = closeness * closeness;
     return saturate((needed - random(root.index ^ 0x2545f491u)) / (needed * 0.15));
 }
