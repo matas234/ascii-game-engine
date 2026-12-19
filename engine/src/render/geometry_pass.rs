@@ -1,6 +1,6 @@
 use super::frame_scene::{Draw, Draws, PortraitDraws};
 use super::kinds::{KindPipelines, KindStore};
-use super::mesh_pool::{MeshBuffers, MeshPool};
+use super::mesh_pool::MeshPool;
 use super::targets::Targets;
 use crate::ui::Rect;
 
@@ -12,13 +12,13 @@ pub(crate) fn encode(
     frame: &wgpu::BindGroup,
     targets: &Targets,
     kinds: &KindStore,
-    (pool, buffers): (&MeshPool, &MeshBuffers),
+    pool: &MeshPool,
     draws: &Draws,
     blank: &wgpu::RenderPipeline,
 ) {
     let mut pass = begin(encoder, targets);
     pass.set_bind_group(0, frame, &[]);
-    buffers.bind(&mut pass);
+    pool.bind(&mut pass);
     let mut draw_all = |draws: &[Draw], choose: ChoosePipeline| {
         for draw in draws {
             pass.set_pipeline(choose(kinds.get(draw.kind)));

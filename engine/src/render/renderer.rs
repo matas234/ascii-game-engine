@@ -17,9 +17,9 @@ use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
 use super::targets::{ALIGNMENT, EDGE, Targets};
 use super::text_pass::TextPass;
-use super::texture_pool::{TexturePool, TooManyTextures};
+use super::texture_pool::TexturePool;
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
-use crate::scene::{View, World};
+use crate::scene::{Models, View, World};
 use crate::ui::UiState;
 
 #[derive(Debug, thiserror::Error)]
@@ -32,8 +32,6 @@ pub enum RenderError {
     Font(#[from] FontError),
     #[error("a world can have at most {MOST_KINDS} types of material")]
     TooManyKinds,
-    #[error(transparent)]
-    TooManyTextures(#[from] TooManyTextures),
 }
 
 /// Draws worlds as text.
@@ -47,6 +45,8 @@ pub(crate) struct Renderer {
     frame: FrameBuffers,
     meshes: MeshPool,
     textures: TexturePool,
+    /// How often the world's models had changed when they were last uploaded.
+    model_changes: Option<u64>,
     kinds: KindStore,
     /// Empties the part of the hidden render that a portrait goes into.
     blank: wgpu::RenderPipeline,
@@ -92,8 +92,9 @@ impl Renderer {
         });
         Ok(Self {
             timer: GpuTimer::new(&gpu),
-            meshes: MeshPool::new(),
+            meshes: MeshPool::new(&gpu),
             textures,
+            model_changes: None,
             swarms: SwarmPass::new(),
             bursts: BurstPass::new(),
             gpu,
@@ -152,6 +153,7 @@ impl Renderer {
         ui: &UiState,
         between: f32,
     ) -> Result<FrameScene, RenderError> {
+        let new_textures = self.update_models(world.models());
         let modules = ShaderModules {
             device: &self.gpu.device,
             characters: self.atlas.characters(),
@@ -160,13 +162,6 @@ impl Renderer {
             return Err(RenderError::TooManyKinds);
         }
         self.kinds.update(&modules, world.materials.kinds())?;
-        for (id, stored) in world.models() {
-            self.meshes.add(id, &stored.model);
-            self.textures.add(&stored.model)?;
-        }
-        self.meshes.upload(&self.gpu);
-        let has_new = self.textures.upload_new(&self.gpu);
-        let new_textures = has_new.then(|| self.textures.view());
         let capacities = Capacities {
             glyphs: GLYPH_CAPACITY,
             anchors: ANCHOR_CAPACITY,
@@ -206,6 +201,19 @@ impl Renderer {
         Ok(scene)
     }
 
+    /// Uploads what came and forgets what went. Gives the textures if they have to be
+    /// bound again.
+    fn update_models(&mut self, models: &Models) -> Option<wgpu::TextureView> {
+        let changes = Some(models.changes());
+        if self.model_changes == changes {
+            return None;
+        }
+        self.model_changes = changes;
+        self.meshes.update(&self.gpu, models);
+        let is_new = self.textures.update(&self.gpu, models);
+        is_new.then(|| self.textures.view())
+    }
+
     fn encode(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -219,19 +227,13 @@ impl Renderer {
         timer.begin(encoder);
         self.fields.encode(encoder, frame);
         timer.mark(encoder, "fields");
-        if let Some(buffers) = self.meshes.uploaded() {
-            let meshes = (&self.meshes, buffers);
-            let shadows = &scene.draws.shadows;
-            self.shadows
-                .encode(encoder, frame, &self.kinds, meshes, shadows);
-            timer.mark(encoder, "shadows");
-            let draws = &scene.draws;
-            let targets = &self.targets;
-            let kinds = &self.kinds;
-            let blank = &self.blank;
-            geometry_pass::encode(encoder, frame, targets, kinds, meshes, draws, blank);
-            timer.mark(encoder, "geometry");
-        }
+        let (kinds, meshes, draws) = (&self.kinds, &self.meshes, &scene.draws);
+        self.shadows
+            .encode(encoder, frame, kinds, meshes, &draws.shadows);
+        timer.mark(encoder, "shadows");
+        let (targets, blank) = (&self.targets, &self.blank);
+        geometry_pass::encode(encoder, frame, targets, kinds, meshes, draws, blank);
+        timer.mark(encoder, "geometry");
         self.glyphs.find_anchors(encoder, frame, size);
         timer.mark(encoder, "anchors");
         self.glyphs.shade(encoder, frame, &self.kinds);

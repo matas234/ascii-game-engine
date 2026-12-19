@@ -11,6 +11,7 @@ mod mirror;
 mod model_store;
 mod object;
 mod physics;
+mod registry;
 mod swarm;
 mod transform;
 mod wind;

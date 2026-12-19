@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
@@ -38,12 +37,18 @@ impl World {
     /// Adds a model that objects can then be made from. Every material name it uses
     /// must have been added to `materials`.
     pub fn add_model(&mut self, model: Model) -> Result<ModelId, UnknownMaterial> {
-        let stored = StoredModel::new(model, &self.materials)?;
+        let stored = StoredModel::new(&model, &self.materials)?;
         Ok(self.models.insert(stored))
     }
 
-    pub fn model(&self, id: ModelId) -> Option<&Arc<Model>> {
+    pub fn model(&self, id: ModelId) -> Option<&Model> {
         self.models.get(id).map(|stored| &stored.model)
+    }
+
+    /// Frees a model that came from `add_model`. Objects that still have it are no longer
+    /// drawn.
+    pub fn remove_model(&mut self, id: ModelId) {
+        self.models.remove(id);
     }
 
     /// Adds a level's models and places its objects as scenery. The result finds an

@@ -84,7 +84,11 @@ fn shadow_vertex_main(input: VertexInput) -> @builtin(position) vec4f {
 fn texture_colour(uv: vec2f, item: Item) -> vec3f {
     let blur = log2(f32(materials[item.material].cell.x) * 0.5);
     let at = vec2f(uv.x, 1.0 - uv.y);
-    return textureSampleBias(textures, repeat_sampler, at, item.texture, blur).rgb;
+    let is_flat = item.texture >= FLAT_COLOUR;
+    let layer = select(item.texture, 0u, is_flat);
+    let sampled = textureSampleBias(textures, repeat_sampler, at, layer, blur).rgb;
+    let flat_colour = pow(unpack4x8unorm(item.texture).rgb, vec3f(2.2));
+    return select(sampled, flat_colour, is_flat);
 }
 
 fn surface_targets(in: Varyings) -> Targets {

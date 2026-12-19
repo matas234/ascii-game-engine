@@ -56,7 +56,7 @@ struct Item {
     // How many metres of the world one metre of a portrait takes up. 0 for what is not
     // in a portrait.
     portrait_metre: f32,
-    // Its layer in `textures`.
+    // Its layer in `textures`, or from `FLAT_COLOUR` on one sRGB colour in its low bytes.
     texture: u32,
 }
 
@@ -93,6 +93,8 @@ struct JointMatrix {
 @group(0) @binding(9) var repeat_sampler: sampler;
 
 const NO_JOINTS = 0xffffffffu;
+// As in `texture_pool.rs`.
+const FLAT_COLOUR = 0x80000000u;
 const LAYOUT_GRID = 0u;
 const LAYOUT_SURFACE = 1u;
 const LAYOUT_BARE = 2u;

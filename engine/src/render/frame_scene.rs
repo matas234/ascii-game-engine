@@ -10,11 +10,11 @@ use super::frame_layout::{
 use super::glyph_grid::GridView;
 use super::shadow::ShadowView;
 use super::texture_pool::TexturePool;
-use crate::asset::{JointPose, Rig};
+use crate::asset::{JointPose, ModelKey, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
-    Camera, Light, LightPlace, MirrorPlane, ModelId, Object, ObjectId, Role,
-    StoredModel, View, World,
+    Camera, Light, LightPlace, MirrorPlane, Object, ObjectId, Role, StoredModel, View,
+    World,
 };
 use crate::ui::Rect;
 
@@ -56,7 +56,7 @@ pub(crate) struct PortraitDraws {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Draw {
     pub item: u32,
-    pub model: ModelId,
+    pub model: ModelKey,
     pub part: usize,
     pub kind: usize,
 }
@@ -72,7 +72,6 @@ pub(crate) struct Capacities {
 struct Placed<'a> {
     stored: &'a StoredModel,
     textures: &'a TexturePool,
-    model: ModelId,
     matrix: Affine3A,
     origin: Vec3,
     role: Role,
@@ -191,7 +190,6 @@ impl FrameScene {
         Placed {
             stored,
             textures,
-            model: object.model,
             matrix: transform.matrix(),
             origin: transform.position,
             role: object.role,
@@ -268,7 +266,7 @@ impl FrameScene {
         });
         Draw {
             item,
-            model: object.model,
+            model: object.stored.model.key(),
             part,
             kind: self.materials[material].kind as usize,
         }
@@ -327,7 +325,7 @@ impl FrameScene {
 
 impl Placed<'_> {
     fn is_seen(&self, reflection: &Affine3A, view: &View) -> bool {
-        let bounds = self.stored.bounds;
+        let bounds = self.stored.model.bounds();
         let matrix = *reflection * self.matrix;
         let scale = self.matrix.x_axis.length();
         view.sees(
@@ -338,7 +336,7 @@ impl Placed<'_> {
 
     /// Whether any of the object is on the side of a mirror that it shows.
     fn is_before(&self, mirror: &MirrorPlane) -> bool {
-        let bounds = self.stored.bounds;
+        let bounds = self.stored.model.bounds();
         let centre = self.matrix.transform_point3(bounds.centre);
         let radius = bounds.radius * self.matrix.x_axis.length();
         (centre - mirror.point).dot(mirror.normal) > -radius

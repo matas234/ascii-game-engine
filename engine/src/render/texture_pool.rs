@@ -1,80 +1,52 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use image::imageops::{FilterType, resize};
-use image::{Rgb, Rgb32FImage};
-
 use super::gpu::Gpu;
-use crate::asset::{Model, Texture};
+use crate::asset::{TEXTURE_LEVELS, TEXTURE_SIDE, Texture, TextureKey};
+use crate::scene::Models;
 
-/// Texels along each side of every layer. A glyph covers so many pixels that more
-/// would not show.
-const SIDE: u32 = 512;
-const LEVELS: u32 = SIDE.ilog2() + 1;
-/// The most layers that WebGPU promises. The first one is white.
-const MOST_LAYERS: usize = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-#[error("a world can have at most {} textures", MOST_LAYERS - 1)]
-pub struct TooManyTextures;
+/// The array doubles up to this many layers. Then it grows by as many each time.
+const LARGEST_DOUBLING: u32 = 128;
+/// Marks an item with one colour in place of a layer, as in `shaders/geometry.wgsl`.
+const FLAT_COLOUR: u32 = 1 << 31;
 
 /// Every model's texture as one layer of an array, so drawing never rebinds them.
 /// Layer 0 is white, for parts without a texture.
 pub(crate) struct TexturePool {
-    /// All levels of each layer, the largest first.
-    layers: Vec<Vec<u8>>,
-    numbers: HashMap<*const Texture, u32>,
-    /// Keeps the addresses in `numbers` from being used again.
-    textures: Vec<Arc<Texture>>,
     array: wgpu::Texture,
+    layers: HashMap<TextureKey, u32>,
+    free: Vec<u32>,
+    most_layers: u32,
+    /// How many textures are drawn as one colour, because there is no room for them.
+    without_room: usize,
 }
 
 impl TexturePool {
     pub fn new(gpu: &Gpu) -> Self {
-        let white = vec![255; layer_bytes()];
+        Self::with_most_layers(gpu, gpu.device.limits().max_texture_array_layers)
+    }
+
+    fn with_most_layers(gpu: &Gpu, most_layers: u32) -> Self {
         let pool = Self {
-            layers: vec![white],
-            numbers: HashMap::new(),
-            textures: Vec::new(),
-            array: array(gpu, 1),
+            array: gpu.device.create_texture(&descriptor(1)),
+            layers: HashMap::new(),
+            free: Vec::new(),
+            most_layers,
+            without_room: 0,
         };
-        pool.upload(gpu, 0);
+        let texels = (0..TEXTURE_LEVELS).map(|level| (TEXTURE_SIDE >> level).pow(2));
+        let white = vec![255; texels.sum::<u32>() as usize * 4];
+        pool.upload(gpu, 0, &white);
         pool
     }
 
-    /// Adds a model's textures the first time they are seen.
-    pub fn add(&mut self, model: &Model) -> Result<(), TooManyTextures> {
-        let textures = model
-            .parts()
-            .iter()
-            .filter_map(|part| part.texture.as_ref());
-        for texture in textures {
-            let key = Arc::as_ptr(texture);
-            if self.numbers.contains_key(&key) {
-                continue;
-            }
-            if self.layers.len() == MOST_LAYERS {
-                return Err(TooManyTextures);
-            }
-            self.numbers.insert(key, self.layers.len() as u32);
-            self.layers.push(levels(texture));
-            self.textures.push(texture.clone());
-        }
-        Ok(())
-    }
-
-    /// Uploads whatever was added since the last call, and tells whether `view` has to
-    /// be bound again.
-    pub fn upload_new(&mut self, gpu: &Gpu) -> bool {
-        let room = self.array.depth_or_array_layers() as usize;
-        if self.layers.len() <= room {
-            return false;
-        }
-        let room = self.layers.len().next_power_of_two().min(MOST_LAYERS);
-        self.array = array(gpu, room as u32);
-        (0..self.layers.len()).for_each(|layer| self.upload(gpu, layer));
-        true
+    /// Uploads new textures and makes room where others are gone. Tells whether `view`
+    /// has to be bound again.
+    pub fn update(&mut self, gpu: &Gpu, models: &Models) -> bool {
+        let parts = models.values().flat_map(|stored| stored.model.parts());
+        let textures = parts.filter_map(|part| part.texture.as_deref());
+        self.hold(gpu, textures)
     }
 
     pub fn view(&self) -> wgpu::TextureView {
@@ -84,24 +56,81 @@ impl TexturePool {
         })
     }
 
-    /// The layer with a part's texture.
+    /// The layer with a part's texture, or its average colour if there is no room.
     pub fn layer_of(&self, texture: Option<&Arc<Texture>>) -> u32 {
-        let number =
-            texture.and_then(|texture| self.numbers.get(&Arc::as_ptr(texture)));
-        number.copied().unwrap_or(0)
+        let Some(texture) = texture else {
+            return 0;
+        };
+        let [red, green, blue] = texture.average();
+        let flat = FLAT_COLOUR | u32::from_le_bytes([red, green, blue, 0]);
+        self.layers.get(&texture.key()).copied().unwrap_or(flat)
     }
 
-    fn upload(&self, gpu: &Gpu, layer: usize) {
-        let mut rest = &self.layers[layer][..];
-        for level in 0..LEVELS {
-            let side = SIDE >> level;
+    fn hold<'a>(
+        &mut self,
+        gpu: &Gpu,
+        textures: impl Iterator<Item = &'a Texture>,
+    ) -> bool {
+        let mut used = HashSet::new();
+        let textures: Vec<&Texture> = textures
+            .filter(|texture| used.insert(texture.key()))
+            .collect();
+        let gone = self.layers.extract_if(|key, _| !used.contains(key));
+        self.free.extend(gone.map(|(_, layer)| layer));
+        let new = textures
+            .into_iter()
+            .filter(|texture| !self.layers.contains_key(&texture.key()));
+        let new: Vec<&Texture> = new.collect();
+        let has_grown = self.make_room(gpu, new.len());
+        let without_room = new.len().saturating_sub(self.free.len());
+        for texture in new {
+            let Some(layer) = self.free.pop() else { break };
+            self.upload(gpu, layer, texture.levels());
+            self.layers.insert(texture.key(), layer);
+        }
+        self.report(without_room);
+        has_grown
+    }
+
+    fn report(&mut self, without_room: usize) {
+        if without_room > self.without_room {
+            log::warn!("no room for {without_room} textures, drawn as one colour each");
+        }
+        self.without_room = without_room;
+    }
+
+    /// Tries to have this many free layers, and tells whether there is a new array.
+    fn make_room(&mut self, gpu: &Gpu, wanted: usize) -> bool {
+        let layers = self.array.depth_or_array_layers();
+        let missing = wanted.saturating_sub(self.free.len()) as u32;
+        let needed = layers + missing;
+        let larger = needed
+            .next_power_of_two()
+            .min(needed.next_multiple_of(LARGEST_DOUBLING))
+            .min(self.most_layers);
+        if missing == 0 || larger <= layers {
+            return false;
+        }
+        let Some(array) = try_array(gpu, larger) else {
+            return false;
+        };
+        copy(gpu, &self.array, &array);
+        self.array = array;
+        self.free.extend((layers..larger).rev());
+        true
+    }
+
+    fn upload(&self, gpu: &Gpu, layer: u32, levels: &[u8]) {
+        let mut rest = levels;
+        for level in 0..TEXTURE_LEVELS {
+            let side = TEXTURE_SIDE >> level;
             let (texels, smaller) = rest.split_at((side * side * 4) as usize);
             rest = smaller;
             let onto = wgpu::TexelCopyTextureInfo {
                 texture: &self.array,
                 mip_level: level,
                 origin: wgpu::Origin3d {
-                    z: layer as u32,
+                    z: layer,
                     ..wgpu::Origin3d::ZERO
                 },
                 aspect: wgpu::TextureAspect::All,
@@ -116,64 +145,41 @@ impl TexturePool {
     }
 }
 
-fn layer_bytes() -> usize {
-    (0..LEVELS)
-        .map(|level| (SIDE >> level).pow(2) as usize * 4)
-        .sum()
+/// `None` if the graphics card has no memory left for it.
+fn try_array(gpu: &Gpu, layers: u32) -> Option<wgpu::Texture> {
+    let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let array = gpu.device.create_texture(&descriptor(layers));
+    let error = pollster::block_on(scope.pop());
+    error.is_none().then_some(array)
 }
 
-/// Every level of a texture. Averages light and not sRGB, which would come out too
-/// dark.
-fn levels(texture: &Texture) -> Vec<u8> {
-    let [width, height] = texture.size();
-    let texels = texture.texels();
-    let source = Rgb32FImage::from_fn(width, height, |x, y| {
-        Rgb(texels[(y * width + x) as usize].map(to_linear))
-    });
-    let largest = resize(&source, SIDE, SIDE, FilterType::Triangle);
-    let halved = |image: &Rgb32FImage| {
-        let side = image.width() / 2;
-        (side > 0).then(|| resize(image, side, side, FilterType::Triangle))
-    };
-    std::iter::successors(Some(largest), halved)
-        .flat_map(|level| level.pixels().flat_map(packed).collect::<Vec<_>>())
-        .collect()
-}
-
-fn packed(texel: &Rgb<f32>) -> [u8; 4] {
-    let [red, green, blue] = texel.0.map(to_srgb);
-    [red, green, blue, 255]
-}
-
-// The sRGB curve, from IEC 61966-2-1.
-fn to_linear(value: u8) -> f32 {
-    let value = f32::from(value) / 255.0;
-    match value <= 0.04045 {
-        true => value / 12.92,
-        false => ((value + 0.055) / 1.055).powf(2.4),
+fn copy(gpu: &Gpu, from: &wgpu::Texture, to: &wgpu::Texture) {
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    for level in 0..TEXTURE_LEVELS {
+        let at = |texture| wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        };
+        let size = extent(TEXTURE_SIDE >> level, from.depth_or_array_layers());
+        encoder.copy_texture_to_texture(at(from), at(to), size);
     }
+    gpu.queue.submit([encoder.finish()]);
 }
 
-fn to_srgb(value: f32) -> u8 {
-    let curved = match value <= 0.003_130_8 {
-        true => value * 12.92,
-        false => 1.055 * value.powf(1.0 / 2.4) - 0.055,
-    };
-    (curved.clamp(0.0, 1.0) * 255.0).round() as u8
-}
-
-fn array(gpu: &Gpu, layers: u32) -> wgpu::Texture {
+fn descriptor(layers: u32) -> wgpu::TextureDescriptor<'static> {
     use wgpu::TextureUsages as Usage;
-    gpu.device.create_texture(&wgpu::TextureDescriptor {
+    wgpu::TextureDescriptor {
         label: Some("textures"),
-        size: extent(SIDE, layers),
-        mip_level_count: LEVELS,
+        size: extent(TEXTURE_SIDE, layers),
+        mip_level_count: TEXTURE_LEVELS,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: FORMAT,
-        usage: Usage::TEXTURE_BINDING | Usage::COPY_DST,
+        usage: Usage::TEXTURE_BINDING | Usage::COPY_DST | Usage::COPY_SRC,
         view_formats: &[],
-    })
+    }
 }
 
 fn extent(side: u32, layers: u32) -> wgpu::Extent3d {
@@ -188,20 +194,44 @@ fn extent(side: u32, layers: u32) -> wgpu::Extent3d {
 mod tests {
     use super::*;
 
-    #[test]
-    fn levels_end_in_the_average_light() {
-        let texels = vec![[0; 3], [255; 3], [255; 3], [0; 3]];
-        let texture = Texture::new([2, 2], texels).unwrap();
-        let levels = levels(&texture);
-        assert_eq!(levels.len(), layer_bytes());
-        let last = &levels[levels.len() - 4..];
-        // Half the light of white is 188 in sRGB.
-        assert!(last[..3].iter().all(|&value| value.abs_diff(188) <= 1));
-        assert_eq!(levels[..4], [0, 0, 0, 255]);
+    fn grey(value: u8) -> Arc<Texture> {
+        Arc::new(Texture::new([1, 1], vec![[value; 3]]).unwrap())
+    }
+
+    fn layers(pool: &TexturePool, textures: &[Arc<Texture>]) -> Vec<u32> {
+        let layers = textures.iter().map(|texture| pool.layer_of(Some(texture)));
+        layers.collect()
+    }
+
+    fn hold(pool: &mut TexturePool, gpu: &Gpu, textures: &[Arc<Texture>]) -> bool {
+        pool.hold(gpu, textures.iter().map(Arc::as_ref))
     }
 
     #[test]
-    fn the_curve_goes_there_and_back() {
-        assert!((0..=255).all(|value| to_srgb(to_linear(value)) == value));
+    fn equal_pictures_share_a_layer_and_old_layers_are_used_again() {
+        let gpu = Gpu::headless().unwrap();
+        let mut pool = TexturePool::new(&gpu);
+        assert!(hold(&mut pool, &gpu, &[grey(1), grey(1), grey(2), grey(3)]));
+        let before = layers(&pool, &[grey(1), grey(2), grey(3)]);
+        assert_eq!(pool.array.depth_or_array_layers(), 4);
+        // One goes and another one comes, so the array need not grow.
+        assert!(!hold(&mut pool, &gpu, &[grey(1), grey(4), grey(3)]));
+        assert_eq!(layers(&pool, &[grey(1), grey(4), grey(3)]), before);
+    }
+
+    #[test]
+    fn a_texture_without_room_becomes_its_average_colour() {
+        let gpu = Gpu::headless().unwrap();
+        let mut pool = TexturePool::with_most_layers(&gpu, 3);
+        let textures = [grey(10), grey(20), grey(30)];
+        hold(&mut pool, &gpu, &textures);
+        let [first, second, last] = layers(&pool, &textures)[..] else {
+            panic!("expected three layers");
+        };
+        assert!(first < 3 && second < 3 && first != second);
+        assert_eq!(last, FLAT_COLOUR | 0x1e_1e1e);
+        assert_eq!(pool.without_room, 1);
+        hold(&mut pool, &gpu, &textures[1..]);
+        assert!(layers(&pool, &textures[1..]).iter().all(|&layer| layer < 3));
     }
 }

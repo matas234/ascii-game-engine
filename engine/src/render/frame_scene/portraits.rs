@@ -82,7 +82,6 @@ impl FrameScene {
         Some(Placed {
             stored,
             textures,
-            model: object.model,
             matrix: portrait_matrix(portrait, stored, &self.view, area, origin),
             origin,
             role: Role::Actor,
@@ -132,11 +131,12 @@ fn portrait_matrix(
         ..Camera::default()
     };
     let turned = basis(&view.axes) * basis(&camera.axes()).transpose();
-    let size = fitting_zoom(portrait, stored.bounds.size, area.size().as_vec2());
+    let size =
+        fitting_zoom(portrait, stored.model.bounds().size, area.size().as_vec2());
     let scale = Vec3::splat(size / view.pixels_per_metre);
     Affine3A::from_scale_rotation_translation(scale, Quat::from_mat3(&turned), middle)
         * Affine3A::from_rotation_z(portrait.turn)
-        * Affine3A::from_translation(-stored.bounds.centre)
+        * Affine3A::from_translation(-stored.model.bounds().centre)
 }
 
 fn basis(axes: &ViewAxes) -> Mat3 {

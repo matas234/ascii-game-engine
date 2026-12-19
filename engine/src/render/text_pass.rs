@@ -6,7 +6,6 @@ use super::glyph_maker::{DRAW_BYTES, GlyphMaker};
 use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
 use super::halo_pass::HaloPass;
-use super::mesh_pool::filled_buffer;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::targets::{GLYPH_DEPTH_FORMAT, PICTURE_FORMAT, Targets};
@@ -253,7 +252,9 @@ fn batch_indices(gpu: &Gpu) -> wgpu::Buffer {
     let corners = (0..GLYPHS_IN_BATCH)
         .flat_map(|glyph| [0, 1, 2, 2, 1, 3].map(|corner| glyph * CORNERS + corner));
     let indices: Vec<u16> = corners.map(|corner| corner as u16).collect();
-    filled_buffer(gpu, &indices, wgpu::BufferUsages::INDEX)
+    let mut buffer = GrowingBuffer::new(gpu, "corners", wgpu::BufferUsages::INDEX);
+    buffer.write(gpu, &indices);
+    buffer.buffer
 }
 
 fn size_info(atlas: &GlyphAtlas, size: CellSize) -> SizeInfo {
