@@ -83,8 +83,12 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
 7. **Glide in the renderer.** Game logic runs in `FixedUpdate` at 60 Hz. A
    `PreviousTransform` component and `Time<Fixed>::overstep_fraction` give the place in
    between. `Transform` itself is never changed for drawing.
-8. **Keep the panel API.** Panels are still described anew in each update. Only where
-   they get input and the world from changes.
+8. **Keep the panel API.** Systems in `Update` take `Ui` and describe the panels anew.
+   That is once for every frame now, so a click shows in the frame that reads it.
+9. **Take input out of Bevy's own resources.** What a panel uses is missing from
+   `ButtonInput` and the scroll and motion of the mouse, so any system can read those.
+   `GameCursor` is the cursor for games, because Bevy's `Window` also has it over
+   panels. `Ui::input` has everything.
 
 ## Traps found in Bevy's source
 
@@ -112,6 +116,12 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
   from the thing, not from `GlobalTransform`, which rounds to millimetres out there.
 - Rendering tests can hang when they run side by side, in `engine` too. Run them with
   `--test-threads=1`.
+- Bevy builds `ButtonInput` from presses and releases alone. What panels took has to be
+  put back before `InputSystems` runs, or a held key is forgotten and its repeats look
+  like new presses.
+- `MessageReader<KeyboardInput>` and its like still see what panels took.
+- A path in `CARGO_TARGET_DIR` counts from the current folder. Run cargo from the root of
+  the repository, or all of Bevy compiles again.
 - Bevy puts only the name of a glTF material on what it spawns. Its colour and texture
   are in `GltfMesh`, which `MaterialsOfMeshes` keeps.
 
@@ -191,12 +201,16 @@ The demo scene is measured again in phase 5, when it runs on `glyphs`.
 
 ### 3. Panels
 
-- [ ] Create `glyphs_ui` with layout, widgets, painting and themes as they are.
-- [ ] Feed it Bevy's mouse and keyboard input. Input meant for a panel must still not
+- [x] Create `glyphs_ui` with layout, widgets, painting and themes as they are.
+- [x] Feed it Bevy's mouse and keyboard input. Input meant for a panel must still not
       reach the game.
-- [ ] Port portraits. They name an `Entity` instead of an `ObjectId`.
+- [x] Port portraits. They name an `Entity` instead of an `ObjectId`.
 
 **Done when** the UI tests and the panel rendering tests pass.
+
+`glyphs_ui/examples/panels.rs` shows every kind of panel. `ShownView` in `glyphs` has the
+view of the frame that is about to be drawn, for labels over things in the world. Its
+character grid is pinned in the main world, no longer in the renderer.
 
 ### 4. Physics
 
