@@ -48,7 +48,8 @@ rate is no measure, because the driver caps it.
 - Only glyphs reach the screen, on black.
 - The picture reads as ASCII in a terminal first. The strict grid carries the structure,
   and free glyphs are the exception.
-- A glyph's size on screen never changes with distance or zoom.
+- Glyphs may change size on screen. Today each material has one fixed size, which is how
+  it was built and not a rule.
 - A still world does not shimmer while the camera pans. The camera and every object snap
   to whole pixels, so new passes must work from the world's origin, not the screen's.
   `engine/tests/rendering.rs` checks this.
