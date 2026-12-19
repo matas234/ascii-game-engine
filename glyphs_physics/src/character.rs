@@ -71,7 +71,13 @@ pub(crate) fn plugin(app: &mut App) {
     // Rapier would only walk them at the start of the next step, one update late.
     .add_systems(
         FixedPostUpdate,
-        (ask_to_move, update_character_controls, settle)
+        (
+            hand_over_speeds,
+            ask_to_move,
+            update_character_controls,
+            note_shoves,
+            settle,
+        )
             .chain()
             .in_set(PhysicsSystems::Walk),
     );
@@ -175,7 +181,7 @@ fn shape_characters(
 fn put_at_once(
     characters: Query<(Entity, &RapierRigidBodyHandle), With<Character>>,
     places: TransformHelper,
-    mut rapier: Single<&mut RapierRigidBodySet, With<DefaultRapierContext>>,
+    mut rapier: Single<&mut RapierRigidBodySet, DefaultBodies>,
 ) {
     for (entity, handle) in &characters {
         let place = places.compute_global_transform(entity);
@@ -185,6 +191,38 @@ fn put_at_once(
         };
         if place.translation().distance(body.translation()) >= FURTHEST_GLIDE {
             body.set_translation(place.translation(), true);
+        }
+    }
+}
+
+type DefaultBodies = With<DefaultRapierContext>;
+
+/// Gives bodies the speeds that the game has set since the last step, so that shoves
+/// add to them.
+fn hand_over_speeds(
+    things: Query<(&RapierRigidBodyHandle, &Velocity), Changed<Velocity>>,
+    mut rapier: Single<&mut RapierRigidBodySet, DefaultBodies>,
+) {
+    for (handle, velocity) in &things {
+        if let Some(body) = rapier.bodies.get_mut(handle.0) {
+            body.set_linvel(velocity.linear, false);
+            body.set_angvel(velocity.angular, false);
+        }
+    }
+}
+
+/// Rapier starts the next step with the speed in a thing's `Velocity`, if it has one,
+/// so a shove that is missing there would be lost.
+fn note_shoves(
+    mut things: Query<(&RapierRigidBodyHandle, &mut Velocity)>,
+    rapier: Single<&RapierRigidBodySet, DefaultBodies>,
+) {
+    for (handle, mut velocity) in &mut things {
+        if let Some(body) = rapier.bodies.get(handle.0) {
+            velocity.set_if_neq(Velocity {
+                linear: body.linvel(),
+                angular: body.angvel(),
+            });
         }
     }
 }

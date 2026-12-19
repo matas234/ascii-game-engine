@@ -258,6 +258,45 @@ fn a_person_pushes_a_light_crate() {
 }
 
 #[test]
+fn a_person_also_pushes_what_has_a_velocity_to_read() {
+    let pushed = |extra: fn(&mut EntityWorldMut)| {
+        let mut app = world_with_floor();
+        let at = vec3(1.2, 0.0, 0.0);
+        let crate_id = add(&mut app, Vec3::splat(0.8), at, crate_of(50.0));
+        extra(&mut app.world_mut().entity_mut(crate_id));
+        let person = person(&mut app, Vec3::ZERO);
+        walk(&mut app, person, vec2(2.0, 0.0), 2.0);
+        position(&app, crate_id).x - at.x
+    };
+    let plain = pushed(|_| {});
+    let readable = pushed(|thing| {
+        thing.insert(Velocity::default());
+    });
+    assert!(plain > 0.3, "{plain}");
+    assert!((plain - readable).abs() < 0.01, "{plain} {readable}");
+}
+
+#[test]
+fn a_velocity_the_game_sets_moves_a_thing_beside_a_person() {
+    let mut app = world_with_floor();
+    let at = vec3(3.0, 0.0, 0.0);
+    let crate_id = add(&mut app, Vec3::splat(0.8), at, crate_of(15.0));
+    person(&mut app, Vec3::ZERO);
+    wait(&mut app, 0.1);
+    app.add_systems(
+        FixedUpdate,
+        move |mut commands: Commands, mut done: Local<bool>| {
+            if !std::mem::replace(&mut *done, true) {
+                let launch = Velocity::linear(vec3(0.0, 0.0, 5.0));
+                commands.entity(crate_id).insert(launch);
+            }
+        },
+    );
+    wait(&mut app, 0.2);
+    assert!(position(&app, crate_id).z > 0.5);
+}
+
+#[test]
 fn a_thing_the_game_moves_takes_its_body_along() {
     let mut app = world_with_floor();
     let gate = add(&mut app, Vec3::ONE, Vec3::ZERO, SOLID);
