@@ -23,7 +23,8 @@ struct Frame {
     ground_ambient: vec3f,
     orthographic: u32,
     size: vec2u,
-    padding: vec2u,
+    // Metres a second along the ground, between gusts.
+    wind: vec2f,
     mirror_planes: array<vec4f, 4>,
     field_areas: array<vec4f, 16>,
 }

@@ -32,6 +32,13 @@ fn noise(at: vec2f) -> f32 {
     return mix(low, high, blend.y);
 }
 
+// How the wind blows over a point on the ground right now. Gusts drift along with it.
+fn wind_at(ground: vec2f) -> vec2f {
+    let drifting = ground * 0.3 - frame.wind * frame.seconds * 0.3;
+    let gust = noise(drifting) * 0.7 + noise(drifting * 2.7) * 0.3;
+    return frame.wind * smoothstep(0.2, 0.9, gust) * 2.0;
+}
+
 // Noise with finer noise added on top.
 fn cloudy_noise(at: vec2f) -> f32 {
     return noise(at) * 0.5 + noise(at * 2.03 + 17.1) * 0.25

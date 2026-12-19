@@ -378,7 +378,7 @@ fn uniform(
         ground_ambient: world.sky.ground_ambient,
         orthographic: view.orthographic.into(),
         size: view.size,
-        padding: [0; 2],
+        wind: world.wind.to_array(),
         mirror_planes: [[0.0; 4]; MOST_MIRRORS],
         field_areas: [[0.0; 4]; MOST_FIELD_AREAS],
     }

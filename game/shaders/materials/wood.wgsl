@@ -9,11 +9,12 @@ fn paint(pixel: Pixel, settings: Settings) -> Pixel {
 }
 
 fn glyph(surface: Surface, settings: Settings) -> Glyph {
-    let from_gap = fract(surface.uv.y / settings.plank + 0.5) - 0.5;
+    let planks = fract(surface.uv.y / settings.plank + 0.5) - 0.5;
+    let from_gap = planks * settings.plank;
     let right = surface.uv_right.y;
     let down = surface.uv_down.y;
-    if is_on_line(from_gap * settings.plank, right, down) {
-        return lit(line_character(right, down, surface), surface);
+    if is_on_line(from_gap, right, down) {
+        return lit(line_character(from_gap, right, down, surface), surface);
     }
     return shaded(" .-=~=+H#", surface);
 }

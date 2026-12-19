@@ -7,7 +7,8 @@ pub struct Grass {
     pub trampling: FieldId,
     /// Metres from the ground to the glyph of the tallest blade.
     pub height: f32,
-    pub wind: f32,
+    /// How far the wind bends it.
+    pub give: f32,
     /// Colour of the freshest blades.
     pub tip: Vec3,
 }

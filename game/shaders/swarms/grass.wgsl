@@ -1,16 +1,11 @@
 // One glyph for each blade. Blades lean with the wind and away from feet.
 
-fn gust(ground: vec2f) -> f32 {
-    let moving = ground * 0.35 - vec2f(frame.seconds * 0.9, frame.seconds * 0.35);
-    return cloudy_noise(moving) * 2.0 - 0.7;
-}
-
 fn lean(root: Root, settings: Settings) -> vec3f {
-    let wind = gust(root.position.xy) * settings.wind;
-    let flutter = sin(frame.seconds * 5.0 + root.seed * 40.0) * 0.06;
+    let wind = wind_at(root.position.xy) * settings.give;
+    let flutter = 1.0 + sin(frame.seconds * 6.0 + root.seed * 40.0) * 0.25;
     let pushed = field(settings.trampling, root.position.xy).xy;
     let own = vec2f(root.seed, root.other_seed) - 0.5;
-    let sideways = own * 0.7 + vec2f(0.9, 0.35) * (wind + flutter) + pushed * 2.5;
+    let sideways = own * 0.6 + wind * flutter + pushed * 2.5;
     return normalize(vec3f(sideways, 1.0));
 }
 

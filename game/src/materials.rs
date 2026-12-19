@@ -8,6 +8,8 @@ pub struct Blocks {
     pub size: CellSize,
     /// Width and height of one block, in metres.
     pub block: Vec2,
+    /// Multiplies the colour from Blender.
+    pub brightness: f32,
 }
 
 impl Material for Blocks {
@@ -82,18 +84,18 @@ impl Material for Dirt {
     const SHADER: Shader = shader!("shaders/materials/dirt.wgsl");
 }
 
-/// Ground that a swarm of grass grows on. The grass is all that shows.
+/// Short grass. A swarm of taller blades stands on it.
 #[derive(Settings)]
 pub struct Turf {
-    pub pebbles: f32,
+    pub trampling: FieldId,
+    /// Colour of dry patches.
+    pub dry: Vec3,
+    /// How much of the ground shows, 0 to 1.
+    pub bare: f32,
 }
 
 impl Material for Turf {
-    const SHADER: Shader = shader!("shaders/materials/dirt.wgsl");
-
-    fn look(&self) -> Look {
-        Look::default().bare()
-    }
+    const SHADER: Shader = shader!("shaders/materials/turf.wgsl");
 }
 
 #[derive(Settings)]
@@ -102,6 +104,10 @@ pub struct Water {
     /// How rough the water is when nothing touches it.
     pub swell: f32,
     pub sky: Vec3,
+    /// The middle of the water, on the ground.
+    pub middle: Vec2,
+    /// Where the moon shows, from the middle of the water.
+    pub moon: Vec2,
 }
 
 impl Material for Water {
@@ -142,6 +148,8 @@ impl Material for Cloth {
 pub struct Scales {
     /// Width of a scale in metres.
     pub size: f32,
+    /// Multiplies the colour from Blender.
+    pub brightness: f32,
     /// Colour that shows where the skin turns away.
     pub sheen: Vec3,
 }
@@ -176,22 +184,30 @@ impl Material for StainedGlass {
     const SHADER: Shader = shader!("shaders/materials/stained_glass.wgsl");
 }
 
-pub fn add_level_materials(world: &mut World, ripples: FieldId) {
-    let blocks = |width, height| Blocks {
+pub fn add_level_materials(world: &mut World, ripples: FieldId, trampling: FieldId) {
+    let blocks = |width, height, brightness| Blocks {
         size: CellSize::Regular,
         block: vec2(width, height),
+        brightness,
     };
     let water = Water {
         ripples,
         swell: 0.12,
         sky: vec3(0.03, 0.07, 0.14),
+        middle: vec2(-4.0, 1.0),
+        moon: vec2(0.1, 0.15),
+    };
+    let turf = Turf {
+        trampling,
+        dry: vec3(0.22, 0.2, 0.05),
+        bare: 0.3,
     };
     let materials = &mut world.materials;
-    materials.add("flagstone", blocks(1.3, 0.9));
-    materials.add("masonry", blocks(0.9, 0.42));
+    materials.add("flagstone", blocks(1.7, 1.2, 1.3));
+    materials.add("masonry", blocks(1.2, 0.6, 2.6));
     materials.add("marble", Marble { veins: 0.8 });
     materials.add("wood", Wood { plank: 0.3 });
-    materials.add("turf", Turf { pebbles: 0.0 });
+    materials.add("turf", turf);
     materials.add("dirt", Dirt { pebbles: 0.06 });
     materials.add("foliage", Foliage { sway: 1.0 });
     materials.add("mirror", Mirror { glints: 0.8 });
@@ -215,6 +231,7 @@ pub fn add_knight_materials(world: &mut World) {
 pub fn add_dragon_materials(world: &mut World) {
     let scales = |size| Scales {
         size,
+        brightness: 2.5,
         sheen: vec3(0.5, 0.15, 0.05),
     };
     let materials = &mut world.materials;

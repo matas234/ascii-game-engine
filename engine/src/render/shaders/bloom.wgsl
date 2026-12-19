@@ -10,6 +10,8 @@ struct Screen {
 @group(0) @binding(2) var linear_sampler: sampler;
 
 const BLOOM_STRENGTH = 0.22;
+// The picture is this much larger than the screen on each side.
+const EDGE = 12.0;
 
 @vertex
 fn fullscreen_main(@builtin(vertex_index) vertex: u32) -> Screen {
@@ -54,8 +56,10 @@ fn grow_main(in: Screen) -> @location(0) vec4f {
 
 @fragment
 fn show_main(in: Screen) -> @location(0) vec4f {
-    let sharp = textureLoad(source, vec2i(in.clip.xy), 0).rgb;
-    let soft = textureSampleLevel(bloom, linear_sampler, in.uv, 0.0).rgb;
+    let pixel = in.clip.xy + EDGE;
+    let uv = pixel / vec2f(textureDimensions(source));
+    let sharp = textureLoad(source, vec2i(pixel), 0).rgb;
+    let soft = textureSampleLevel(bloom, linear_sampler, uv, 0.0).rgb;
     let total = sharp + soft * BLOOM_STRENGTH;
     // Very bright colours lean towards white instead of clipping to one channel.
     let excess = max(max(max(total.r, total.g), total.b) - 1.0, 0.0);

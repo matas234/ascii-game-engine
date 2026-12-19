@@ -88,6 +88,30 @@ impl Camera {
         }
     }
 
+    /// The same view with `edge` more pixels on every side.
+    pub(crate) fn view_with_edge(&self, size: [u32; 2], edge: u32) -> View {
+        let larger = size.map(|side| side + 2 * edge);
+        let widened = match self.projection {
+            Projection::Orthographic { .. } => self.projection,
+            Projection::Perspective {
+                field_of_view,
+                distance,
+            } => {
+                let growth = larger[1] as f32 / size[1].max(1) as f32;
+                let tangent = (field_of_view / 2.0).tan() * growth;
+                Projection::Perspective {
+                    field_of_view: 2.0 * tangent.atan(),
+                    distance,
+                }
+            }
+        };
+        let camera = Self {
+            projection: widened,
+            ..*self
+        };
+        camera.view(larger)
+    }
+
     fn orthographic_view(&self, size: [u32; 2], pixels_per_metre: f32) -> View {
         let axes = self.axes();
         let focus = snapped(self.focus, &axes, pixels_per_metre);
@@ -192,6 +216,23 @@ mod tests {
     use super::*;
 
     const SIZE: [u32; 2] = [1280, 721];
+
+    #[test]
+    fn an_edge_moves_the_picture_without_scaling_it() {
+        let perspective = Camera {
+            projection: Projection::Perspective {
+                field_of_view: 0.8,
+                distance: 12.0,
+            },
+            ..Camera::default()
+        };
+        let point = Vec3::new(1.0, 2.0, 0.5);
+        for camera in [Camera::default(), perspective] {
+            let inner = camera.view(SIZE).to_pixels(point);
+            let outer = camera.view_with_edge(SIZE, 12).to_pixels(point);
+            assert!((outer - inner - 12.0).length() < 0.01, "{inner} {outer}");
+        }
+    }
 
     #[test]
     fn the_default_camera_looks_north_east_and_down() {

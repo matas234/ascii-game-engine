@@ -50,14 +50,15 @@ fn is_on_line(value: f32, right: f32, down: f32) -> bool {
     return abs(value) <= 0.5 * max(abs(right), abs(down));
 }
 
-// The character that runs along that line.
-fn line_character(right: f32, down: f32, surface: Surface) -> u32 {
+// The character that runs along that line. Where the line is close to level, the
+// character also shows how high in the cell it runs, so it climbs in small steps.
+fn line_character(value: f32, right: f32, down: f32, surface: Surface) -> u32 {
     let steepness = abs(right / surface.cell.x) / max(abs(down / surface.cell.y), 1e-6);
     if steepness > 3.0 {
         return '|';
     }
-    if steepness < 0.3 {
-        return '-';
+    if steepness < 1.0 {
+        return pick("¯-_", 0.5 - value / down);
     }
     return select('/', '\\', right * down < 0.0);
 }

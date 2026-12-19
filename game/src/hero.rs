@@ -49,7 +49,7 @@ impl Hero {
         let object = world.spawn(knight);
         let torch = Light::on_joint(object, "torch_tip")
             .coloured(TORCH)
-            .reaching(9.0)
+            .reaching(11.0)
             .with_shadows();
         Ok(Self {
             object,
@@ -88,7 +88,7 @@ impl Hero {
         let speed = if wanted.runs { RUN_SPEED } else { WALK_SPEED };
         self.velocity = self.velocity.lerp(wanted.direction * speed, 0.2);
         if let Some(torch) = world.light_mut(self.torch) {
-            torch.strength = 5.0 + flicker(tick.time);
+            torch.strength = 12.0 + 2.0 * flicker(tick.time);
         }
         let Some(object) = world.object_mut(self.object) else {
             return;

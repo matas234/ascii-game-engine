@@ -6,7 +6,7 @@ use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
-use super::targets::{DEPTH_FORMAT, PICTURE_FORMAT, Targets};
+use super::targets::{DEPTH_FORMAT, EDGE, PICTURE_FORMAT, Targets};
 use crate::glyph::{CellSize, GlyphAtlas, SizeImage};
 use crate::scene::{Overlay, OverlayGlyph};
 
@@ -219,7 +219,7 @@ fn place(glyph: &OverlayGlyph, atlas: &GlyphAtlas) -> Option<PlacedGlyph> {
     let character = atlas.characters().index_of(glyph.character)?;
     let colour = glyph.style.colour * (1.0 + glyph.style.glow * GLOW_GAIN);
     Some(PlacedGlyph {
-        position: glyph.position.to_array(),
+        position: (glyph.position + EDGE as f32).to_array(),
         depth: 0.0,
         colour: pack_hdr(colour.to_array()),
         shape: character | (glyph.style.size.index() as u32) << 10,

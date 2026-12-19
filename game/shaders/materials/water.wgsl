@@ -6,11 +6,17 @@ fn swell(ground: vec2f, seconds: f32) -> vec2f {
     return vec2f(slow + quick * 0.5, slow * 0.6 - quick * 0.5);
 }
 
-fn sky(direction: vec3f, settings: Settings) -> vec3f {
-    let clouds = cloudy_noise(direction.xy * 4.0 + frame.seconds * 0.02);
-    let moon = saturate(dot(direction, -frame.sun_direction));
-    let halo = pow(moon, 60.0) * 2.5 + pow(moon, 8.0) * 0.25;
-    return settings.sky * mix(0.35, 1.3, clouds) + frame.sun_colour * halo;
+// Clouds and a moon. The camera's rays run side by side, so the same bit of sky would
+// show everywhere; spreading them out from the middle of the water fits more in.
+fn sky(ground: vec2f, direction: vec3f, settings: Settings) -> vec3f {
+    let level = frame.forward.xy;
+    let seen = (ground - settings.middle) * 0.16 + (direction.xy - level) * 1.4;
+    let clouds = cloudy_noise(seen * 2.2 + vec2f(frame.seconds * 0.02, 0.0));
+    let from_moon = length(seen - settings.moon);
+    let disc = smoothstep(0.17, 0.13, from_moon) * 1.6;
+    let haze = exp(-from_moon * 3.5) * 0.35;
+    let lit = smoothstep(0.35, 0.75, clouds);
+    return settings.sky * mix(0.4, 2.2, lit) + frame.sun_colour * (disc + haze * lit);
 }
 
 fn glyph(surface: Surface, settings: Settings) -> Glyph {
@@ -21,12 +27,16 @@ fn glyph(surface: Surface, settings: Settings) -> Glyph {
     let mirrored = reflect(frame.forward, normal);
     let direction = normalize(vec3f(mirrored.xy, max(mirrored.z, 0.05)));
     let hit = trace(surface.position, direction, 12.0);
-    var colour = mix(sky(direction, settings), hit.rgb * 0.8, saturate(hit.a * 4.0));
+    var colour = mix(sky(ground, direction, settings), hit.rgb * 0.8, saturate(hit.a * 4.0));
     colour += surface.colour * surface.light * 0.5;
 
     let height = field(settings.ripples, ground).x;
     let crest = saturate(length(waves) * 1.2 + abs(height) * 3.0);
     colour += vec3f(0.5, 0.7, 0.8) * crest * crest * (surface.light + 0.1);
-    let bright = pow(saturate(luminance(colour) * 1.4 + crest * 0.3), 0.5);
-    return glyph_of(pick(" .--~~=~≈", bright), colour * 1.5);
+    // Short dashes that drift sideways, each row at its own pace.
+    let row = floor(surface.position.x * 3.1 - surface.position.y * 3.1);
+    let drift = noise(vec2f(dot(ground, vec2f(1.1, 0.9)) + surface.seconds * 0.3, row));
+    let bright = pow(saturate(luminance(colour) * 1.3 + crest * 0.4), 0.5);
+    let shape = pick(" .--~~==≈", bright * mix(0.55, 1.25, drift));
+    return glyph_of(shape, colour * 1.6);
 }

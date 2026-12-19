@@ -13,7 +13,7 @@ use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
-use super::targets::Targets;
+use super::targets::{EDGE, Targets};
 use super::text_pass::TextPass;
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
 use crate::scene::{Overlay, World};
@@ -96,7 +96,7 @@ impl Renderer {
     }
 
     pub fn size(&self) -> [u32; 2] {
-        self.targets.size
+        self.targets.size.map(|side| side - 2 * EDGE)
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
@@ -145,7 +145,7 @@ impl Renderer {
             glyphs: GLYPH_CAPACITY,
             anchors: ANCHOR_CAPACITY,
         };
-        let view = world.camera.view(self.targets.size);
+        let view = world.camera.view_with_edge(self.size(), EDGE);
         let mut scene = FrameScene::new(world, &view, between, capacities);
         let frame = &self.frame.bindings.layout;
         let settings = &mut scene.settings;

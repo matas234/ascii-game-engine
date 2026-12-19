@@ -80,7 +80,7 @@ fn until_closed(
                 rest.next();
                 literal.push('\\');
             }
-            ('\\', Some(next)) if next == quote && has_another(rest, quote) => {
+            ('\\', Some(next)) if next == quote && is_escape(rest, quote) => {
                 rest.next();
                 literal.push(quote);
             }
@@ -91,9 +91,10 @@ fn until_closed(
     Err(LiteralFault::Unclosed)
 }
 
-/// Tells `'\''`, an escaped quote, from `'\'`, a lone backslash.
-fn has_another(rest: &Peekable<Chars>, quote: char) -> bool {
-    rest.clone().nth(1) == Some(quote)
+/// Tells `'\''`, an escaped quote, from `'\'`, a lone backslash. A ramp has to write
+/// its last backslash twice.
+fn is_escape(rest: &Peekable<Chars>, quote: char) -> bool {
+    quote == '"' || rest.clone().nth(1) == Some(quote)
 }
 
 fn character_code(literal: &[char], index_of: IndexOf) -> Result<String, LiteralFault> {
@@ -153,6 +154,13 @@ mod tests {
         let expected =
             format!("Ramp(4u, vec4u({packed}u, 68u, 0u, 0u), vec4u(0u, 0u, 0u, 0u))");
         assert_eq!(replaced("\"ABCD\""), expected);
+    }
+
+    #[test]
+    fn ramps_can_hold_quotes_and_backslashes() {
+        let packed = 92 | 34 << 10 | 47 << 20;
+        let ramp = replaced(r#"pick("\\\"/", x)"#);
+        assert!(ramp.contains(&format!("{packed}u")), "{ramp}");
     }
 
     #[test]

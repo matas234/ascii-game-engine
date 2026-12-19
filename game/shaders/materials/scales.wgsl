@@ -18,7 +18,7 @@ fn paint(pixel: Pixel, settings: Settings) -> Pixel {
     var out = pixel;
     let scale = scale_at(pixel.uv, settings.size);
     let rim = smoothstep(0.55, 1.0, length(scale.at * vec2f(0.9, 0.8)));
-    out.colour *= mix(0.6, 1.2, scale.seed) * mix(1.0, 0.35, rim);
+    out.colour *= settings.brightness * mix(0.7, 1.3, scale.seed) * mix(1.0, 0.45, rim);
     return out;
 }
 

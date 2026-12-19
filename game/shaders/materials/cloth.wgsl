@@ -5,7 +5,8 @@ fn displace(vertex: Vertex, settings: Settings) -> Vertex {
     let hang = vertex.uv.y;
     let wave = sin(hang * 2.6 - frame.seconds * 2.1 + vertex.position.x * 1.7
         + vertex.position.y * 1.3);
-    out.position += vertex.normal * wave * hang * settings.flutter;
+    let gust = 0.3 + length(wind_at(vertex.position.xy));
+    out.position += vertex.normal * wave * hang * gust * settings.flutter;
     return out;
 }
 

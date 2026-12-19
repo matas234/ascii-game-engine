@@ -2,8 +2,8 @@
 
 fn displace(vertex: Vertex, settings: Settings) -> Vertex {
     var out = vertex;
-    let gust = sin(frame.seconds * 1.3 + vertex.position.x * 0.7 + vertex.position.y);
-    out.position += vec3f(0.06, 0.03, 0.0) * gust * settings.sway;
+    let push = wind_at(vertex.position.xy) * settings.sway;
+    out.position += vec3f(push, 0.0) * 0.08;
     return out;
 }
 
@@ -15,7 +15,5 @@ fn glyph(surface: Surface, settings: Settings) -> Glyph {
     if surface.other_seed > 0.9 {
         result.character = '"';
     }
-    let rustle = sin(frame.seconds * 1.7 + surface.position.x * 2.0);
-    result.offset = vec2f(rustle * settings.sway, 0.0);
     return result;
 }

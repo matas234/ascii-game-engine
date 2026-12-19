@@ -24,25 +24,25 @@ fn paint(pixel: Pixel, settings: Settings) -> Pixel {
     var out = pixel;
     let block = block_at(pixel.uv, settings.block);
     let stain = cloudy_noise(pixel.uv * 0.6);
-    out.colour *= mix(0.75, 1.2, block.seed) * mix(0.7, 1.15, stain);
+    out.colour *= settings.brightness * mix(0.75, 1.2, block.seed) * mix(0.7, 1.15, stain);
     return out;
 }
 
-fn joint_glyph(surface: Surface, right: f32, down: f32) -> Glyph {
-    var joint = lit(line_character(right, down, surface), surface);
-    joint.colour *= 0.8;
+fn joint_glyph(surface: Surface, away: f32, right: f32, down: f32) -> Glyph {
+    var joint = lit(line_character(away, right, down, surface), surface);
+    joint.colour *= 0.5;
     return joint;
 }
 
 fn glyph(surface: Surface, settings: Settings) -> Glyph {
     let block = block_at(surface.uv, settings.block);
     if is_on_line(block.to_row, surface.uv_right.y, surface.uv_down.y) {
-        return joint_glyph(surface, surface.uv_right.y, surface.uv_down.y);
+        return joint_glyph(surface, block.to_row, surface.uv_right.y, surface.uv_down.y);
     }
     if is_on_line(block.to_side, surface.uv_right.x, surface.uv_down.x) {
-        return joint_glyph(surface, surface.uv_right.x, surface.uv_down.x);
+        return joint_glyph(surface, block.to_side, surface.uv_right.x, surface.uv_down.x);
     }
     var face = surface;
-    face.light *= mix(0.6, 1.5, surface.seed * 0.5 + block.seed * 0.5);
-    return shaded(" .,:;=+x%8#", face);
+    face.light *= mix(0.45, 1.7, surface.seed * 0.35 + block.seed * 0.65);
+    return shaded(" .,:;=+xo%8#", face);
 }

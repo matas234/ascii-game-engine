@@ -12,7 +12,7 @@ use crate::swarms::{Embers, Fireflies, Grass};
 use crate::walkable::Walkable;
 
 const WATER_LEVEL: f32 = -0.1;
-const BLADES_PER_SQUARE_METRE: f32 = 90.0;
+const BLADES_PER_SQUARE_METRE: f32 = 9.0;
 const ROAR_DISTANCE: f32 = 8.0;
 
 /// A moonlit courtyard with a chapel, a pond and a dragon.
@@ -70,9 +70,10 @@ impl Courtyard {
         let ripples = world.fields.add(pond, waves)?;
         let trampling = world.fields.add(everywhere, Trampling { memory: 0.99 })?;
 
-        materials::add_level_materials(world, ripples);
+        materials::add_level_materials(world, ripples, trampling);
         world.add_level(&level)?;
         world.sky = moonlight();
+        world.wind = vec2(1.1, 0.5);
         grow_grass(world, &level, trampling);
         light_braziers(world, &level)?;
         release_fireflies(world, find(&level, "Fireflies")?);
@@ -224,7 +225,7 @@ fn moonlight() -> Sky {
     Sky {
         sun_direction: vec3(0.35, 0.75, -0.8).normalize(),
         sun_colour: vec3(0.42, 0.55, 0.85),
-        ambient: vec3(0.07, 0.09, 0.16),
+        ambient: vec3(0.1, 0.13, 0.22),
         ground_ambient: vec3(0.03, 0.03, 0.05),
     }
 }
@@ -238,9 +239,9 @@ fn grow_grass(world: &mut World, level: &Level, trampling: FieldId) {
     let roots = level.objects.iter().flat_map(roots_on).collect();
     let grass = Grass {
         trampling,
-        height: 0.28,
-        wind: 0.5,
-        tip: vec3(0.45, 0.75, 0.2),
+        height: 0.3,
+        give: 0.5,
+        tip: vec3(0.3, 0.5, 0.12),
     };
     world.swarms.add(roots, grass);
 }
@@ -265,7 +266,7 @@ fn brazier_light(marker: &Marker) -> Result<Light, PropertyError> {
     Ok(Light::at(marker.transform.position)
         .coloured(properties.colour("colour")?)
         .reaching(properties.number("radius")?)
-        .with_strength(properties.number("strength")? * 6.0)
+        .with_strength(properties.number("strength")? * 10.0)
         .with_shadows())
 }
 

@@ -31,7 +31,7 @@ pub(crate) struct FrameUniform {
     pub ground_ambient: Vec3,
     pub orthographic: u32,
     pub size: [u32; 2],
-    pub padding: [u32; 2],
+    pub wind: [f32; 2],
     pub mirror_planes: [[f32; 4]; MOST_MIRRORS],
     pub field_areas: [[f32; 4]; MOST_FIELD_AREAS],
 }

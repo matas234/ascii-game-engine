@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glam::Vec2;
 use slotmap::SlotMap;
 
 use super::{
@@ -18,6 +19,9 @@ pub struct World {
     pub materials: Materials,
     pub fields: Fields,
     pub swarms: Swarms,
+    /// Which way the wind blows along the ground and how fast, in metres a second.
+    /// Shaders feel it through `wind_at`.
+    pub wind: Vec2,
     models: Models,
     objects: SlotMap<ObjectId, Object>,
     lights: SlotMap<LightId, Light>,

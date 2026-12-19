@@ -15,8 +15,13 @@ pub(crate) const SURFACE_FORMATS: [wgpu::TextureFormat; 4] = [
 
 const BLOOM_LEVELS: u32 = 6;
 
+/// Pixels drawn beyond each side of the screen and then cut off. Without them a glyph
+/// whose middle is just outside would be missing.
+pub(crate) const EDGE: u32 = 12;
+
 /// The textures a frame is drawn through, all made for one screen size.
 pub(crate) struct Targets {
+    /// The size of the screen with its edges.
     pub size: [u32; 2],
     /// The hidden render: item, colour, normal and uv.
     pub surfaces: [wgpu::TextureView; 4],
@@ -32,7 +37,7 @@ pub(crate) struct Targets {
 
 impl Targets {
     pub fn new(gpu: &Gpu, size: [u32; 2]) -> Self {
-        let size = size.map(|side| side.max(1));
+        let size = size.map(|side| side.max(1) + 2 * EDGE);
         let halved = |level: u32| size.map(|side| side.div_ceil(1 << level).max(1));
         let target = |label, format, size| {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
