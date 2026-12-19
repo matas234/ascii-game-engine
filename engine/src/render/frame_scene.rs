@@ -1,6 +1,7 @@
 mod portraits;
 
 use glam::{Affine3A, Mat4, Vec3};
+use slotmap::Key;
 
 use super::frame_layout::{
     FrameUniform, ItemRecord, JointRecord, LightRecord, MOST_FIELD_AREAS, MOST_MIRRORS,
@@ -12,8 +13,8 @@ use super::texture_pool::TexturePool;
 use crate::asset::{JointPose, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
-    Camera, Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View,
-    World,
+    Camera, Light, LightPlace, MirrorPlane, ModelId, Object, ObjectId, Role,
+    StoredModel, View, World,
 };
 use crate::ui::Rect;
 
@@ -148,11 +149,11 @@ impl FrameScene {
         view: &View,
         between: f32,
     ) {
-        let visible = world.objects().values().filter(|object| object.visible);
-        let placed: Vec<Placed> = (0..)
-            .zip(visible)
-            .filter_map(|(number, object)| {
+        let visible = world.objects().iter().filter(|(_, object)| object.visible);
+        let placed: Vec<Placed> = visible
+            .filter_map(|(id, object)| {
                 let stored = world.models().get(object.model)?;
+                let number = number_of(id);
                 Some(self.place((object, stored, number), textures, view, between))
             })
             .collect();
@@ -352,6 +353,12 @@ impl Placed<'_> {
             normal: normal.normalize_or(Vec3::Z),
         })
     }
+}
+
+/// Stays with an object as others come and go, because shaders pick characters by it.
+fn number_of(object: ObjectId) -> u32 {
+    // The low half is the object's place in the slot map.
+    object.data().as_ffi() as u32
 }
 
 fn light_position(world: &World, light: &Light, between: f32) -> Option<Vec3> {

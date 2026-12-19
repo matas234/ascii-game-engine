@@ -14,6 +14,8 @@ use crate::ui::{PlacedPortrait, Portrait, Rect};
 
 /// The share of a portrait that its object fills.
 const FILLED: f32 = 0.92;
+/// Portraits are numbered after any object that a world has room for.
+const FIRST_NUMBER: u32 = 1 << 29;
 
 impl FrameScene {
     /// `corner` is the screen's top left corner in the picture.
@@ -30,8 +32,7 @@ impl FrameScene {
         }
         let first_material = self.materials.len() as u32;
         self.add_full_size_materials(world);
-        let first_number = world.objects().len() as u32;
-        for (number, placed) in (first_number..).zip(portraits) {
+        for (number, placed) in (FIRST_NUMBER..).zip(portraits) {
             let picture = Rect::at(IVec2::ZERO, size_of(&self.view));
             let moved = |area: Rect| Rect {
                 low: area.low + corner.as_ivec2(),
