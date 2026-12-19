@@ -15,6 +15,8 @@ are what make it more than that.
   default. `Projection::Orthographic` holds the zoom.
 - The camera glides between two updates, as objects do. Drawn only where updates put
   it, the world would stand still for several frames and then jump, which looks blurred.
+- Places count from a whole metre near the camera before a matrix touches them, because
+  `f32` is too coarse far out. Materials still get places in the world.
 - The camera and every moving object snap to whole pixels on screen. A still
   world then rasterises to the same pixels wherever the camera goes, so glyphs
   do not shimmer. This is the reason for the orthographic default.

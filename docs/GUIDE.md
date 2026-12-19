@@ -227,10 +227,43 @@ In Blender:
 - Set colour with the material's base colour, vertex colours, an image texture, or all of
   them multiplied. A glyph shows the average colour of what it covers, so paint large
   shapes. Textures repeat, and are kept at 512x512. Transparency and Mapping nodes are
-  ignored: scale the UVs to tile a texture. A world can have 255 of them.
+  ignored: scale the UVs to tile a texture. Equal pictures count once. One that the
+  graphics card has no room for is drawn in its average colour.
 - Actions become animation clips. A model has one skeleton at most.
 - In a level, empties become markers: `level.marker("Player start")`. Their custom
   properties come along: `marker.properties.number("radius")`.
+
+### Fill, add and remove a level
+
+*Copy from `game/src/grounds.rs` and `game/src/courtyard.rs`.*
+
+You fill a `Level` with the same verbs as a `World`, on any thread. Then you add it whole
+and remove it whole.
+
+```rust
+let mut level = Level::load("levels/yard.blend")?;
+level.make_solid_except(&["water"])?;
+level.add_swarm(level.roots_on("turf", 160.0, 1), grass);
+let barrel = level.spawn("barrel", Object::actor(barrel_model.clone()).at(place));
+level.add_body(barrel, &Body::Moving { shape: Shape::Hull, kilograms: 50.0 })?;
+
+let yard = world.add_level(&level, Vec3::ZERO)?;
+world.remove_level(yard);
+```
+
+- Put the slow work into filling: files, shapes and grass. Adding the demo's courtyard
+  takes about half a millisecond.
+- Objects take a `Model` here, where a world takes a `ModelId`. Clones of a `Model` or a
+  `Level` share their meshes.
+- A name that is taken gets a number: `barrel`, `barrel.001`.
+- `level.ground_at("turf", spot)` gives the highest point there, to stand things on hills.
+- `world.level(yard)` finds what is in a level by name, such as `object("barrel")`,
+  `objects_named("barrel")`, `zone("Chapel")` and `marker("Exit")`.
+- `world.add_to_level(yard, |world| ..)` is for what needs a world, such as a monster with
+  joints. What the function adds goes away with the level.
+- Add each material once, at the start. Levels share them by name, and an unknown one is an
+  error before any of the level is added.
+- Use `world.remove_model` for models that you added yourself.
 
 ## Panels
 

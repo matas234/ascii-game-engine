@@ -1,7 +1,8 @@
 # Levels and open worlds
 
-The design for levels that come and go while playing. Nothing here is built yet. Start at
-[Steps](#steps), and read [Notes for building it](#notes-for-building-it) first.
+The design for levels that come and go while playing. Step 1 of [Steps](#steps) is built,
+and the [guide](GUIDE.md#fill-add-and-remove-a-level) tells how to use it. Read
+[Notes for building it](#notes-for-building-it) before the next one.
 
 ## The idea
 
@@ -234,16 +235,15 @@ field fades out towards its edge, so make it as wide as the screen shows.
 
 ## Textures
 
-There is no number of textures to keep in mind. Today a world ends with an error at the
-256th. That number is ours: it is the least that WebGPU promises, and an RTX 2070 SUPER
+There is no number of textures to keep in mind. A world used to end with an error at the
+256th. That number was ours: it is the least that WebGPU promises, and an RTX 2070 SUPER
 allows 2048.
 
-- **As many as the graphics card allows.** The engine already asks for the card's own limits.
-  `MOST_LAYERS` in `texture_pool.rs` is what stops at 256.
+- **As many as the graphics card allows.**
 - **Only what is loaded counts.** A level's textures go when it goes.
 - **The same picture counts once**, also when 20 Blender files each have their own copy.
 - **Running out never stops the game.** A texture without room is drawn as its average
-  colour, with a warning in the log. `TooManyTextures` goes away.
+  colour, with a warning in the log.
 
 Memory is then the real limit. A texture takes 1.4 MB at 512 x 512, so 500 take 0.7 GB and
 2047 take 2.9 GB. Glyphs show a texture averaged over about half a glyph, so if memory
@@ -279,6 +279,8 @@ the time to do so.
 
 ## What changes inside
 
+Step 1 built all of these but the shadow map, lamps, skeletons, blades and swarm shaders.
+
 | Today | Then |
 | --- | --- |
 | Adding a model uploads all meshes again | it uploads its own into free room, also for textures. Growing copies on the graphics card, so the CPU keeps no copy |
@@ -304,14 +306,16 @@ the time to do so.
 - Worlds of more than tens of kilometres. Positions are `f32`, whose smallest step is 1 mm
   at 16 km from the origin. A pixel covers about 1 cm when zoomed in. Regions with
   positions of their own would allow more, but every position in a game would become a
-  pair. Step 1 checks that 16 km holds up.
+  pair. At 16 km pictures are as still as at the origin, and crates rest as they do there.
+  A character's steps are rounded to whole millimetres, so at a walking pace it can be 2%
+  faster or slower.
 - Far, simplified versions of tiles. The camera looks down and sees no horizon.
 
 ## Steps
 
 Each ends with the tests, clippy and something to look at.
 
-1. `Level` verbs, `LevelId`, removing, freed memory, textures without a limit, steady
+1. Built: `Level` verbs, `LevelId`, removing, freed memory, textures without a limit, steady
    characters. The courtyard moves over to it. Also the check at 16 km: draw the same scene
    there and at the origin, and compare shimmer while panning, a walking character, and
    crates coming to rest.
@@ -323,30 +327,12 @@ Each ends with the tests, clippy and something to look at.
 
 What was found while designing, with the places in the code.
 
-- **Steady characters.** `add_objects` in `frame_scene.rs` numbers the visible objects
-  0, 1, 2, and `anchors.wgsl` seeds characters from that number. Use the index of the
-  `ObjectId` instead.
-- **Rays.** `cast_ray` misses a new body until the next step. Calling
-  `broad_phase.set_aabb(&parameters, handle, collider.compute_aabb())` after inserting it
-  fixes that. Tried with Rapier 0.36.1: rays find it, things rest on it, and removing it
-  works.
-- **Half a level.** Today's `add_level` leaves models behind when a later one has an unknown
-  material. Check all of them first.
-- **Meshes.** `mesh_pool.rs` uploads everything again whenever a model is added.
-- **Textures.** `texture_pool.rs` knows textures by their `Arc` address. Use a hash of the
-  size and texels. `levels` there does the slow shrinking, and belongs on the loading thread.
-- **Roots.** `swarm_pass.rs` packs them on the main thread. A 32 metre tile with the
-  courtyard's grass has about 164,000. The level's place goes into `SwarmRecord`.
-- **`ground_at`** gets called for each tree, so it must not search all triangles each time.
-- **Zones and lights on a joint** have to go with their object. `game/src/strike.rs` adds its
-  zone in the middle of a bite, which would otherwise stay after its level is removed.
-- **Materials** are stored anew by each `materials.add`. `Dragon::spawn` adds its own, so move
-  those to the start before a dragon can come back twice.
+- **Materials** are stored anew by each `materials.add`, so a game adds them all at the
+  start, as `materials::add_all` does in the demo.
+- **Swarm shaders** still compile in the frame that first shows their kind. The table above
+  says they should compile in the background, but no step has it yet.
 - **Memory** is applied to the level in the world and never to the `Level`. Otherwise the
   second visit finds nothing missing, and a smashed barrel returns on the third.
-- **Far from the origin.** The shaders multiply whole world positions by the camera's matrix,
-  which rounds more the further out it is. If step 1 shows shimmer there, subtract the
-  camera's position before drawing. The API stays as it is.
 - **Moving fields** end in a hard edge today: `field` in `frame.wgsl` gives 0 outside.
 - **Tiles loading at once** need a limit, because each `.blend` that is not cached starts a
   Blender.

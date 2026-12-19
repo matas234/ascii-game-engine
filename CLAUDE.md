@@ -69,7 +69,8 @@ rate is no measure, because the driver caps it.
 - **Panels** are made by updates, so `Offscreen::draw` before the first one shows none.
 - **Fields** only advance when a frame is drawn. `Offscreen::update` alone leaves them
   still; `Offscreen::play` draws.
-- **`cast_ray`** finds nothing before the first update.
+- **Local points**: places near the camera count from `View::origin` in the matrices, items
+  and mirrors of a frame. `f32` is too coarse for them far out. Use `View::local`.
 - **`.blend` files** are built by the `.py` beside them. Edit the script and run
   `blender --background --factory-startup --python FILE`. First check that the `.blend`
   has no changes of its own in git.
