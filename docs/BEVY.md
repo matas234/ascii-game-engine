@@ -33,16 +33,18 @@ fills it in.
 
 ## What the game will look like
 
-A sketch, to be settled in phase 2:
+`glyphs/examples/hello.rs` is the smallest app. A game looks like this:
 
 ```rust
-fn main() -> AppExit {
-    App::new()
-        .add_plugins((DefaultPlugins, GlyphPlugin, GlyphUiPlugin))
-        .add_glyph_material::<Scales>("scales")
+fn main() -> Result<AppExit, Box<dyn Error>> {
+    let gpu = GlyphGpu::request()?;
+    let plugins = DefaultPlugins.set(gpu.render_plugin());
+    Ok(App::new()
+        .add_plugins((plugins, GlyphPlugin::new(&gpu)?, GlyphUiPlugin))
+        .add_glyph_material("scales", Scales { size: 0.3 })
         .add_systems(Startup, spawn_hero)
         .add_systems(FixedUpdate, walk)
-        .run()
+        .run())
 }
 
 fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
@@ -106,6 +108,13 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
 - A hand-picked list of Bevy features needs `reflect_auto_register` and
   `gltf_animation`, or spawning a glTF scene panics and its clips are missing.
 
+- Our `GridRole` things can be children of a level far from the origin. Add up places
+  from the thing, not from `GlobalTransform`, which rounds to millimetres out there.
+- Rendering tests can hang when they run side by side, in `engine` too. Run them with
+  `--test-threads=1`.
+- Bevy puts only the name of a glTF material on what it spawns. Its colour and texture
+  are in `GltfMesh`, which `MaterialsOfMeshes` keeps.
+
 ## Phases
 
 Each phase ends with something that runs. Work happens on a `bevy` branch. The old engine
@@ -125,7 +134,7 @@ owns the window, device and loop, and our one system draws. Then add 10,000 enti
 that move in `FixedUpdate` and are read in extraction.
 
 - [x] The demo scene shows in a Bevy window.
-- [ ] Resizing and minimising work.
+- [x] Resizing and minimising work.
 - [x] Benchmark it at 2560x1440, with and without pipelined rendering.
 - [x] Load the hero with `bevy_gltf`, exported z-up, and check its size, pose and clips.
 - [x] Write one small feature as Bevy systems, to see how it feels.
@@ -149,24 +158,36 @@ Results at 2560x1440, with 38,860 glyphs:
 
 The 10,000 entities are read and flattened, but not drawn. All five pictures match the
 baseline, and panning does not shimmer. The hero from `bevy_gltf` has the same size, clips
-and skinning as from our loader. Resizing and minimising passed without a window, and
-still need a try by hand.
+and skinning as from our loader. Resizing and minimising were checked in a window of the
+`glyphs` crate.
 
 ### 2. Renderer plugin
 
-- [ ] Create `glyphs`. Move `render`, `glyph` and `material` into it.
-- [ ] Settle the components: `GlyphModel`, `GridRole`, `GlyphCamera`,
+- [x] Create `glyphs`. Move `render`, `glyph` and `material` into it.
+- [x] Settle the components: `GlyphModel`, `GridRole`, `GlyphCamera`,
       lights and mirrors.
-- [ ] Register materials on the `App`, with the same derive and WGSL hooks.
-- [ ] Load models with `bevy_gltf`. Materials are matched by their Blender name.
-- [ ] Wrap the Blender export in a small `AssetLoader` for `.blend` files.
-- [ ] Read joints from Bevy's skinned meshes, and measure 100 animated characters.
-- [ ] Build `FrameScene` from queries. Models first, then rigs, lights and mirrors.
-- [ ] Port swarms, bursts, fields and wind. Each pass takes its data, not a `World`.
-- [ ] Port `Offscreen`, then `engine/tests/rendering.rs` along with each feature.
+- [x] Register materials on the `App`, with the same derive and WGSL hooks.
+- [x] Load models with `bevy_gltf`. Materials are matched by their Blender name.
+- [x] Wrap the Blender export in a small `AssetLoader` for `.blend` files.
+- [x] Read joints from Bevy's skinned meshes, and measure 100 animated characters.
+- [x] Build `FrameScene` from queries. Models first, then rigs, lights and mirrors.
+- [x] Port swarms, bursts, fields and wind. Each pass takes its data, not a `World`.
+- [x] Port `Offscreen`, then `engine/tests/rendering.rs` along with each feature.
 
 **Done when** every rendering test that needs no panel passes, and the numbers still meet
 phase 1's limits.
+
+Results at 2560x1440:
+
+| | Frame | CPU | GPU |
+| --- | --- | --- | --- |
+| 2,000,000 glyphs, old engine | 5.1 ms | | 4.9 ms |
+| 2,000,000 glyphs, `glyphs` | 5.6 ms | | 5.1 ms |
+| 100 walking knights | 3.3 ms | 2.8 ms | 1.0 ms |
+| 400 walking knights | 10.1 ms | 8.8 ms | 2.5 ms |
+
+The knights cost mostly CPU time, in Bevy's animation and in our reading of the joints.
+The demo scene is measured again in phase 5, when it runs on `glyphs`.
 
 ### 3. Panels
 

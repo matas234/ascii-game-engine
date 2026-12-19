@@ -1,5 +1,6 @@
 //! Connects the renderer to a Bevy app.
 
+mod app;
 mod clock;
 mod draw;
 mod extract;
@@ -7,6 +8,7 @@ mod gpu;
 mod models;
 mod parts;
 mod places;
+mod poses;
 
 use std::sync::{Mutex, PoisonError};
 
@@ -17,11 +19,13 @@ use bevy::render::renderer::{RenderGraph, RenderGraphSystems};
 use bevy::render::view::Msaa;
 use bevy::render::{ExtractSchedule, RenderApp};
 
+use crate::blender::BlenderPlugin;
 use crate::material::Materials;
 use crate::model::MeshLibrary;
 use crate::picture::UiPicture;
 use crate::render::{RenderError, Renderer};
 use crate::scene::{Bursts, Fields, GlyphCamera, Sky, Swarms, Wind};
+pub use app::GlyphApp;
 pub use clock::PreviousCamera;
 pub(crate) use clock::{GlyphClock, ShownMoment};
 use draw::{GlyphGraph, draw_frame, quit_on_failure};
@@ -52,6 +56,7 @@ impl GlyphPlugin {
 
 impl Plugin for GlyphPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(BlenderPlugin);
         add_resources(app);
         add_camera_parts(app);
         app.add_systems(First, clock::forget_shown_fields)

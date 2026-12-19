@@ -35,7 +35,7 @@ mod ui_layers;
 pub use glyph_maker::GlyphCounts;
 pub(crate) use gpu::Gpu;
 pub use gpu::GpuError;
-pub(crate) use moment::{Moment, PartShape, PlacedLight, PlacedPart};
+pub(crate) use moment::{Moment, PartShape, PlacedLight, PlacedPart, Skin, SkinIndex};
 pub(crate) use readback::read;
 pub use renderer::RenderError;
 pub(crate) use renderer::{PreparedFrame, Renderer};

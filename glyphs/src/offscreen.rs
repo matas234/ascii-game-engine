@@ -110,6 +110,8 @@ impl Offscreen {
     /// Waits until every model has its parts.
     pub fn finish_loading(&mut self) -> Result<(), OffscreenError> {
         let start = Instant::now();
+        // The game may only add its models in the first frame.
+        self.draw(1.0)?;
         while self.is_loading()? {
             if start.elapsed() > LONGEST_LOAD {
                 return Err(OffscreenError::TooSlow);

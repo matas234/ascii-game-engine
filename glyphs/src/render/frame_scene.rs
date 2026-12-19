@@ -7,7 +7,7 @@ use super::frame_layout::{
     MaterialRecord, NO_JOINTS, WindRecord, rows,
 };
 use super::glyph_grid::GridView;
-use super::moment::{Moment, PartShape, PlacedPart};
+use super::moment::{Moment, PartShape, PlacedPart, Skin, SkinIndex};
 use super::shadow::ShadowView;
 use super::texture_pool::TexturePool;
 use crate::material::{Layout, MaterialIndex, Materials, Outline};
@@ -121,12 +121,13 @@ impl FrameScene {
     }
 
     fn add_parts(&mut self, moment: &Moment, textures: &TexturePool, view: &View) {
+        let first_joints = self.add_skins(&moment.skins);
         let ready: Vec<ReadyPart> = moment
             .parts
             .iter()
             .filter_map(|part| {
                 let mesh = moment.meshes.get(part.mesh)?;
-                Some(self.ready(part, mesh, textures, view))
+                Some(ReadyPart::new(part, mesh, textures, &first_joints, view))
             })
             .collect();
         ready.iter().for_each(|part| self.add_part(part, view));
@@ -136,40 +137,17 @@ impl FrameScene {
         }
     }
 
-    fn ready<'a>(
-        &mut self,
-        part: &'a PlacedPart,
-        mesh: &'a PartMesh,
-        textures: &TexturePool,
-        view: &View,
-    ) -> ReadyPart<'a> {
-        let mut thing = part.thing;
-        thing.translation = match part.role {
-            GridRole::Scenery => view.local(thing.translation),
-            GridRole::Actor => view.local_snapped(view.local(thing.translation)),
-        };
-        let place = thing.compute_affine();
-        let (matrix, first_joint) = match &part.shape {
-            PartShape::Rigid(from_thing) => (place * *from_thing, NO_JOINTS),
-            PartShape::Skinned(joints) => (place, self.add_joints(joints)),
-        };
-        ReadyPart {
-            part,
-            mesh,
-            texture: textures.layer_of(mesh.texture.as_ref()),
-            matrix,
-            origin: thing.translation,
-            first_joint,
-        }
-    }
-
-    fn add_joints(&mut self, matrices: &[Affine3A]) -> u32 {
-        let first = self.joints.len() as u32;
-        let records = matrices
-            .iter()
-            .map(|matrix| JointRecord { rows: rows(matrix) });
-        self.joints.extend(records);
-        first
+    /// Gives each skin's first joint.
+    fn add_skins(&mut self, skins: &[Skin]) -> Vec<u32> {
+        let first_joints = skins.iter().map(|Skin(matrices)| {
+            let first = self.joints.len() as u32;
+            let records = matrices
+                .iter()
+                .map(|matrix| JointRecord { rows: rows(matrix) });
+            self.joints.extend(records);
+            first
+        });
+        first_joints.collect()
     }
 
     fn add_part(&mut self, part: &ReadyPart, view: &View) {
@@ -279,7 +257,34 @@ impl FrameScene {
     }
 }
 
-impl ReadyPart<'_> {
+impl<'a> ReadyPart<'a> {
+    fn new(
+        part: &'a PlacedPart,
+        mesh: &'a PartMesh,
+        textures: &TexturePool,
+        first_joints: &[u32],
+        view: &View,
+    ) -> Self {
+        let mut thing = part.thing;
+        thing.translation = match part.role {
+            GridRole::Scenery => view.local(thing.translation),
+            GridRole::Actor => view.local_snapped(view.local(thing.translation)),
+        };
+        let place = thing.compute_affine();
+        let (matrix, first_joint) = match &part.shape {
+            PartShape::Rigid(from_thing) => (place * *from_thing, NO_JOINTS),
+            PartShape::Skinned(SkinIndex(skin)) => (place, first_joints[*skin]),
+        };
+        Self {
+            part,
+            mesh,
+            texture: textures.layer_of(mesh.texture.as_ref()),
+            matrix,
+            origin: thing.translation,
+            first_joint,
+        }
+    }
+
     fn is_seen(&self, reflection: &Affine3A, view: &View) -> bool {
         let centre = reflection.transform_point3(self.centre());
         view.sees_local(centre, self.radius())

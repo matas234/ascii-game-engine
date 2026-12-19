@@ -25,6 +25,7 @@ pub(crate) struct Moment<'a> {
     pub fields: &'a Fields,
     pub picture: &'a UiPicture,
     pub parts: Vec<PlacedPart>,
+    pub skins: Vec<Skin>,
     pub lights: Vec<PlacedLight>,
 }
 
@@ -44,9 +45,15 @@ pub(crate) struct PlacedPart {
 pub(crate) enum PartShape {
     /// Takes points of the mesh to points of the thing.
     Rigid(Affine3A),
-    /// The same, for each joint.
-    Skinned(Vec<Affine3A>),
+    Skinned(SkinIndex),
 }
+
+/// Numbers the skins of one moment.
+#[derive(Clone, Copy)]
+pub(crate) struct SkinIndex(pub usize);
+
+/// For each joint, what takes points of the mesh to points of the thing.
+pub(crate) struct Skin(pub Vec<Affine3A>);
 
 pub(crate) struct PlacedLight {
     pub light: GlyphLight,

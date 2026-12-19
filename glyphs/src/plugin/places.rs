@@ -37,30 +37,26 @@ impl Places<'_, '_> {
         gliding.or_else(|| self.transforms.get(entity).ok().copied())
     }
 
-    /// Takes points of a part to points of its thing.
-    pub fn within(&self, part: Entity, thing: Entity) -> Affine3A {
-        let below = self.upwards(part).take_while(|&at| at != thing);
-        self.combined(below)
+    pub fn parent_of(&self, entity: Entity) -> Option<Entity> {
+        self.parents.get(entity).ok().map(ChildOf::parent)
     }
 
+    /// Takes points of an entity to points of its parent.
+    pub fn own(&self, entity: Entity) -> Affine3A {
+        let own = self.transforms.get(entity);
+        own.map_or(Affine3A::IDENTITY, Transform::compute_affine)
+    }
+
+    /// Takes points of an entity to points of the world.
     pub fn in_world(&self, entity: Entity, amount: f32) -> Affine3A {
-        let thing = self.thing_of(entity);
-        let placed = thing.and_then(|thing| {
-            let place = self.thing_between(thing, amount)?;
-            Some(place.compute_affine() * self.within(entity, thing))
-        });
-        placed.unwrap_or_else(|| self.combined(self.upwards(entity)))
+        self.upwards(entity)
+            .filter_map(|at| self.own_between(at, amount))
+            .fold(Affine3A::IDENTITY, |below, transform| {
+                transform.compute_affine() * below
+            })
     }
 
     fn upwards(&self, entity: Entity) -> impl Iterator<Item = Entity> {
         once(entity).chain(self.parents.iter_ancestors(entity))
-    }
-
-    fn combined(&self, upwards: impl Iterator<Item = Entity>) -> Affine3A {
-        upwards
-            .filter_map(|at| self.transforms.get(at).ok())
-            .fold(Affine3A::IDENTITY, |below, transform| {
-                transform.compute_affine() * below
-            })
     }
 }

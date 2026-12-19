@@ -8,5 +8,6 @@ pub use crate::scene::{
     Wind,
 };
 pub use crate::{
-    GlyphGpu, GlyphMaterial, GlyphModel, GlyphPlugin, PreviousCamera, Settings, shader,
+    GlyphApp, GlyphGpu, GlyphMaterial, GlyphModel, GlyphPlugin, PreviousCamera,
+    Settings, shader,
 };

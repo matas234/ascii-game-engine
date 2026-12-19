@@ -3,16 +3,16 @@ use bevy::ecs::system::SystemParam;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use bevy::render::Extract;
-use glam::Affine3A;
 
 use super::clock::{GlyphClock, PreviousCamera, ShownMoment};
 use super::draw::{GlyphRenderer, RenderFailure};
 use super::parts::GlyphPart;
 use super::places::Places;
+use super::poses::Poses;
 use crate::material::Materials;
 use crate::model::MeshLibrary;
 use crate::picture::UiPicture;
-use crate::render::{Moment, PartShape, PlacedLight, PlacedPart};
+use crate::render::{Moment, PartShape, PlacedLight, PlacedPart, Skin};
 use crate::scene::{
     Bursts, Fields, GlyphCamera, GlyphLight, GridRole, Sky, Swarms, Wind,
 };
@@ -86,6 +86,7 @@ pub(super) fn extract_moment(
 impl Shown<'_, '_> {
     fn moment_at(&self, camera: GlyphCamera, amount: f32) -> Moment<'_> {
         let around = &self.surroundings;
+        let (parts, skins) = self.placed_parts(amount);
         Moment {
             camera,
             seconds: self.clock.seconds_between(amount),
@@ -98,42 +99,33 @@ impl Shown<'_, '_> {
             picture: &around.picture,
             materials: &self.materials,
             meshes: &self.meshes,
-            parts: self.placed_parts(amount),
+            parts,
+            skins,
             lights: self.placed_lights(amount),
         }
     }
 
-    fn placed_parts(&self, amount: f32) -> Vec<PlacedPart> {
+    fn placed_parts(&self, amount: f32) -> (Vec<PlacedPart>, Vec<Skin>) {
+        let mut poses = Poses::new(&self.places, &self.binds);
         let visible = self
             .parts
             .iter()
             .filter(|(.., visibility)| visibility.get());
-        visible
-            .filter_map(|(entity, part, Mesh3d(mesh), skin, _)| {
-                let shape = match skin {
-                    Some(skin) => PartShape::Skinned(self.joints(skin, part.thing)?),
-                    None => PartShape::Rigid(self.places.within(entity, part.thing)),
-                };
-                Some(PlacedPart {
-                    mesh: mesh.id(),
-                    material: part.material,
-                    role: *self.roles.get(part.thing).ok()?,
-                    number: part.thing.index_u32(),
-                    thing: self.places.thing_between(part.thing, amount)?,
-                    shape,
-                })
+        let parts = visible.filter_map(|(entity, part, Mesh3d(mesh), skin, _)| {
+            let shape = match skin {
+                Some(skin) => PartShape::Skinned(poses.skin(skin, part.thing)?),
+                None => PartShape::Rigid(poses.within(entity, part.thing)),
+            };
+            Some(PlacedPart {
+                mesh: mesh.id(),
+                material: part.material,
+                role: *self.roles.get(part.thing).ok()?,
+                number: part.thing.index_u32(),
+                thing: self.places.thing_between(part.thing, amount)?,
+                shape,
             })
-            .collect()
-    }
-
-    /// What to move the vertices of each joint by. `None` until the skin is loaded.
-    fn joints(&self, skin: &SkinnedMesh, thing: Entity) -> Option<Vec<Affine3A>> {
-        let binds = self.binds.get(&skin.inverse_bindposes)?;
-        let joints = skin.joints.iter().zip(binds.iter());
-        let matrices = joints.map(|(&joint, bind)| {
-            self.places.within(joint, thing) * Affine3A::from_mat4(*bind)
         });
-        Some(matrices.collect())
+        (parts.collect(), poses.into_skins())
     }
 
     fn placed_lights(&self, amount: f32) -> Vec<PlacedLight> {
