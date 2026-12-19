@@ -1,4 +1,4 @@
-use std::f32::consts::FRAC_PI_4;
+use std::f32::consts::{FRAC_PI_4, PI, TAU};
 
 use glam::camera::rh::{proj, view};
 use glam::{Mat4, Vec2, Vec3};
@@ -72,6 +72,44 @@ impl Default for Camera {
     }
 }
 
+impl Projection {
+    /// There is nothing between two kinds of projection, so that changes at once.
+    fn gliding_to(self, goal: Self, amount: f32) -> Self {
+        use Projection::{Orthographic, Perspective};
+        match (self, goal) {
+            (
+                Orthographic {
+                    pixels_per_metre: from,
+                },
+                Orthographic {
+                    pixels_per_metre: to,
+                },
+            ) => Orthographic {
+                pixels_per_metre: mix(from, to, amount),
+            },
+            (
+                Perspective {
+                    field_of_view: from,
+                    distance: near,
+                },
+                Perspective {
+                    field_of_view: to,
+                    distance: far,
+                },
+            ) => Perspective {
+                field_of_view: mix(from, to, amount),
+                distance: mix(near, far, amount),
+            },
+            (Orthographic { .. }, Perspective { .. })
+            | (Perspective { .. }, Orthographic { .. }) => goal,
+        }
+    }
+}
+
+fn mix(from: f32, to: f32, amount: f32) -> f32 {
+    from + (to - from) * amount
+}
+
 impl Camera {
     pub fn axes(&self) -> ViewAxes {
         let (yaw_sine, yaw_cosine) = self.yaw.sin_cos();
@@ -83,6 +121,22 @@ impl Camera {
             right,
             up: right.cross(forward),
             forward,
+        }
+    }
+
+    /// A camera `amount` of the way to another one. It turns the shorter way around.
+    pub(crate) fn gliding_to(&self, goal: &Self, amount: f32) -> Self {
+        if amount >= 1.0 {
+            return *goal;
+        }
+        let turn = (goal.yaw - self.yaw + PI).rem_euclid(TAU) - PI;
+        Self {
+            // Written so that a still camera does not move by a rounding error.
+            focus: self.focus + (goal.focus - self.focus) * amount,
+            yaw: self.yaw + turn * amount,
+            pitch: mix(self.pitch, goal.pitch, amount),
+            projection: self.projection.gliding_to(goal.projection, amount),
+            full_size_zoom: goal.full_size_zoom,
         }
     }
 
@@ -99,7 +153,7 @@ impl Camera {
         self.pinned_view(size, Vec3::ZERO)
     }
 
-    fn pinned_view(&self, size: [u32; 2], pin: Vec3) -> View {
+    pub(crate) fn pinned_view(&self, size: [u32; 2], pin: Vec3) -> View {
         match self.projection {
             Projection::Orthographic { pixels_per_metre } => {
                 self.orthographic_view(size, pixels_per_metre, pin)
@@ -296,6 +350,24 @@ mod tests {
         let sizes = [160.0, 64.0, 44.0, 24.0].map(size_at);
         let (full, less, least) = (CellSize::Regular, CellSize::Small, CellSize::Tiny);
         assert_eq!(sizes, [full, full, less, least]);
+    }
+
+    #[test]
+    fn a_gliding_camera_turns_the_shorter_way_around() {
+        let start = Camera {
+            yaw: 0.1,
+            ..Camera::default()
+        };
+        let goal = Camera {
+            yaw: TAU - 0.1,
+            focus: Vec3::X,
+            ..start
+        };
+        let middle = start.gliding_to(&goal, 0.5);
+        assert!(middle.yaw.abs() < 1e-5, "{}", middle.yaw);
+        assert_eq!(middle.focus, Vec3::X * 0.5);
+        assert_eq!(start.gliding_to(&goal, 1.0), goal);
+        assert_eq!(start.gliding_to(&start, 0.3), start);
     }
 
     #[test]

@@ -13,6 +13,8 @@ are what make it more than that.
 - 1 unit is 1 metre. Right-handed, z up, as in Blender. Models face -Y.
 - The camera is orthographic, turned 45 degrees and tilted 35 degrees down by
   default. `Projection::Orthographic` holds the zoom.
+- The camera glides between two updates, as objects do. Drawn only where updates put
+  it, the world would stand still for several frames and then jump, which looks blurred.
 - The camera and every moving object snap to whole pixels on screen. A still
   world then rasterises to the same pixels wherever the camera goes, so glyphs
   do not shimmer. This is the reason for the orthographic default.
@@ -93,7 +95,8 @@ nearest cell when it is let go.
 before heights because text wraps, so sizes may depend on what comes later. Answers to
 "was this clicked" come from the places of the last update, which is also what the player
 saw. The glyphs go to the graphics card only when they change. Frames between updates cost
-nothing, even while the camera moves, unless a panel is being dragged.
+nothing, even while the camera moves, unless a panel is being dragged or stands above a
+point in the world. Those panels are moved in every frame.
 
 Backdrops only take light away from what is below, so nothing but glyphs reaches the
 screen. Panels are drawn from the lowest up, each with its backdrop, its portraits and its

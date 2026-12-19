@@ -19,7 +19,8 @@ A game implements `Game` and changes its `World` 60 times a second. The engine d
 often as it can and glides between those changes.
 
 1 unit is 1 metre and z is up. The camera looks down at an angle without perspective:
-`world.camera` has its `focus`, `yaw`, `pitch` and `projection`.
+`world.camera` has its `focus`, `yaw`, `pitch` and `projection`. The picture glides to
+where an update puts it. `world.teleport_camera(camera)` moves it at once.
 
 Use `Object::scenery` for what stays put and `Object::actor` for what moves. Scenery
 shares one character grid, so pieces line up. An actor carries its own grid along.

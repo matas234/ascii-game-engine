@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use glam::{IVec2, Vec2};
+use glam::{IVec2, Vec2, Vec3};
 
 use super::panel::{PanelRole, id_of};
 use super::picture::Mark;
 use super::rect::Rect;
 use crate::app::{Input, KeyCode, MouseButton, Taken, TakenKeys};
+use crate::scene::View;
 
 const ROWS_PER_SCROLLED_LINE: f32 = 2.0;
 
@@ -19,8 +20,7 @@ pub(super) struct ShownPanel {
     pub area: Rect,
     /// Its part of the picture.
     pub part: Range<Mark>,
-    /// `None` if it cannot be dragged.
-    pub track: Option<Track>,
+    pub follows: Follows,
     pub is_closable: bool,
     pub buttons: Vec<Button>,
     /// What scrolls, and where.
@@ -36,6 +36,30 @@ impl ShownPanel {
         for (_, area) in &mut self.scrolls {
             *area = area.shifted(by);
         }
+    }
+}
+
+/// What moves a panel in the frames between two updates.
+#[derive(Clone, Copy)]
+pub(super) enum Follows {
+    Nothing,
+    Cursor(Track),
+    World(Pinned),
+}
+
+/// Stands above a point in the world, which glides there from where it was.
+#[derive(Clone, Copy)]
+pub(super) struct Pinned {
+    pub last: Vec3,
+    pub point: Vec3,
+    /// Pixels from the point to the panel's top left corner.
+    pub offset: IVec2,
+}
+
+impl Pinned {
+    pub fn corner(&self, view: &View, between: f32) -> IVec2 {
+        let point = self.last + (self.point - self.last) * between;
+        view.to_pixels(point).round().as_ivec2() + self.offset
     }
 }
 
@@ -201,7 +225,7 @@ impl Pointer {
             Target::Panel(panel) => {
                 let key = shown[panel].key;
                 self.raised = Some(key);
-                if shown[panel].track.is_some() {
+                if let Follows::Cursor(_) = shown[panel].follows {
                     let from = self.cursor.unwrap_or_default();
                     let moved = arranged.moved.get(&key).copied().unwrap_or_default();
                     self.hold = Hold::Panel { key, from, moved };

@@ -89,7 +89,8 @@ impl<G: Game> Stage for Playing<G> {
     }
 
     fn render(&mut self, between: f32, cursor: Option<Vec2>) -> Result<(), StageError> {
-        self.ui.follow(cursor);
+        let view = self.renderer.screen_view(&self.world, between);
+        self.ui.follow(cursor, &view, between);
         let Some(frame) = self.surface.acquire(&self.renderer.gpu) else {
             return Ok(());
         };

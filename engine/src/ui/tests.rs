@@ -1,6 +1,6 @@
 //! Uses panels as a player would: looks at the characters and clicks on them.
 
-use glam::{Vec2, uvec2};
+use glam::{Vec2, Vec3, uvec2};
 
 use super::{
     Align, Anchor, Contents, Frame, Length, Meter, Panel, Sketch, Stack, Text, Ui,
@@ -28,6 +28,12 @@ impl Player {
         self.state.finish(SCREEN, &Camera::default());
         self.input.end_update();
         taken
+    }
+
+    /// A frame between two updates.
+    fn follow(&mut self, cursor: Option<Vec2>) {
+        let view = Camera::default().view(SCREEN);
+        self.state.follow(cursor, &view, 0.5);
     }
 
     fn point_at(&mut self, character: char) {
@@ -245,13 +251,13 @@ fn a_dragged_window_also_follows_between_updates() {
     let revision = player.state.revision();
     let corner = player.state.picture().shades[0].area.low;
     let away = start + Vec2::new(7.0, 3.0);
-    player.state.follow(Some(away));
+    player.follow(Some(away));
     assert_eq!(player.state.find('*'), Some(away));
     let moved = player.state.picture().shades[0].area.low - corner;
     assert_eq!(moved.as_vec2(), away - start);
     assert_eq!(player.state.revision(), revision + 1);
-    player.state.follow(Some(away));
-    player.state.follow(None);
+    player.follow(Some(away));
+    player.follow(None);
     assert_eq!(player.state.revision(), revision + 1, "nothing moved");
     player.input.record_cursor(Some(away));
     player.see(gear);
@@ -264,7 +270,7 @@ fn a_dragged_window_stops_at_the_edge() {
     let outside = Some(Vec2::splat(-900.0));
     // In the corner, after the frame and its padding.
     let corner = Some(Vec2::new(25.0, 24.0));
-    player.state.follow(outside);
+    player.follow(outside);
     assert_eq!(player.state.find('*'), corner);
     player.input.record_cursor(outside);
     player.see(gear);
@@ -285,6 +291,25 @@ fn a_dragged_window_comes_back_where_it_was_left() {
     player.see(|_| {});
     player.see(gear);
     assert_eq!(player.state.find('*'), away);
+}
+
+#[test]
+fn a_panel_above_a_point_follows_the_camera_and_glides_with_the_point() {
+    let mut player = Player::default();
+    let mut camera = Camera::default();
+    let name = |ui: &mut Ui, point| {
+        ui.panel(Panel::hud("name").above(point), |ui| ui.text("*"));
+    };
+    let right = camera.axes().right;
+    let pixels_per_metre = camera.view(SCREEN).pixels_per_metre;
+    player.see(|ui| name(ui, Vec3::ZERO));
+    let start = player.state.find('*').unwrap_or_default();
+    camera.focus = right * 10.0 / pixels_per_metre;
+    player.state.follow(None, &camera.view(SCREEN), 1.0);
+    assert_eq!(player.state.find('*'), Some(start - Vec2::X * 10.0));
+    player.see(|ui| name(ui, right * 40.0 / pixels_per_metre));
+    player.follow(None);
+    assert_eq!(player.state.find('*'), Some(start + Vec2::X * 20.0));
 }
 
 #[test]

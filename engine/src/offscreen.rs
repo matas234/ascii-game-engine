@@ -95,6 +95,8 @@ impl<G: Game> Offscreen<G> {
 
     /// Draws a moment `between` the last two updates, 0 to 1.
     pub fn draw(&mut self, between: f32) -> Result<(), OffscreenError> {
+        let seen = self.renderer.screen_view(&self.world, between);
+        self.ui.follow(None, &seen, between);
         let view = self.output.create_view(&Default::default());
         self.renderer
             .render(&mut self.world, &self.ui, between, &view)?;

@@ -106,7 +106,10 @@ impl Courtyard {
         let ground = world.cast_ray(at.extend(ABOVE_HEADS), Vec3::NEG_Z, 10.0);
         let position = ground.map_or(at.extend(0.0), |hit| hit.position);
         self.hero.teleport(world, position);
-        world.camera.focus = position;
+        world.teleport_camera(Camera {
+            focus: position,
+            ..world.camera
+        });
     }
 
     pub fn open_sheet(&mut self) {

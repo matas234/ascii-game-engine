@@ -170,6 +170,24 @@ fn glyphs_do_not_shimmer_when_the_camera_moves() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn the_camera_glides_between_two_updates_unless_it_teleports() -> TestResult {
+    let mut stage = stage()?;
+    let before = picture(&mut stage)?;
+    stage.update(&Input::default());
+    pan(&mut stage, 8.0, 0.0);
+    for (between, moved) in [(0.0, 0), (0.25, -2), (0.5, -4), (1.0, -8)] {
+        stage.draw(between)?;
+        let changed = differing(&before, &stage.picture()?, [moved, 0]);
+        assert_eq!(changed, 0, "{between} of the way");
+    }
+    let there = stage.world.camera;
+    stage.world.teleport_camera(there);
+    stage.draw(0.0)?;
+    assert_eq!(differing(&before, &stage.picture()?, [-8, 0]), 0);
+    Ok(())
+}
+
 fn zoom_out<G>(stage: &mut Offscreen<G>) {
     stage.world.camera.projection = Projection::Orthographic {
         pixels_per_metre: 30.0,

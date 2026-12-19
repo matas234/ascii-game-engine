@@ -19,7 +19,7 @@ use super::targets::{ALIGNMENT, EDGE, Targets};
 use super::text_pass::TextPass;
 use super::texture_pool::{TexturePool, TooManyTextures};
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
-use crate::scene::World;
+use crate::scene::{View, World};
 use crate::ui::UiState;
 
 #[derive(Debug, thiserror::Error)]
@@ -123,6 +123,13 @@ impl Renderer {
         self.bloom.resize(&self.gpu, &self.targets);
     }
 
+    /// What the screen shows `between` the last two updates, for panels that stand
+    /// above a point in the world.
+    pub fn screen_view(&self, world: &World, between: f32) -> View {
+        let camera = world.camera_between(between);
+        self.grid.screen_view(&camera, self.size())
+    }
+
     /// Draws a moment `between` the last two updates, 0 to 1.
     pub fn render(
         &mut self,
@@ -165,7 +172,9 @@ impl Renderer {
             anchors: ANCHOR_CAPACITY,
         };
         let size = self.size();
-        let seen = self.grid.view(&world.camera, size, EDGE, ALIGNMENT);
+        let seen =
+            self.grid
+                .view(&world.camera_between(between), size, EDGE, ALIGNMENT);
         let corner = seen.shift + EDGE as f32;
         let mut scene =
             FrameScene::new(world, &self.textures, &seen, between, capacities);

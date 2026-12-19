@@ -30,6 +30,7 @@ struct Seen {
 /// A view in which a corner of the grid lies on a given pixel.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GridView {
+    pub camera: Camera,
     pub view: View,
     pub origin: IVec2,
     /// How far the picture was moved to line up with the targets.
@@ -37,6 +38,11 @@ pub(crate) struct GridView {
 }
 
 impl GlyphGrid {
+    /// The camera's view of the screen, on the same pixels as the last frame's grid.
+    pub fn screen_view(&self, camera: &Camera, size: [u32; 2]) -> View {
+        camera.pinned_view(size, self.pin.point)
+    }
+
     /// The camera's view with `edge` more pixels on every side, moved so that the grid
     /// starts at a multiple of `alignment` pixels.
     pub fn view(
@@ -70,6 +76,7 @@ impl GlyphGrid {
             Projection::Perspective { .. } => IVec2::ZERO,
         };
         GridView {
+            camera: *camera,
             view: view.shifted(shift.as_vec2()),
             origin: origin + shift,
             shift: shift.as_vec2(),

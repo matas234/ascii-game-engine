@@ -12,12 +12,14 @@ use super::texture_pool::TexturePool;
 use crate::asset::{JointPose, Rig};
 use crate::material::{Layout, MaterialIndex, Outline};
 use crate::scene::{
-    Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View, World,
+    Camera, Light, LightPlace, MirrorPlane, ModelId, Object, Role, StoredModel, View,
+    World,
 };
 use crate::ui::Rect;
 
 /// One frame of a world, flattened for the graphics card.
 pub(crate) struct FrameScene {
+    pub camera: Camera,
     pub view: View,
     /// Where the character grid of scenery starts, in pixels.
     scenery_grid: [i32; 2],
@@ -86,11 +88,12 @@ impl FrameScene {
         capacities: Capacities,
     ) -> Self {
         let view = &seen.view;
-        let shadow = ShadowView::new(view, world.camera.focus, &world.sky);
+        let shadow = ShadowView::new(view, seen.camera.focus, &world.sky);
         let mut scene = Self {
+            camera: seen.camera,
             view: *view,
             scenery_grid: seen.origin.to_array(),
-            uniform: uniform(world, view, &shadow, between, capacities),
+            uniform: uniform(world, seen, &shadow, between, capacities),
             items: Vec::new(),
             materials: Vec::new(),
             settings: Vec::new(),
@@ -108,7 +111,7 @@ impl FrameScene {
     fn add_materials(&mut self, world: &World, view: &View) {
         for stored in world.materials.iter() {
             let look = stored.look();
-            let size = world.camera.glyph_size(look.size, view);
+            let size = self.camera.glyph_size(look.size, view);
             self.materials.push(MaterialRecord {
                 cell: size.pixels(),
                 kind: stored.kind.0 as u32,
@@ -363,14 +366,14 @@ fn light_position(world: &World, light: &Light, between: f32) -> Option<Vec3> {
 
 fn uniform(
     world: &World,
-    view: &View,
+    GridView { camera, view, .. }: &GridView,
     shadow: &ShadowView,
     between: f32,
     capacities: Capacities,
 ) -> FrameUniform {
     // How far depth moves over one metre into the screen, at the focus.
     let depth_at = |point: Vec3| view.projection.project_point3(point).z;
-    let focus = world.camera.focus;
+    let focus = camera.focus;
     let depth_per_metre = depth_at(focus + view.axes.forward) - depth_at(focus);
     FrameUniform {
         view_projection: view.projection,

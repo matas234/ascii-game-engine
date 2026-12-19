@@ -17,6 +17,8 @@ use crate::material::Materials;
 #[derive(Default)]
 pub struct World {
     pub camera: Camera,
+    /// The camera of the last update. `None` if it does not glide from there.
+    last_camera: Option<Camera>,
     pub sky: Sky,
     pub materials: Materials,
     pub fields: Fields,
@@ -193,7 +195,20 @@ impl World {
         self.seconds
     }
 
+    /// Moves the camera at once instead of gliding there between two updates.
+    pub fn teleport_camera(&mut self, camera: Camera) {
+        self.camera = camera;
+        self.last_camera = None;
+    }
+
+    /// The camera `amount` of the way from the last update to this one.
+    pub(crate) fn camera_between(&self, amount: f32) -> Camera {
+        let last = self.last_camera.unwrap_or(self.camera);
+        last.gliding_to(&self.camera, amount)
+    }
+
     pub(crate) fn begin_tick(&mut self, seconds: f32) {
+        self.last_camera = Some(self.camera);
         self.seconds += seconds;
         self.tick_seconds = seconds;
         self.fields.begin_tick();
