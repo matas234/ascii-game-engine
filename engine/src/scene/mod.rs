@@ -28,7 +28,10 @@ pub use object::{Object, ObjectId};
 pub(crate) use overlay::OverlayGlyph;
 pub use overlay::{Overlay, TextStyle};
 pub(crate) use physics::Physics;
-pub use physics::{Body, BodyError, Capsule, Footing, RayHit, Shape, Touch};
+pub use physics::{
+    Body, BodyError, Capsule, Crossing, Footing, RayHit, Region, Shape, Touch, Way,
+    Zone, ZoneId,
+};
 pub(crate) use swarm::StoredSwarm;
 pub use swarm::{Root, SwarmId, SwarmRule, Swarms};
 pub use transform::Transform;

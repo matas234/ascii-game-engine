@@ -128,6 +128,24 @@ lets the character fall.
 
 A body keeps the shape it was given, so an animated model collides in its rest pose.
 
+### Zones
+
+*Copy from `game/src/chapel.rs`.*
+
+A zone is a box or a ball that stops nothing and notices the characters and moving
+bodies in it.
+
+```rust
+let size = vec3(4.0, 4.0, 3.0);
+let chapel = world.add_zone(Zone::at(middle, Region::Box { size }));
+```
+
+- `world.crossings` lists what went `Way::In` or `Way::Out` since the last update.
+- `world.objects_in(chapel)` lists what is inside now.
+
+To place one in Blender, add an empty with a `radius`, or with a `size` of three numbers,
+and pass its marker to `Zone::from_marker`.
+
 ## Models and levels
 
 *Copy from `assets/`, where Python scripts build the demo's `.blend` files.*

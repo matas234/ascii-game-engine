@@ -91,6 +91,10 @@ their objects along. Frames glide between ticks as they do for everything else.
 Characters feel gravity only in the air. On the ground the controller keeps their feet
 down, and pressing them into the floor as well made them lose whole steps.
 
+Zones are not bodies. After each step, every zone asks Rapier's search tree what overlaps
+it and compares the answer with the last one. Characters and bodies at rest count that
+way, which Rapier's own sensors leave out by default, and rays pass through.
+
 ## Without a window
 
 `Offscreen` plays a game and returns pictures, frame times and glyph counts. The

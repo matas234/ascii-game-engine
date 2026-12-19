@@ -5,8 +5,9 @@ use glam::{Vec2, Vec3};
 use slotmap::SlotMap;
 
 use super::{
-    Body, BodyError, Camera, Fields, Footing, Light, LightId, ModelId, Models, Object,
-    ObjectId, Physics, RayHit, Sky, StoredModel, Swarms, Touch, UnknownMaterial,
+    Body, BodyError, Camera, Crossing, Fields, Footing, Light, LightId, ModelId,
+    Models, Object, ObjectId, Physics, RayHit, Sky, StoredModel, Swarms, Touch,
+    UnknownMaterial, Zone, ZoneId,
 };
 use crate::asset::{Level, Model};
 use crate::material::Materials;
@@ -117,6 +118,26 @@ impl World {
     /// Objects that began to touch since the last update.
     pub fn touches(&self) -> &[Touch] {
         self.physics.touches()
+    }
+
+    /// Starts to watch a region. What is in it already goes in at the next update.
+    pub fn add_zone(&mut self, zone: Zone) -> ZoneId {
+        self.physics.add_zone(zone)
+    }
+
+    /// Stops watching a zone, without reporting that its objects go out.
+    pub fn remove_zone(&mut self, id: ZoneId) {
+        self.physics.remove_zone(id);
+    }
+
+    /// What went into a zone or out of one since the last update.
+    pub fn crossings(&self) -> &[Crossing] {
+        self.physics.crossings()
+    }
+
+    /// What is in a zone, as of the start of this update.
+    pub fn objects_in(&self, id: ZoneId) -> impl Iterator<Item = ObjectId> {
+        self.physics.objects_in(id)
     }
 
     pub fn add_light(&mut self, light: Light) -> LightId {

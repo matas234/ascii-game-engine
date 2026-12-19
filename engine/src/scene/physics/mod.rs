@@ -7,6 +7,7 @@ mod convert;
 #[cfg(test)]
 mod tests;
 mod touches;
+mod zones;
 
 use glam::Vec3;
 use rapier3d::prelude::{
@@ -17,10 +18,12 @@ use slotmap::{SecondaryMap, SlotMap};
 pub use body::{Body, BodyError, Capsule, Shape};
 pub use character::Footing;
 pub use touches::Touch;
+pub use zones::{Crossing, Region, Way, Zone, ZoneId};
 
 use self::character::Character;
 use self::convert::{from_pose, from_rapier, to_pose, to_rapier};
 use self::touches::{TouchCollector, object_of, tag_of};
+use self::zones::Zones;
 use super::{Object, ObjectId, Transform};
 use crate::asset::Model;
 
@@ -43,6 +46,7 @@ pub(crate) struct Physics {
     bodies: SecondaryMap<ObjectId, Attached>,
     characters: SecondaryMap<ObjectId, Character>,
     touches: Vec<Touch>,
+    zones: Zones,
 }
 
 /// An object's body, and where physics last saw the object.
@@ -62,6 +66,7 @@ impl Default for Physics {
             bodies: SecondaryMap::new(),
             characters: SecondaryMap::new(),
             touches: Vec::new(),
+            zones: Zones::default(),
         }
     }
 }
@@ -121,10 +126,27 @@ impl Physics {
                 attached.lead(&mut object.transform, &self.rapier);
             }
         });
+        self.zones.watch(&self.rapier);
     }
 
     pub fn touches(&self) -> &[Touch] {
         &self.touches
+    }
+
+    pub fn add_zone(&mut self, zone: Zone) -> ZoneId {
+        self.zones.add(zone)
+    }
+
+    pub fn remove_zone(&mut self, id: ZoneId) {
+        self.zones.remove(id);
+    }
+
+    pub fn crossings(&self) -> &[Crossing] {
+        self.zones.crossings()
+    }
+
+    pub fn objects_in(&self, id: ZoneId) -> impl Iterator<Item = ObjectId> {
+        self.zones.objects_in(id)
     }
 
     pub fn push(&mut self, id: ObjectId, impulse: Vec3) {

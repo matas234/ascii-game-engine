@@ -1,3 +1,4 @@
+mod chapel;
 mod courtyard;
 #[cfg(test)]
 mod courtyard_tests;

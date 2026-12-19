@@ -5,6 +5,7 @@ use engine::asset::{AssetError, ClipId, LevelObject, Marker, PropertyError};
 use engine::prelude::*;
 use engine::scene::{BodyError, Sky, TooManyFields, UnknownMaterial};
 
+use crate::chapel::Chapel;
 use crate::fields::{Ripples, Trampling};
 use crate::hero::{Hero, HeroError, Walk};
 use crate::materials;
@@ -13,7 +14,6 @@ use crate::swarms::{Embers, Fireflies, Grass};
 
 const WATER_LEVEL: f32 = -0.1;
 const BLADES_PER_SQUARE_METRE: f32 = 9.0;
-const ROAR_DISTANCE: f32 = 8.0;
 
 /// A moonlit courtyard with a chapel, a pond and a dragon.
 pub struct Courtyard {
@@ -25,11 +25,13 @@ pub struct Courtyard {
     trampling: FieldId,
     /// How far the hero has walked since the last splash, in metres.
     since_splash: f32,
+    chapel: Chapel,
     quits: bool,
 }
 
 struct Dragon {
     object: ObjectId,
+    lair: ZoneId,
     idle: ClipId,
     roar: ClipId,
 }
@@ -86,12 +88,13 @@ impl Courtyard {
         world.camera.focus = start;
         Ok(Self {
             hero: spawn_hero(world, start)?,
-            dragon: Dragon::spawn(world, find(&level, "Dragon")?)?,
+            dragon: Dragon::spawn(world, &level)?,
             props: Props::place(world)?,
             start,
             ripples,
             trampling,
             since_splash: 0.0,
+            chapel: Chapel::new(add_zone(world, &level, "Chapel")?),
             quits: false,
         })
     }
@@ -108,6 +111,12 @@ impl Courtyard {
     #[cfg(test)]
     pub fn hero_position(&self, world: &World) -> Vec3 {
         self.hero.position(world)
+    }
+
+    #[cfg(test)]
+    pub fn hero_is_in_the_chapel(&self, world: &World) -> bool {
+        let mut inside = world.objects_in(self.chapel.zone());
+        inside.any(|object| object == self.hero.object())
     }
 
     fn trample(&self, world: &mut World) {
@@ -156,13 +165,16 @@ impl Game for Courtyard {
         self.props.update(world);
         self.trample(world);
         self.splash(world, tick);
-        self.dragon.update(world, self.hero.position(world));
+        self.dragon.update(world, self.hero.object());
+        self.chapel.update(world, self.hero.object());
         self.follow(world);
         turn_and_zoom(&mut world.camera, input, tick);
         self.quits = input.key_pressed(KeyCode::Escape);
     }
 
     fn overlay(&self, world: &World, overlay: &mut Overlay) {
+        self.chapel.greet(world.seconds(), overlay);
+
         const HINT_SECONDS: f32 = 10.0;
         if world.seconds() > HINT_SECONDS {
             return;
@@ -182,7 +194,7 @@ impl Game for Courtyard {
 }
 
 impl Dragon {
-    fn spawn(world: &mut World, marker: &Marker) -> Result<Self, CourtyardError> {
+    fn spawn(world: &mut World, level: &Level) -> Result<Self, CourtyardError> {
         materials::add_dragon_materials(world);
         let dragon = Model::load(asset("models/dragon.blend"))?;
         let clip = |name| {
@@ -191,18 +203,23 @@ impl Dragon {
         };
         let (idle, roar) = (clip("Idle")?, clip("Roar")?);
         let model = world.add_model(dragon)?;
-        let object = Object::actor(model).placed(marker.transform).playing(idle);
+        let place = find(level, "Dragon")?.transform;
+        let object = Object::actor(model).placed(place).playing(idle);
         let object = world.spawn(object);
         world.add_body(object, &Body::Solid { passable: &[] })?;
-        Ok(Self { object, idle, roar })
+        Ok(Self {
+            object,
+            lair: add_zone(world, level, "Dragon's lair")?,
+            idle,
+            roar,
+        })
     }
 
-    fn update(&self, world: &mut World, hero: Vec3) {
-        let Some(object) = world.object_mut(self.object) else {
-            return;
-        };
-        let is_near = object.transform.position.distance(hero) < ROAR_DISTANCE;
-        object.play(if is_near { self.roar } else { self.idle });
+    fn update(&self, world: &mut World, hero: ObjectId) {
+        let is_near = world.objects_in(self.lair).any(|object| object == hero);
+        if let Some(object) = world.object_mut(self.object) {
+            object.play(if is_near { self.roar } else { self.idle });
+        }
     }
 }
 
@@ -271,10 +288,7 @@ fn grow_grass(world: &mut World, level: &Level, trampling: FieldId) {
 
 fn light_braziers(world: &mut World, level: &Level) -> Result<(), CourtyardError> {
     level.markers_named("Brazier light").try_for_each(|marker| {
-        let light = brazier_light(marker).map_err(|source| CourtyardError::Marker {
-            marker: marker.name.clone(),
-            source,
-        })?;
+        let light = brazier_light(marker).map_err(|source| wrong(marker, source))?;
         world.add_light(light);
         let fire = marker.transform.position - Vec3::Z * 0.5;
         let spread = vec3(0.3, 0.3, 0.1);
@@ -310,6 +324,23 @@ fn find<'a>(
 ) -> Result<&'a Marker, CourtyardError> {
     let marker = level.marker(name);
     marker.ok_or(CourtyardError::MissingMarker(name))
+}
+
+fn add_zone(
+    world: &mut World,
+    level: &Level,
+    name: &'static str,
+) -> Result<ZoneId, CourtyardError> {
+    let marker = find(level, name)?;
+    let zone = Zone::from_marker(marker).map_err(|source| wrong(marker, source))?;
+    Ok(world.add_zone(zone))
+}
+
+fn wrong(marker: &Marker, source: PropertyError) -> CourtyardError {
+    CourtyardError::Marker {
+        marker: marker.name.clone(),
+        source,
+    }
 }
 
 pub fn asset(path: &str) -> PathBuf {

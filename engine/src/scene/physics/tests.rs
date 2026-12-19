@@ -1,3 +1,5 @@
+mod zones;
+
 use glam::{Vec2, Vec3, vec2, vec3};
 
 use super::{Body, BodyError, Capsule, Footing, Shape};

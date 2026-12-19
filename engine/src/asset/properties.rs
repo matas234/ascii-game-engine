@@ -44,6 +44,12 @@ impl Properties {
         value.as_str().ok_or_else(|| wrong_type(name, "text"))
     }
 
+    /// Reads three numbers, as Blender keeps a size or a direction.
+    pub fn vector(&self, name: &str) -> Result<Vec3, PropertyError> {
+        let value = self.get(name)?;
+        parse_vector(value).ok_or_else(|| wrong_type(name, "three numbers"))
+    }
+
     /// Reads `#rrggbb` as sRGB and gives linear RGB.
     pub fn colour(&self, name: &str) -> Result<Vec3, PropertyError> {
         let text = self.text(name)?;
@@ -65,6 +71,17 @@ fn wrong_type(name: &str, expected: &'static str) -> PropertyError {
         name: name.to_string(),
         expected,
     }
+}
+
+fn parse_vector(value: &Value) -> Option<Vec3> {
+    let [x, y, z] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    Some(Vec3::new(
+        x.as_f64()? as f32,
+        y.as_f64()? as f32,
+        z.as_f64()? as f32,
+    ))
 }
 
 fn parse_hex_colour(text: &str) -> Option<Vec3> {
@@ -98,6 +115,16 @@ mod tests {
         assert_eq!(found.number("power"), Ok(2.5));
         assert_eq!(found.text("kind"), Ok("lamp"));
         assert_eq!(found.colour("tint"), Ok(Vec3::ONE));
+    }
+
+    #[test]
+    fn a_vector_is_three_numbers() {
+        let found = properties(r#"{"size": [1.5, 2, 3], "flat": [1, 2]}"#);
+        assert_eq!(found.vector("size"), Ok(Vec3::new(1.5, 2.0, 3.0)));
+        assert!(matches!(
+            found.vector("flat"),
+            Err(PropertyError::WrongType { .. })
+        ));
     }
 
     #[test]

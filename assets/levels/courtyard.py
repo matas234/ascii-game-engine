@@ -831,7 +831,13 @@ def build_gravestones() -> None:
 def build_markers() -> None:
     start_x, start_y = -12.5, -14.0
     add_marker("Player start", (start_x, start_y, terrain_height(start_x, start_y)))
-    add_marker("Dragon", (-14.0, 13.0, terrain_height(-14.0, 13.0)))
+    dragon = (-14.0, 13.0, terrain_height(-14.0, 13.0))
+    add_marker("Dragon", dragon)
+    add_marker("Dragon's lair", dragon, {"radius": 8.0})
+    inside = (CHAPEL_MIN + WALL_INNER) / 2
+    width = WALL_INNER - CHAPEL_MIN
+    middle = (inside, inside, FLOOR_TOP + WALL_HEIGHT / 2)
+    add_marker("Chapel", middle, {"size": (width, width, WALL_HEIGHT)})
     add_marker("Fireflies", (-4.0, 8.0, 1.5), {"radius": 8.0})
 
 

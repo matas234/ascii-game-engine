@@ -66,6 +66,10 @@ impl Hero {
         })
     }
 
+    pub fn object(&self) -> ObjectId {
+        self.object
+    }
+
     pub fn position(&self, world: &World) -> Vec3 {
         let object = world.object(self.object);
         object.map_or(Vec3::ZERO, |object| object.transform.position)

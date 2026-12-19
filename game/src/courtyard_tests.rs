@@ -47,6 +47,21 @@ fn the_hero_climbs_into_the_chapel() -> TestResult {
 }
 
 #[test]
+fn the_chapel_notices_the_hero() -> TestResult {
+    let mut stage = Offscreen::new([64, 64], Courtyard::start)?;
+    stage.update(&Input::default());
+    stage.game.place_hero(&mut stage.world, vec2(9.5, 2.5));
+    let input = Input::holding(NORTH);
+    let mut visits = (0..180).map(|_| {
+        stage.update(&input);
+        stage.game.hero_is_in_the_chapel(&stage.world)
+    });
+    assert_eq!(visits.next(), Some(false));
+    assert_eq!(visits.last(), Some(true));
+    Ok(())
+}
+
+#[test]
 fn a_chapel_wall_stops_the_hero() -> TestResult {
     let end = end(&walk(vec2(17.0, 7.0), &EAST, 4.0)?);
     assert!((17.0..20.0).contains(&end.x), "{end}");
