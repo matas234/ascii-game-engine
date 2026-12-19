@@ -15,9 +15,13 @@ pub(crate) const SURFACE_FORMATS: [wgpu::TextureFormat; 4] = [
 
 const BLOOM_LEVELS: u32 = 6;
 
+/// The world's origin always lands on a multiple of this many pixels. Passes at half
+/// size and less then see a still world the same way wherever the camera goes.
+pub(crate) const ALIGNMENT: u32 = 16;
+
 /// Pixels drawn beyond each side of the screen and then cut off. Without them a glyph
 /// whose middle is just outside would be missing.
-pub(crate) const EDGE: u32 = 12;
+pub(crate) const EDGE: u32 = 12 + ALIGNMENT / 2;
 
 /// The textures a frame is drawn through, all made for one screen size.
 pub(crate) struct Targets {

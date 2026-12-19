@@ -1,0 +1,213 @@
+//! Draws small worlds without a window and looks at the pixels. Needs a graphics card.
+
+use engine::asset::{Model, Part, Vertex};
+use engine::image::{Rgba, RgbaImage};
+use engine::offscreen::{Offscreen, OffscreenError};
+use engine::prelude::*;
+use engine::scene::Sky;
+
+const SIZE: [u32; 2] = [480, 320];
+const PIXELS_PER_METRE: f32 = 64.0;
+
+struct Still;
+
+impl Game for Still {
+    fn update(&mut self, _: &mut World, _: &Input, _: &Tick) {}
+}
+
+#[derive(Settings)]
+struct Checks {
+    side: f32,
+}
+
+impl Material for Checks {
+    const SHADER: Shader = shader!("tests/shaders/checks.wgsl");
+
+    fn look(&self) -> Look {
+        Look::default().outlined(Outline::Creases)
+    }
+}
+
+#[derive(Settings)]
+struct Spark {
+    colour: Vec3,
+}
+
+impl SwarmRule for Spark {
+    const SHADER: Shader = shader!("tests/shaders/spark.wgsl");
+}
+
+#[derive(Settings)]
+struct Broken;
+
+impl Material for Broken {
+    const SHADER: Shader = shader!("tests/shaders/broken.wgsl");
+}
+
+fn face(corner: Vec3, across: Vec3, up: Vec3) -> ([Vertex; 4], [u32; 6]) {
+    let vertex = |u: f32, v: f32| Vertex {
+        position: corner + across * u + up * v,
+        normal: across.cross(up).normalize(),
+        uv: vec2(u * across.length(), v * up.length()),
+        colour: Vec3::splat(0.8),
+        ..Vertex::default()
+    };
+    let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    (corners.map(|(u, v)| vertex(u, v)), [0, 1, 2, 0, 2, 3])
+}
+
+/// The top and the two sides of a box that face the camera.
+fn block(size: Vec3) -> Model {
+    let (x, y, z) = (Vec3::X * size.x, Vec3::Y * size.y, Vec3::Z * size.z);
+    let corner = -(x + y) / 2.0;
+    let faces = [
+        face(corner + z, x, y),
+        face(corner, x, z),
+        face(corner + y, -y, z),
+    ];
+    let vertices = faces.iter().flat_map(|(corners, _)| *corners).collect();
+    let indices = (0..)
+        .zip(&faces)
+        .flat_map(|(number, (_, corners))| corners.map(|index| index + number * 4))
+        .collect();
+    let part = Part {
+        material: "checks".to_owned(),
+        vertices,
+        indices,
+    };
+    Model::new(vec![part], None).unwrap()
+}
+
+fn fill(world: &mut World) {
+    world.materials.add("checks", Checks { side: 0.5 });
+    world.sky = Sky {
+        ambient: Vec3::splat(0.5),
+        ..Sky::default()
+    };
+    let floor = world.add_model(block(vec3(30.0, 30.0, 0.5))).unwrap();
+    let crate_model = world.add_model(block(vec3(1.0, 1.3, 1.6))).unwrap();
+    world.spawn(Object::scenery(floor).at(vec3(0.0, 0.0, -0.5)));
+    world.spawn(Object::scenery(crate_model).at(vec3(-1.1, 0.6, 0.0)));
+    world.spawn(Object::actor(crate_model).at(vec3(1.0, -0.4, 0.0)));
+}
+
+fn stage() -> Offscreen<Still> {
+    Offscreen::new(SIZE, |world| {
+        fill(world);
+        Ok(Still)
+    })
+    .unwrap()
+}
+
+fn picture(stage: &mut Offscreen<Still>) -> RgbaImage {
+    stage.draw(1.0).unwrap();
+    stage.picture().unwrap()
+}
+
+fn is_lit(pixel: &Rgba<u8>) -> bool {
+    pixel.0[..3].iter().any(|&channel| channel > 24)
+}
+
+/// Pixels that differ between a picture and one whose content moved by `shift`.
+fn differing(before: &RgbaImage, after: &RgbaImage, shift: [i32; 2]) -> usize {
+    let moved = |x: u32, y: u32| {
+        let x = x.checked_add_signed(shift[0])?;
+        let y = y.checked_add_signed(shift[1])?;
+        after.get_pixel_checked(x, y)
+    };
+    before
+        .enumerate_pixels()
+        .filter_map(|(x, y, pixel)| moved(x, y).map(|other| (pixel, other)))
+        .filter(|(pixel, other)| {
+            // Rounding may move a colour by one step.
+            let channels = pixel.0.iter().zip(&other.0);
+            channels.into_iter().any(|(a, b)| a.abs_diff(*b) > 1)
+        })
+        .count()
+}
+
+fn pan(stage: &mut Offscreen<Still>, right: f32, up: f32) {
+    let axes = stage.world.camera.axes();
+    let metres = (axes.right * right + axes.up * up) / PIXELS_PER_METRE;
+    stage.world.camera.focus += metres;
+}
+
+#[test]
+fn glyphs_do_not_shimmer_when_the_camera_moves() {
+    let mut stage = stage();
+    let before = picture(&mut stage);
+    assert!(before.pixels().filter(|pixel| is_lit(pixel)).count() > 10_000);
+    pan(&mut stage, 23.0, 11.0);
+    let after = picture(&mut stage);
+    assert_eq!(differing(&before, &after, [-23, 11]), 0);
+}
+
+#[test]
+fn moving_less_than_half_a_pixel_changes_nothing() {
+    let mut stage = stage();
+    let before = picture(&mut stage);
+    pan(&mut stage, 0.4, -0.4);
+    assert_eq!(differing(&before, &picture(&mut stage), [0, 0]), 0);
+}
+
+#[test]
+fn an_actor_carries_its_glyphs_along() {
+    let mut spawned = None;
+    let mut stage = Offscreen::new(SIZE, |world| {
+        world.materials.add("checks", Checks { side: 0.5 });
+        world.sky.sun_colour = Vec3::ZERO;
+        world.sky.ambient = Vec3::splat(0.5);
+        let model = world.add_model(block(vec3(1.0, 1.3, 1.6)))?;
+        spawned = Some(world.spawn(Object::actor(model)));
+        Ok(Still)
+    })
+    .unwrap();
+    let before = picture(&mut stage);
+    assert!(before.pixels().any(is_lit));
+    let step = stage.world.camera.axes().right * 7.0 / PIXELS_PER_METRE;
+    let actor = stage.world.object_mut(spawned.unwrap()).unwrap();
+    actor.teleport(Transform {
+        position: step,
+        ..actor.transform
+    });
+    assert_eq!(differing(&before, &picture(&mut stage), [7, 0]), 0);
+}
+
+#[test]
+fn only_glyphs_reach_the_screen() {
+    let mut stage = stage();
+    let shown = picture(&mut stage);
+    let black = shown.pixels().filter(|pixel| !is_lit(pixel)).count();
+    let share = black as f32 / (SIZE[0] * SIZE[1]) as f32;
+    assert!(share > 0.5, "only {share} of the picture is black");
+}
+
+#[test]
+fn a_swarm_hides_behind_things() {
+    let count = |height: f32| {
+        let mut stage = Offscreen::new(SIZE, |world| {
+            fill(world);
+            let low = vec3(-1.0, -1.0, height);
+            let roots = Root::in_box(low, low + vec3(2.0, 2.0, 0.1), 500, 3);
+            world.swarms.add(roots, Spark { colour: Vec3::X });
+            Ok(Still)
+        })
+        .unwrap();
+        let shown = picture(&mut stage);
+        let is_red = |pixel: &&Rgba<u8>| pixel.0[0] > 60 && pixel.0[1] < 20;
+        shown.pixels().filter(is_red).count()
+    };
+    assert!(count(1.8) > 500);
+    assert_eq!(count(-2.0), 0);
+}
+
+#[test]
+fn a_broken_shader_is_an_error_that_names_its_file() {
+    let mut stage = stage();
+    stage.world.materials.add("broken", Broken);
+    let error = stage.draw(1.0).unwrap_err();
+    assert!(matches!(error, OffscreenError::Render(_)));
+    let message = error.to_string();
+    assert!(message.contains("broken.wgsl"), "{message}");
+    assert!(message.contains("missing_function"), "{message}");
+}

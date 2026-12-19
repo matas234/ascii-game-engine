@@ -13,7 +13,7 @@ use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
 use super::shadow_pass::ShadowPass;
 use super::swarm_pass::SwarmPass;
-use super::targets::{EDGE, Targets};
+use super::targets::{ALIGNMENT, EDGE, Targets};
 use super::text_pass::TextPass;
 use crate::glyph::{BUNDLED_FONT, FontError, GlyphAtlas};
 use crate::scene::{Overlay, World};
@@ -146,6 +146,9 @@ impl Renderer {
             anchors: ANCHOR_CAPACITY,
         };
         let view = world.camera.view_with_edge(self.size(), EDGE);
+        let shift = view.shift_to_align(ALIGNMENT);
+        let view = view.shifted(shift);
+        let corner = shift + EDGE as f32;
         let mut scene = FrameScene::new(world, &view, between, capacities);
         let frame = &self.frame.bindings.layout;
         let settings = &mut scene.settings;
@@ -161,7 +164,8 @@ impl Renderer {
         )?;
         self.frame.write(&self.gpu, &scene);
         self.text
-            .write_overlay(&self.gpu, overlay, &self.atlas, &self.targets);
+            .write_overlay(&self.gpu, overlay, &self.atlas, &self.targets, corner);
+        self.bloom.place_screen(&self.gpu, corner);
         Ok(scene)
     }
 

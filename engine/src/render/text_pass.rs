@@ -1,4 +1,5 @@
 use bytemuck::{Pod, Zeroable};
+use glam::Vec2;
 
 use super::bindings::{Bindings, Slot};
 use super::glyph_maker::GlyphMaker;
@@ -6,7 +7,7 @@ use super::gpu::Gpu;
 use super::growing_buffer::GrowingBuffer;
 use super::pipelines::layout;
 use super::shader_modules::{ShaderError, ShaderModules};
-use super::targets::{DEPTH_FORMAT, EDGE, PICTURE_FORMAT, Targets};
+use super::targets::{DEPTH_FORMAT, PICTURE_FORMAT, Targets};
 use crate::glyph::{CellSize, GlyphAtlas, SizeImage};
 use crate::scene::{Overlay, OverlayGlyph};
 
@@ -88,11 +89,12 @@ impl TextPass {
         overlay: &Overlay,
         atlas: &GlyphAtlas,
         targets: &Targets,
+        corner: Vec2,
     ) {
         let placed: Vec<PlacedGlyph> = overlay
             .glyphs()
             .iter()
-            .filter_map(|glyph| place(glyph, atlas))
+            .filter_map(|glyph| place(glyph, atlas, corner))
             .collect();
         self.overlay_count = placed.len() as u32;
         if self.overlay_glyphs.write(gpu, &placed) {
@@ -215,11 +217,16 @@ fn size_info(atlas: &GlyphAtlas, size: CellSize) -> SizeInfo {
     }
 }
 
-fn place(glyph: &OverlayGlyph, atlas: &GlyphAtlas) -> Option<PlacedGlyph> {
+/// `corner` is the screen's top left corner in the picture.
+fn place(
+    glyph: &OverlayGlyph,
+    atlas: &GlyphAtlas,
+    corner: Vec2,
+) -> Option<PlacedGlyph> {
     let character = atlas.characters().index_of(glyph.character)?;
     let colour = glyph.style.colour * (1.0 + glyph.style.glow * GLOW_GAIN);
     Some(PlacedGlyph {
-        position: (glyph.position + EDGE as f32).to_array(),
+        position: (glyph.position + corner).to_array(),
         depth: 0.0,
         colour: pack_hdr(colour.to_array()),
         shape: character | (glyph.style.size.index() as u32) << 10,

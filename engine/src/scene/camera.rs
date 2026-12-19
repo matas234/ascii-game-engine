@@ -174,6 +174,27 @@ impl View {
         (clip * Vec2::new(0.5, -0.5) + 0.5) * size
     }
 
+    /// How far to shift the picture so that the world's origin lands on a multiple of
+    /// `alignment` pixels. At most half of that either way.
+    pub(crate) fn shift_to_align(&self, alignment: u32) -> Vec2 {
+        if !self.orthographic {
+            return Vec2::ZERO;
+        }
+        let step = alignment as f32;
+        let origin = self.to_pixels(Vec3::ZERO).round();
+        (origin / step).round() * step - origin
+    }
+
+    /// The same view with everything moved right and down by some pixels.
+    pub(crate) fn shifted(self, pixels: Vec2) -> Self {
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32);
+        let clip = pixels / size * Vec2::new(2.0, -2.0);
+        Self {
+            projection: Mat4::from_translation(clip.extend(0.0)) * self.projection,
+            ..self
+        }
+    }
+
     /// Moves a point by less than a pixel so that things which follow the camera
     /// or cross the screen rasterise the same way in every frame.
     pub fn snapped(&self, point: Vec3) -> Vec3 {

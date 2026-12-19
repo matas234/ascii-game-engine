@@ -8,10 +8,11 @@ struct Screen {
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var linear_sampler: sampler;
+// The top left corner of the screen in the picture.
+@group(0) @binding(3) var<uniform> corner: vec2f;
 
 const BLOOM_STRENGTH = 0.22;
-// The picture is this much larger than the screen on each side.
-const EDGE = 12.0;
+
 
 @vertex
 fn fullscreen_main(@builtin(vertex_index) vertex: u32) -> Screen {
@@ -56,7 +57,7 @@ fn grow_main(in: Screen) -> @location(0) vec4f {
 
 @fragment
 fn show_main(in: Screen) -> @location(0) vec4f {
-    let pixel = in.clip.xy + EDGE;
+    let pixel = in.clip.xy + corner;
     let uv = pixel / vec2f(textureDimensions(source));
     let sharp = textureLoad(source, vec2i(pixel), 0).rgb;
     let soft = textureSampleLevel(bloom, linear_sampler, uv, 0.0).rgb;
