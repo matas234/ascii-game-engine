@@ -1,7 +1,8 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 /// Where something is, how it is turned and how big it is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transform {
     pub position: Vec3,
     pub rotation: Quat,

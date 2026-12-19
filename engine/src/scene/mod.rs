@@ -27,7 +27,7 @@ pub use field::{
 pub(crate) use field::{FieldKey, StoredField};
 pub(crate) use joint::Skeletons;
 pub use joint::{JointError, JointId};
-pub use level::{Level, LevelId, LevelView, PieceId};
+pub use level::{Level, LevelId, LevelMemory, LevelView, PieceId};
 pub use light::{Light, LightId, LightPlace, Sky};
 pub(crate) use mirror::MirrorPlane;
 pub use model_store::{ModelId, UnknownMaterial};

@@ -1,6 +1,6 @@
 use glam::{Vec2, Vec3, vec2, vec3};
 
-use super::{Level, LevelId, PieceId};
+use super::{Level, LevelId, LevelMemory, PieceId};
 use crate::asset::{Marker, Model, Part, Properties, Vertex};
 use crate::glyph::CellSize;
 use crate::material::{Material, Shader};
@@ -267,6 +267,88 @@ fn a_body_needs_an_object_that_is_there() {
     level.despawn(piece);
     let error = level.add_body(piece, &moving());
     assert_eq!(error, Err(BodyError::UnknownObject));
+}
+
+/// Moves the crate onto the far corner of the floor, and removes the post.
+fn yard_after_a_visit(world: &mut World, level: &Level) -> LevelMemory {
+    let id = world.add_level(level, FAR).unwrap();
+    let view = world.level(id).unwrap();
+    assert_eq!(view.memory(), LevelMemory::default());
+    let (chest, post) = (view.object("crate"), view.object("post"));
+    world.object_mut(chest.unwrap()).unwrap().transform.position = FAR + CORNER;
+    world.despawn(post.unwrap());
+    let memory = world.level(id).unwrap().memory();
+    world.remove_level(id);
+    memory
+}
+
+const CORNER: Vec3 = vec3(4.0, 4.0, 0.0);
+
+/// A yard with something that never moves by itself.
+fn yard_with_a_post() -> Level {
+    let mut level = yard();
+    let post = Object::scenery(block("wood", vec3(0.2, 0.2, 2.0)));
+    level.spawn("post", post.at(vec3(-4.0, -4.0, 0.0)));
+    level.make_solid_except(&[]).unwrap();
+    level
+}
+
+#[test]
+fn a_level_comes_back_as_it_was_left() {
+    let mut world = world();
+    let level = yard_with_a_post();
+    let memory = yard_after_a_visit(&mut world, &level);
+    // Somewhere else, because places count from the level's centre.
+    let id = world.add_level(&level, Vec3::ZERO).unwrap();
+    world.recall(id, &memory);
+    let view = world.level(id).unwrap();
+    assert_eq!(view.memory(), memory);
+    assert!(view.object("post").is_none() && view.object("floor").is_some());
+    let chest = view.object("crate");
+    let place = world.object(chest.unwrap()).unwrap().transform.position;
+    assert!((place - CORNER).length() < 1e-4, "{place}");
+    // Rays find it there, and no longer where the level had it.
+    let down = |at: Vec3| world.cast_ray(at + Vec3::Z * 5.0, Vec3::NEG_Z, 9.0);
+    assert_eq!(down(CORNER).map(|hit| hit.object), chest);
+    assert_eq!(down(Vec3::ZERO).map(|hit| hit.object), view.object("floor"));
+    (0..60).for_each(|_| world.begin_tick(SECONDS));
+    let place = world.object(chest.unwrap()).unwrap().transform.position;
+    assert!((place - CORNER).length() < 0.02, "{place}");
+}
+
+#[test]
+fn a_memory_survives_saving_and_more_visits() {
+    let mut world = world();
+    let level = yard_with_a_post();
+    let memory = yard_after_a_visit(&mut world, &level);
+    let saved = serde_json::to_string(&memory).unwrap();
+    let memory: LevelMemory = serde_json::from_str(&saved).unwrap();
+    for _ in 0..3 {
+        let id = world.add_level(&level, FAR).unwrap();
+        world.recall(id, &memory);
+        assert_eq!(world.level(id).unwrap().memory(), memory);
+        world.remove_level(id);
+    }
+}
+
+#[test]
+fn a_memory_ignores_what_it_does_not_know() {
+    let mut world = world();
+    let memory = yard_after_a_visit(&mut world, &yard_with_a_post());
+    let mut level = yard();
+    level.despawn(level.piece("crate").unwrap());
+    let id = world.add_level(&level, Vec3::ZERO).unwrap();
+    world.recall(id, &memory);
+    assert_eq!(world.level(id).unwrap().memory(), LevelMemory::default());
+    let guest = world.add_to_level(id, |world| {
+        let model = world.add_model(block("wood", Vec3::ONE)).unwrap();
+        world.spawn(Object::actor(model))
+    });
+    world.despawn(guest.unwrap());
+    assert_eq!(world.level(id).unwrap().memory(), LevelMemory::default());
+    world.remove_level(id);
+    world.recall(id, &memory);
+    assert_eq!(counts(&world), [0; 5]);
 }
 
 /// 16 km out both ways, where positions are rounded to 1 or 2 mm.

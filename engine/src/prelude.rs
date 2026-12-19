@@ -6,9 +6,9 @@ pub use crate::glyph::CellSize;
 pub use crate::material::{Look, Material, MaterialId, Outline, Shader};
 pub use crate::scene::{
     Area, Body, Burst, BurstId, BurstRule, Camera, Capsule, Crossing, FieldId,
-    FieldRule, Footing, JointId, Level, LevelId, Light, Object, ObjectId, Projection,
-    Region, Root, Shape, Stamp, SwarmRule, Transform, Water, Way, Wind, World, Zone,
-    ZoneId,
+    FieldRule, Footing, JointId, Level, LevelId, LevelMemory, Light, Object, ObjectId,
+    Projection, Region, Root, Shape, Stamp, SwarmRule, Transform, Water, Way, Wind,
+    World, Zone, ZoneId,
 };
 pub use crate::ui::{
     Align, Anchor, Backdrop, Contents, Frame, Ink, Length, Meter, Panel, Portrait,

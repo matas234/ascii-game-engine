@@ -110,6 +110,27 @@ impl Physics {
         self.bodies.insert(id, Attached { handle, seen });
     }
 
+    /// Moves a body at once, instead of at the next step.
+    pub fn put(&mut self, id: ObjectId, transform: &Transform) {
+        let Some(attached) = self.bodies.get_mut(id) else {
+            return;
+        };
+        let rapier = &mut self.rapier;
+        let Some(body) = rapier.bodies.get_mut(attached.handle) else {
+            return;
+        };
+        body.set_position(to_pose(transform), true);
+        attached.seen = *transform;
+        let colliders = body.colliders().to_vec();
+        let all = &mut rapier.colliders;
+        rapier
+            .bodies
+            .propagate_modified_body_positions_to_colliders(all);
+        colliders
+            .into_iter()
+            .for_each(|collider| self.show_to_rays(collider));
+    }
+
     /// Rapier lets rays find a collider only after the next step, unless it is told
     /// where the collider is.
     fn show_to_rays(&mut self, handle: ColliderHandle) {

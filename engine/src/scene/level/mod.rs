@@ -1,6 +1,7 @@
 //! Levels: filled like a world, on any thread, then added to one and removed whole.
 
 mod ground;
+mod memory;
 mod names;
 mod placed;
 #[cfg(test)]
@@ -22,6 +23,7 @@ use super::{
 };
 use crate::asset::{AssetError, LevelFile, Marker, Model, ModelKey};
 
+pub use memory::LevelMemory;
 pub(crate) use placed::{Belongings, PlacedLevel};
 pub use placed::{LevelId, LevelView};
 

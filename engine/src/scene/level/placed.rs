@@ -20,7 +20,7 @@ slotmap::new_key_type! {
 /// A level that was added to a world, and what its parts are called there.
 pub(crate) struct PlacedLevel {
     level: Level,
-    at: Vec3,
+    pub(super) at: Vec3,
     objects: SecondaryMap<PieceId, ObjectId>,
     /// In the level's own order, as are the waters and zones.
     lights: Vec<LightId>,
@@ -45,8 +45,8 @@ pub(crate) struct Belongings {
 /// Looks things up in a level that is in the world. Skips what was removed since.
 #[derive(Clone, Copy)]
 pub struct LevelView<'a> {
-    placed: &'a PlacedLevel,
-    world: &'a World,
+    pub(super) placed: &'a PlacedLevel,
+    pub(super) world: &'a World,
 }
 
 impl World {
@@ -222,11 +222,11 @@ impl LevelView<'_> {
         markers.map(|marker| marker.moved(self.placed.at)).collect()
     }
 
-    fn contents(&self) -> &Contents {
+    pub(super) fn contents(&self) -> &Contents {
         &self.placed.level.0
     }
 
-    fn living(&self, piece: PieceId) -> Option<ObjectId> {
+    pub(super) fn living(&self, piece: PieceId) -> Option<ObjectId> {
         let id = self.placed.objects.get(piece).copied();
         id.filter(|&id| self.world.objects.contains_key(id))
     }
