@@ -1,7 +1,9 @@
 # Moving to Bevy
 
-The engine becomes two Bevy plugins: a renderer that draws 3D worlds as text, and a UI
-made of character cells. Bevy takes over everything else. The game is written on top.
+Done on 2026-12-20. This stays for its decisions, its traps and its measurements.
+
+The engine became Bevy plugins: a renderer that draws 3D worlds as text, and a UI made
+of character cells. Bevy took over everything else. Games are written on top.
 
 Checked against the source of Bevy 0.20.1 and bevy_rapier3d 0.37.0. The phase 1
 prototype met its limits, so the move goes on.
@@ -25,7 +27,7 @@ glyphs          the renderer plugin: materials, swarms, bursts, fields, models
 glyphs_derive   #[derive(Settings)]
 glyphs_ui       the panel plugin. Depends on glyphs
 glyphs_physics  bodies, characters, water and zones. Depends on glyphs
-game            the game
+demo            the demo
 ```
 
 `render` reads types from `ui` today. That turns around: the flat picture of the panels
@@ -70,9 +72,9 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
    imports would mean rewriting `shader_modules.rs` for no gain.
 3. **One system draws the frame**, in Bevy's `RenderGraph` schedule. Our passes have a
    fixed order, so splitting them into many systems buys nothing.
-4. **Flatten during extraction.** `FrameScene` is already the flat form of a frame. Build
-   it straight from queries on the main world, with no copy of each entity in the render
-   world. This keeps the cost per frame low.
+4. **Flatten during extraction.** `FrameScene` is already the flat form of a frame.
+   Build it straight from queries on the main world, with no copy of each entity in the
+   render world. This keeps the cost per frame low.
 5. **Keep z up, in metres.** Bevy's `Transform` does not care. Gravity is set to -z.
    Blender exports with `export_yup=False`, so models arrive z-up and nothing converts
    them. A `.glb` from elsewhere needs a turned root. Avoid `looking_at` and `forward`,
@@ -94,8 +96,8 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
 ## Traps found in Bevy's source
 
 - A window only gets a picture to draw into if a `Camera` targets it, and it is only
-  presented if that camera's output was written. So our camera must be a real Bevy camera
-  with its own `CameraRenderGraph`, and we must take the output through
+  presented if that camera's output was written. So our camera must be a real Bevy
+  camera with its own `CameraRenderGraph`, and we must take the output through
   `ViewTarget::out_texture_color_attachment`, which is what marks it as written.
 - Bevy uses `glam` 0.33 and the engine 0.34. Their vectors are different types. Use the
   one from `bevy::math` everywhere.
@@ -104,8 +106,8 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
 - The renderer needs `DEPTH32FLOAT_STENCIL8`, `RG11B10UFLOAT_RENDERABLE`, the adapter's
   full limits and, for the benchmark, timestamps. Ask for them in `RenderPlugin`'s
   settings and report a typed error if they are missing.
-- With pipelined rendering, Bevy draws a frame while the next one updates. That helps the
-  frame rate and adds a frame of delay. It gained under 0.1 ms in most runs, so it
+- With pipelined rendering, Bevy draws a frame while the next one updates. That helps
+  the frame rate and adds a frame of delay. It gained under 0.1 ms in most runs, so it
   stays off.
 - `FixedUpdate` runs before `Update`. Read input in `PreUpdate`, or it waits a frame.
 - In a z-up export, y runs along a bone. In our loader z does. Turn a joint by -90
@@ -121,21 +123,21 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
   put back before `InputSystems` runs, or a held key is forgotten and its repeats look
   like new presses.
 - `MessageReader<KeyboardInput>` and its like still see what panels took.
-- A path in `CARGO_TARGET_DIR` counts from the current folder. Run cargo from the root of
-  the repository, or all of Bevy compiles again.
+- A path in `CARGO_TARGET_DIR` counts from the current folder. Run cargo from the root
+  of the repository, or all of Bevy compiles again.
 - Bevy puts only the name of a glTF material on what it spawns. Its colour and texture
   are in `GltfMesh`, which `MaterialsOfMeshes` keeps.
 - `bevy_rapier` writes the place of every `RigidBody` back into its `Transform`, fixed
   ones too. Under a parent far out that rounds it. So a solid `Body` is a `Collider`
   without a `RigidBody`.
-- `bevy_rapier` walks characters at the start of a step, with what the game asked for one
-  update before. `glyphs_physics` runs the same system in `FixedPostUpdate` too, so they
-  walk in the update that steers them.
+- `bevy_rapier` walks characters at the start of a step, with what the game asked for
+  one update before. `glyphs_physics` runs the same system in `FixedPostUpdate` too, so
+  they walk in the update that steers them.
 - The character controller adds its movement to the local `Transform`. Characters may be
   children of a level that is moved, but not of one that is turned or scaled.
 - Rays find a new body only after the next step. The old engine found it at once.
-- Bevy animates in `PostUpdate`. A zone on a joint is where the last frame drew the joint,
-  one update behind the clip.
+- Bevy animates in `PostUpdate`. A zone on a joint is where the last frame drew the
+  joint, one update behind the clip.
 - `bevy_rapier` steps at most 1/60 of a second by default, so it lags behind a slower
   `FixedUpdate`. `glyphs_physics` sets `TimestepMode` to the real rate.
 - Building one crate with `-p` can pick other features than `--workspace`, and then Bevy
@@ -143,21 +145,22 @@ fn spawn_hero(mut commands: Commands, assets: Res<AssetServer>) {
 
 ## Phases
 
-Each phase ends with something that runs. Work happens on a `bevy` branch. The old engine
-stays in the workspace until phase 5, to compare against.
+Each phase ends with something that runs. Work happens on a `bevy` branch. The old
+engine stays in the workspace until phase 5, to compare against.
 
 ### 0. Baseline
 
-- [ ] Run the tests on `ui` and merge it.
+- [ ] Run the tests on `ui` and merge it. Its last commits came along on `bevy`, which
+      is still to be merged.
 - [x] Save the results of `game benchmark --size 2560x1440` and
       `--example stress -- 2000000`.
 - [x] Save snapshots of the courtyard, pond, dungeon, sheet and a panel with a portrait.
 
 ### 1. Prototype: does it hold up?
 
-Throwaway code. Put the old `World` and `Renderer` into a Bevy app nearly unchanged: Bevy
-owns the window, device and loop, and our one system draws. Then add 10,000 entities
-that move in `FixedUpdate` and are read in extraction.
+Throwaway code. Put the old `World` and `Renderer` into a Bevy app nearly unchanged:
+Bevy owns the window, device and loop, and our one system draws. Then add 10,000
+entities that move in `FixedUpdate` and are read in extraction.
 
 - [x] The demo scene shows in a Bevy window.
 - [x] Resizing and minimising work.
@@ -183,9 +186,9 @@ Results at 2560x1440, with 38,860 glyphs:
 | Bevy with 10,000 moving entities | 2.5 to 2.7 ms | 1.78 ms |
 
 The 10,000 entities are read and flattened, but not drawn. All five pictures match the
-baseline, and panning does not shimmer. The hero from `bevy_gltf` has the same size, clips
-and skinning as from our loader. Resizing and minimising were checked in a window of the
-`glyphs` crate.
+baseline, and panning does not shimmer. The hero from `bevy_gltf` has the same size,
+clips and skinning as from our loader. Resizing and minimising were checked in a window
+of the `glyphs` crate.
 
 ### 2. Renderer plugin
 
@@ -200,8 +203,8 @@ and skinning as from our loader. Resizing and minimising were checked in a windo
 - [x] Port swarms, bursts, fields and wind. Each pass takes its data, not a `World`.
 - [x] Port `Offscreen`, then `engine/tests/rendering.rs` along with each feature.
 
-**Done when** every rendering test that needs no panel passes, and the numbers still meet
-phase 1's limits.
+**Done when** every rendering test that needs no panel passes, and the numbers still
+meet phase 1's limits.
 
 Results at 2560x1440:
 
@@ -224,9 +227,9 @@ The demo scene is measured again in phase 5, when it runs on `glyphs`.
 
 **Done when** the UI tests and the panel rendering tests pass.
 
-`glyphs_ui/examples/panels.rs` shows every kind of panel. `ShownView` in `glyphs` has the
-view of the frame that is about to be drawn, for labels over things in the world. Its
-character grid is pinned in the main world, no longer in the renderer.
+`glyphs_ui/examples/panels.rs` shows every kind of panel. `ShownView` in `glyphs` has
+the view of the frame that is about to be drawn, for labels over things in the world.
+Its character grid is pinned in the main world, no longer in the renderer.
 
 ### 4. Physics
 
@@ -244,9 +247,9 @@ step: in the air it neither climbs steps nor snaps to the ground. Physics
 steps in `FixedPreUpdate`, so game logic in `FixedUpdate` runs after it without an order
 of its own.
 
-Water and zones are entities, so they move with the level or joint that they are children
-of. `Joints` in `glyphs` finds a joint by its bone's name. How long a clip has played is
-Bevy's to tell now, and its count stops at the end of the clip.
+Water and zones are entities, so they move with the level or joint that they are
+children of. `Joints` in `glyphs` finds a joint by its bone's name. How long a clip has
+played is Bevy's to tell now, and its count stops at the end of the clip.
 
 `glyphs_physics/examples/yard.rs` shows all of it.
 
@@ -257,16 +260,19 @@ Bevy's to tell now, and its count stops at the end of the clip.
       components that are saved and put back.
 - [x] Port `snapshot`, `benchmark` and their options.
 - [x] Compare every snapshot with the baseline.
-- [ ] Delete `engine`. Update `DESIGN.md`, `GUIDE.md`, `LEVELS.md` and `CLAUDE.md`.
+- [x] Delete `engine` and the old `game`. Update `DESIGN.md`, `GUIDE.md`, `LEVELS.md`
+      and `CLAUDE.md`.
 
-The demo lives in `demo` until `engine` and the old `game` go. `GlyphLevel` draws a file
-as a level and triggers `LevelReady`, where the game adds the rest. `Markers` finds its
-empties, `Faces` spreads roots over a material, and `GlyphSwarm` removes a swarm with its
-entity. `LevelMemory` sits beside the level and keeps the places of `Remembered` things.
+`GlyphLevel` draws a file as a level and triggers `LevelReady`, where the game adds the
+rest. `Markers` finds its empties, `Faces` spreads roots over a material, and
+`GlyphSwarm` removes a swarm with its entity. `LevelMemory` sits beside the level and
+keeps the places of `Remembered` things.
 
-The old tests of the demo pass with the same numbers. Known differences in the snapshots:
+The old tests of the demo pass with the same numbers. Known differences in the
+snapshots:
 
-- Some crates and barrels land up to 70 cm from where they did. Nobody has confirmed why.
+- Some crates and barrels land up to 70 cm from where they did. Nobody has confirmed
+  why.
 - Some characters on dirt and stone differ. Nobody has looked into why.
 - The pond is about 3 pixels off, probably because the hero walks one update less.
 
@@ -277,23 +283,12 @@ The old tests of the demo pass with the same numbers. Known differences in the s
 | Old game | 2.22 ms | 0.57 ms | 1.77 ms |
 | Demo on Bevy | 2.87 ms | 1.71 ms | 1.76 ms |
 
-`Level::ground_at` is not ported, because the demo does not use it.
+`Level::ground_at` is not ported, because the demo does not use it. The old engine is in
+git until commit `34fd257`.
 
 **Trap**: Rapier copies a thing's `Velocity` into its body before each step, so whatever
 changes the body in between has to update `Velocity` too. `note_shoves` does that for
 characters.
-
-### 6. The game
-
-New work, no longer part of the move:
-
-- **Audio**: start with Bevy's own. Change to `bevy_kira_audio` if music needs fades or
-  layers.
-- **Game flow**: Bevy `States` for menu, playing, dialogue and paused.
-- **NPCs**: components for needs, goals and schedules, with small systems over them. Add
-  a behaviour plugin only when plain systems get messy.
-- **Story**: `bevy_yarnspinner` for dialogue, shown in our panels. Story flags are one
-  resource, which is also what gets saved.
 
 ## Risks
 
@@ -303,4 +298,4 @@ New work, no longer part of the move:
 | Glyphs shimmer again | The rendering tests move along with each feature |
 | Bevy releases break the renderer | Pin the version. Upgrade on purpose, between milestones, once the plugins we use support it |
 | Builds get slow | Few Bevy features, and `dynamic_linking` while developing if it works on Windows here |
-| The move never ends | No new engine features until phase 5 is done |
+| The move never ends | No new engine features until phase 5 was done |
