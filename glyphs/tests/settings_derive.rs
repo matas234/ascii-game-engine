@@ -1,6 +1,6 @@
-use engine::Settings;
-use engine::glam::{Vec2, Vec3, Vec4};
-use engine::material::Settings as _;
+use bevy::math::{Vec2, Vec3, Vec4};
+use glyphs::Settings;
+use glyphs::material::Settings as _;
 
 #[derive(Settings)]
 struct Everything {

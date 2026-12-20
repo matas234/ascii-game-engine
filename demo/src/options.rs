@@ -6,9 +6,9 @@ use bevy::prelude::*;
 use crate::journey::Place;
 
 const USAGE: &str = "\
-usage: game                        play
-       game snapshot FILE [SHOT]   save a picture
-       game benchmark [SHOT]       measure the frame time
+usage: demo                        play
+       demo snapshot FILE [SHOT]   save a picture
+       demo benchmark [SHOT]       measure the frame time
 
 SHOT: --size WIDTHxHEIGHT  --at X,Y  --walk X,Y  --seconds N  --zoom PIXELS
       --action jump|strike  --show sheet|wind  --wind STRENGTH
