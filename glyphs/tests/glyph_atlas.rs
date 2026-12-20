@@ -1,4 +1,4 @@
-use engine::glyph::{BUNDLED_FONT, CellSize, GlyphAtlas, ramp_by_ink};
+use glyphs::glyph::{BUNDLED_FONT, CellSize, GlyphAtlas, ramp_by_ink};
 
 fn atlas() -> GlyphAtlas {
     GlyphAtlas::build(BUNDLED_FONT).expect("the bundled font builds")

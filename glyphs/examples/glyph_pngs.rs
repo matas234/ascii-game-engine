@@ -1,9 +1,9 @@
 //! Writes each cell size's level 2 image and a sample sheet as upscaled PNGs.
-//! Usage: cargo run --example glyph_pngs -- <output directory>
+//! Usage: cargo run -p glyphs --example glyph_pngs -- <output directory>
 
 use std::path::Path;
 
-use engine::glyph::{BUNDLED_FONT, CellSize, GlyphAtlas, SizeImage, ramp_by_ink};
+use glyphs::glyph::{BUNDLED_FONT, CellSize, GlyphAtlas, SizeImage, ramp_by_ink};
 use image::GrayImage;
 
 const SAMPLE_LINES: &[&str] = &[
